@@ -18,6 +18,8 @@ docs/
 # An index of those GitHub pages for AI assistants; the package already ships
 # the README, which links to the same pages.
 llms.txt
+# Editors fetch the schema from GitHub, through the URL in the modeline.
+tidy_imports.schema.json
 
 # --- Mirror of the root .gitignore (see the note above) ---
 # Dart
