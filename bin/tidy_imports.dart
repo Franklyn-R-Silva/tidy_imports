@@ -811,7 +811,7 @@ int _report(
 
   // Positional patterns were compiled once already in main(); a bad one has
   // exited by now, so this cannot throw.
-  final scopeMatchers = files.compilePatterns(patterns, 'file pattern');
+  final scopeMatchers = files.filePatterns(currentPath, patterns);
   final List<RegExp> rootMatchers;
   try {
     rootMatchers = files.compilePatterns(reportRoots, 'report_roots entry');
