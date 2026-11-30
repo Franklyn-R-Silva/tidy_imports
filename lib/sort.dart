@@ -655,7 +655,8 @@ int _scanDirective(List<String> lines, int start) {
 
 /// How many lines the annotation opening at [lines]`[start]` spans: one for
 /// `@override`, more once `dart format` wraps its arguments. 0 when its
-/// parentheses never close.
+/// parentheses never close, or when another directive starts before they do:
+/// an annotation never contains one, the rule [_scanDirective] keeps too.
 ///
 /// shortcut: a parenthesis inside a triple-quoted string that spans lines is
 /// counted; read annotations with package:analyzer if that shape ever shows up.
@@ -663,6 +664,9 @@ int _annotationSpan(List<String> lines, int start) {
   final mask = _CommentMask();
   var depth = 0;
   for (var i = start; i < lines.length && i < start + _maxDirectiveLines; i++) {
+    if (i > start && !mask.inComment && _startsDirectiveKeyword(lines[i])) {
+      return 0;
+    }
     final code = mask.mask(lines[i]).replaceAll(_stringLiteral, '');
     depth += '('.allMatches(code).length - ')'.allMatches(code).length;
     if (depth <= 0) return i - start + 1;

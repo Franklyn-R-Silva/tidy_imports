@@ -2259,6 +2259,33 @@ void main() {}
       );
     });
 
+    test('an annotation that never closes does not swallow an import', () {
+      // A raw string ending in a backslash hides a `(` from the count, and in
+      // a file that does not compile yet a stray `)` below can close it.
+      final result = sortImports(
+        [
+          "import 'package:z/z.dart';",
+          r"@Foo(r'(\')",
+          "import 'package:b/b.dart';",
+          'final x = f(1));',
+          "import 'package:a/a.dart';",
+        ],
+        'demo',
+        false,
+        false,
+        false,
+      );
+
+      expect(
+        result.sortedFile,
+        contains("import 'package:a/a.dart';\n"
+            "import 'package:b/b.dart';\n"
+            "import 'package:z/z.dart';\n"),
+        reason: 'the annotation spanned the import below it, and the two '
+            'moved together as one block',
+      );
+    });
+
     test('an annotated export does not leave its annotation dangling', () {
       final result = twice(
         [
