@@ -152,11 +152,14 @@ ImportSortData sortImports(
   // header above `@Deprecated(…) import …` is ours as well.
   bool directiveFollows(int index) {
     var i = index;
-    while (i < lines.length &&
-        (_isIgnorePragma(lines[i]) ||
-            _isAttachedComment(lines[i]) ||
-            lines[i].startsWith('@'))) {
-      i++;
+    while (i < lines.length) {
+      final step = _isIgnorePragma(lines[i]) || _isAttachedComment(lines[i])
+          ? 1
+          : lines[i].startsWith('@')
+              ? _annotationSpan(lines, i)
+              : 0;
+      if (step == 0) break;
+      i += step;
     }
     return i < lines.length && startsDirective(lines[i]);
   }
@@ -281,11 +284,17 @@ ImportSortData sortImports(
       final inBlock = headerStripped || !noDirectives();
       final attaching = attachComments && inBlock;
       var start = index;
-      while (start < lines.length &&
-          (_isIgnorePragma(lines[start]) ||
-              (attaching && _isAttachedComment(lines[start])) ||
-              (inBlock && lines[start].startsWith('@')))) {
-        start++;
+      while (start < lines.length) {
+        final current = lines[start];
+        // `dart format` wraps a long annotation over several lines (#49).
+        final step = _isIgnorePragma(current) ||
+                (attaching && _isAttachedComment(current))
+            ? 1
+            : inBlock && current.startsWith('@')
+                ? _annotationSpan(lines, start)
+                : 0;
+        if (step == 0) break;
+        start += step;
       }
 
       if (start < lines.length && startsDirective(lines[start])) {
@@ -643,6 +652,30 @@ int _scanDirective(List<String> lines, int start) {
   }
   return 0;
 }
+
+/// How many lines the annotation opening at [lines]`[start]` spans: one for
+/// `@override`, more once `dart format` wraps its arguments. 0 when its
+/// parentheses never close, or when another directive starts before they do:
+/// an annotation never contains one, the rule [_scanDirective] keeps too.
+///
+/// shortcut: a parenthesis inside a triple-quoted string that spans lines is
+/// counted; read annotations with package:analyzer if that shape ever shows up.
+int _annotationSpan(List<String> lines, int start) {
+  final mask = _CommentMask();
+  var depth = 0;
+  for (var i = start; i < lines.length && i < start + _maxDirectiveLines; i++) {
+    if (i > start && !mask.inComment && _startsDirectiveKeyword(lines[i])) {
+      return 0;
+    }
+    final code = mask.mask(lines[i]).replaceAll(_stringLiteral, '');
+    depth += '('.allMatches(code).length - ')'.allMatches(code).length;
+    if (depth <= 0) return i - start + 1;
+  }
+  return 0;
+}
+
+/// A one-line string literal, quotes included.
+final _stringLiteral = RegExp(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*""" '"');
 
 /// Whether [line] opens any directive kind, `part of` and `library` included.
 ///
