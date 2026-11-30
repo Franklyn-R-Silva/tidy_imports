@@ -1220,8 +1220,12 @@ int _doctor(
   final findings = diagnose(
     lints,
     config,
+    // The lower bound wherever it is written: `<4.0.0 >=3.13.0` is valid too,
+    // so the upper bound is dropped before the operators are (#53).
     formatterSeparates: _formatterSeparates(sdk is String
-        ? sdk.replaceFirst(RegExp(r'^[\^>=\s]+'), '')
+        ? sdk
+            .replaceAll(RegExp(r'<=?\s*\S+'), '')
+            .replaceFirst(RegExp(r'^[\^>=\s]+'), '')
         : Platform.version),
   );
 
