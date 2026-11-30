@@ -19,6 +19,7 @@ Every option is also a key in a `tidy_imports:` block of `pubspec.yaml` or in a 
 - [Configuration](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/configuration.md): Every flag and config key, the standalone file, config diagnostics
 - [Agreeing with your lints](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/lint-agreement.md): `--doctor`, `--flat`, `--relative-imports`, `--package-imports`, `dart format` 3.13+
 - [CI](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/ci.md): GitHub Actions, exit codes, pre-commit hooks
+- [Editors, git hooks and melos](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/editors.md): A VS Code task, an Android Studio / IntelliJ external tool, lefthook, melos scripts
 - [Coming from import_sorter](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/migrating-from-import_sorter.md): How to switch, and what changed
 - [Shaping the output](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/output-shape.md): Groups, custom tiers, exports, folder grouping, test doubles
 - [Cleaning up](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/cleanup.md): Duplicate imports, unused imports, sorting `pubspec.yaml`

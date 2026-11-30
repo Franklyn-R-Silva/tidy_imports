@@ -66,3 +66,6 @@ repos:
 ```
 
 The README carries the current tag, kept in step with each release.
+
+lefthook, melos and editor shortcuts are in
+[Editors, git hooks and melos](editors.md).
