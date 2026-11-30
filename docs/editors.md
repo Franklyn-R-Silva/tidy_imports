@@ -93,8 +93,11 @@ pre-commit:
       glob: "*.dart"
 ```
 
-`glob` skips the job when no Dart file is staged. `ignored_files` still wins, so
-a staged `*.g.dart` is left alone. Tested with lefthook 2.2.4 on Linux.
+`glob` skips the job when no Dart file is staged. Generated files are sorted
+like any other unless [`ignored_files`](configuration.md#the-configuration-block)
+lists them, so add `\.g\.dart$` (and `\.freezed\.dart$`) there, or the hook
+and `build_runner` rewrite the same files back and forth. A staged file
+`ignored_files` lists is left alone. Tested with lefthook 2.2.4 on Linux.
 
 The [pre-commit](https://pre-commit.com) framework is covered in
 [CI](ci.md#pre-commit).
