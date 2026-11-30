@@ -82,8 +82,9 @@ tidy_imports:
     - flutter_native_splash
 ```
 
-A directory with a pubspec of its own — a sub-package under `packages/`, an
-`example/` app — answers to that pubspec, not this one. A package imported but
+A directory with a pubspec of its own — a sub-package under `packages/` or
+one `include_files` brings in, an `example/` app — answers to that pubspec,
+not this one. A package imported but
 declared nowhere is left to the analyzer's `depend_on_referenced_packages`,
 which already reports it with a fix.
 
@@ -306,7 +307,9 @@ and so is a package used without an import. An "unreachable" file or an "unused"
 dependency is a question to answer, not an instruction to follow. Read before
 deleting.
 
-Files [`include_files`](configuration.md#the-configuration-block) brings in are
-read, but a package among them is not resolved the way one under `packages/`
-is: none of its files is reported dead, and its imports are not checked against
-its own `pubspec.yaml`.
+A package with a pubspec of its own — under `packages/`, or brought in by
+[`include_files`](configuration.md#the-configuration-block) like `apps/mobile/`
+— is resolved: its `package:` imports are edges, its cycles are found and its
+`lib/src/` files can be reported dead. Its dependencies are not audited against
+its own `pubspec.yaml`, only left out of the root's; run `--report` inside it
+for that.

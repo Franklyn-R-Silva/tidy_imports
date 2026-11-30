@@ -116,6 +116,18 @@ ignored_files:
   - \.g\.dart$
 ```
 
+For autocomplete, hover docs and typos underlined as you type, point the YAML
+language server (VS Code's Red Hat YAML extension, IntelliJ / Android Studio)
+at the schema with a first line:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/tidy_imports.schema.json
+emojis: false
+```
+
+The schema covers the standalone file only; the `tidy_imports:` block in
+`pubspec.yaml` is checked when the tool runs.
+
 The wrapper is the pubspec shape, where the block has to be named because it
 shares the file with everything else. Written in the standalone file, it used to
 put every option one level below where it is read — the file parsed, configured
