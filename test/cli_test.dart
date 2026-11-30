@@ -1583,6 +1583,38 @@ import 'package:core/b.dart';
     expect(file.readAsBytesSync(), [...bom, ...utf8.encode(sorted)]);
   });
 
+  test('the first line break decides the line ending (#52)', () {
+    final file = libFile('main.dart')
+      ..writeAsStringSync(
+          unsorted.replaceFirst('void', "const s = 'a';\r\nvoid"));
+
+    expect(run().exitCode, 0);
+    expect(
+      file.readAsStringSync(),
+      sorted.replaceFirst('void', "const s = 'a';\nvoid"),
+      reason: 'one CRLF line turned the whole LF file into CRLF, and '
+          'dart format, which reads the first line break, turned it back',
+    );
+  });
+
+  test('--sort-pubspec and --doctor --apply keep a byte order mark (#54)', () {
+    const bom = [0xEF, 0xBB, 0xBF];
+    final pubspec = File('${temp.path}/pubspec.yaml')
+      ..writeAsBytesSync([
+        ...bom,
+        ...utf8.encode('name: demo\ndependencies:\n  b: any\n  a: any\n'),
+      ]);
+
+    expect(run(['--sort-pubspec']).exitCode, 0);
+    expect(pubspec.readAsBytesSync().take(3), bom);
+
+    File('${temp.path}/analysis_options.yaml')
+        .writeAsStringSync('linter:\n  rules:\n    - directives_ordering\n');
+    expect(run(['--doctor', '--apply']).exitCode, 0);
+    expect(utf8.decode(pubspec.readAsBytesSync()), contains('flat: true'));
+    expect(pubspec.readAsBytesSync().take(3), bom);
+  });
+
   test('--exit-if-changed counts the files it checked', () {
     libFile('main.dart').writeAsStringSync(sorted);
 

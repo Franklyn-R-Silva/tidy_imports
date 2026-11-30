@@ -8,10 +8,13 @@
 ///
 /// Returns the rewritten YAML. If nothing needs reordering, the content is
 /// returned unchanged — byte for byte, so a file without a final newline is
-/// not reported as unsorted for the lack of one. A CRLF file stays CRLF on
-/// every line, including the one that used to be last.
+/// not reported as unsorted for the lack of one. A CRLF file — one whose first
+/// line ends in CRLF — stays CRLF on every line, including the one that used to
+/// be last.
 String sortPubspec(String pubspecContent) {
-  final crlf = pubspecContent.contains('\r\n');
+  // The first line break decides, as for Dart files (#52).
+  final firstBreak = pubspecContent.indexOf('\n');
+  final crlf = firstBreak > 0 && pubspecContent[firstBreak - 1] == '\r';
   final lf = crlf ? pubspecContent.replaceAll('\r\n', '\n') : pubspecContent;
   final sorted = _sortLines(lf);
   if (sorted == lf) return pubspecContent;
