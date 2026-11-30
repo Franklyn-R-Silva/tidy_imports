@@ -419,7 +419,10 @@ void main(List<String> args) {
       failed++;
       continue;
     }
-    final usesCrlf = rawContent.contains('\r\n');
+    // The first line break decides, as it does for `dart format`: one stray
+    // CRLF line used to turn a whole LF file into CRLF (#52).
+    final firstBreak = rawContent.indexOf('\n');
+    final usesCrlf = firstBreak > 0 && rawContent[firstBreak - 1] == '\r';
 
     // The third positional argument is the deprecated, inert `exitIfChanged`.
     // Checking is this loop's job: it runs over the whole project and fails
@@ -524,7 +527,9 @@ void main(List<String> args) {
       var written = true;
       if (!readOnly) {
         try {
-          pubspecYamlFile.writeAsStringSync(sorted);
+          // `readAsStringSync` dropped the byte order mark; put it back (#54).
+          pubspecYamlFile.writeAsStringSync(
+              _hasBom(pubspecYamlFile) ? '\uFEFF$sorted' : sorted);
         } on FileSystemException catch (e) {
           stderr.writeln('Error: could not write pubspec.yaml: '
               '${e.osError?.message ?? e.message}');
@@ -1332,7 +1337,7 @@ bool _applyFixes(
     return false;
   }
   try {
-    target.writeAsStringSync(edited);
+    target.writeAsStringSync(_hasBom(target) ? '\uFEFF$edited' : edited);
   } on FileSystemException catch (e) {
     stderr.writeln('Error: could not write $name: '
         '${e.osError?.message ?? e.message}');
