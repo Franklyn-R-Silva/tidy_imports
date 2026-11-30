@@ -529,6 +529,65 @@ dependencies:
         '  d: ^1.0.0\n',
       );
     });
+
+    test('a section indented with four spaces is sorted (#50)', () {
+      const input = 'name: demo\n'
+          'dependencies:\n'
+          '    yaml: ^3.0.0\n'
+          '    git_dep:\n'
+          '        git:\n'
+          '            url: https://example.com/a.git\n'
+          '    args: ^2.0.0\n'
+          'dev_dependencies:\n'
+          '  test: ^1.0.0\n'
+          '  lints: ^6.0.0\n';
+
+      expect(
+        sortPubspec(input),
+        'name: demo\n'
+        'dependencies:\n'
+        '    args: ^2.0.0\n'
+        '    git_dep:\n'
+        '        git:\n'
+        '            url: https://example.com/a.git\n'
+        '    yaml: ^3.0.0\n'
+        'dev_dependencies:\n'
+        '  lints: ^6.0.0\n'
+        '  test: ^1.0.0\n',
+        reason: 'every entry read as a comment, so nothing moved and '
+            '--exit-if-changed passed',
+      );
+    });
+
+    test('a column-0 comment inside a section travels with its entry (#51)',
+        () {
+      const input = 'name: demo\n'
+          'dependencies:\n'
+          '  yaml: ^3.0.0\n'
+          '# networking\n'
+          '  http: ^1.0.0\n'
+          '  args: ^2.0.0\n'
+          '\n'
+          '# tooling\n'
+          'dev_dependencies:\n'
+          '  test: ^1.0.0\n';
+
+      expect(
+        sortPubspec(input),
+        'name: demo\n'
+        'dependencies:\n'
+        '  args: ^2.0.0\n'
+        '# networking\n'
+        '  http: ^1.0.0\n'
+        '  yaml: ^3.0.0\n'
+        '\n'
+        '# tooling\n'
+        'dev_dependencies:\n'
+        '  test: ^1.0.0\n',
+        reason: 'the comment ended the section, so the entries under it were '
+            'never sorted; the one above the next section stays there',
+      );
+    });
   });
 
   group('test imports (fake_/mock_)', () {

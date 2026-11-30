@@ -102,6 +102,46 @@ void main() {}
     expect(libFile('a.dart').readAsStringSync(), unsorted);
   });
 
+  test('a file named as an argument is the only file sorted (#47)', () {
+    File('${temp.path}/packages/app/pubspec.yaml')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('name: app\n');
+    final others = [
+      File('${temp.path}/packages/app/lib/main.dart'),
+      libFile('mainxdart.dart'),
+    ];
+    final main = libFile('main.dart');
+
+    for (final arg in [
+      'lib/main.dart',
+      './lib/main.dart',
+      main.absolute.path,
+      if (Platform.isWindows) r'lib\main.dart',
+    ]) {
+      for (final file in [main, ...others]) {
+        file
+          ..createSync(recursive: true)
+          ..writeAsStringSync(unsorted);
+      }
+
+      final result = run([arg]);
+
+      expect(result.exitCode, 0, reason: '$arg: ${result.stderr}');
+      expect(main.readAsStringSync(), sorted, reason: arg);
+      for (final other in others) {
+        expect(other.readAsStringSync(), unsorted,
+            reason: '$arg also matched ${other.path} as a regex');
+      }
+    }
+
+    final report = run(['--report', '--format=json', 'lib/main.dart']);
+    expect(
+      ((jsonDecode(report.stdout as String) as Map)['files'] as List)
+          .map((f) => f['path']),
+      ['lib/main.dart'],
+    );
+  });
+
   test('preserves CRLF line endings', () {
     final file = libFile('main.dart')
       ..writeAsStringSync(unsorted.replaceAll('\n', '\r\n'));
@@ -349,6 +389,27 @@ tidy_imports:
           ['lib/src/used.dart']);
       expect(importer.readAsStringSync(),
           "import 'package:demo/src/used.dart';\nvoid main() {}\n");
+    });
+
+    test('report resolves a package include_files brings in (#33)', () {
+      configure('  include_files: [^/apps/]\n');
+      File('${temp.path}/apps/mobile/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: mobile\n');
+      at('apps/mobile/lib/main.dart',
+          "import 'package:mobile/src/a.dart';\nvoid main() {}\n");
+      at('apps/mobile/lib/src/a.dart', "import 'package:mobile/src/b.dart';\n");
+      at('apps/mobile/lib/src/b.dart', "import 'package:mobile/src/a.dart';\n");
+      at('apps/mobile/lib/src/dead.dart', 'class Dead {}\n');
+
+      final result = run(['--report', '--format=json']);
+
+      final report = jsonDecode(result.stdout as String) as Map;
+      expect(report['cycles'], [
+        ['apps/mobile/lib/src/a.dart', 'apps/mobile/lib/src/b.dart'],
+      ]);
+      expect(report['unreachable'], ['apps/mobile/lib/src/dead.dart']);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
     });
   });
 
@@ -822,6 +883,13 @@ tidy_imports:
 
       pubspec("'>=3.13.0 <4.0.0'");
       expect(run(['--doctor', '--exit-if-changed']).exitCode, 1);
+
+      pubspec("'<4.0.0 >=3.13.0'");
+      expect(
+        run(['--doctor', '--exit-if-changed']).exitCode,
+        1,
+        reason: 'the upper bound written first read as no version (#53)',
+      );
     });
 
     test('--exit-if-changed passes on a suggestion alone', () {
@@ -1581,6 +1649,38 @@ import 'package:core/b.dart';
 
     expect(run().exitCode, 0);
     expect(file.readAsBytesSync(), [...bom, ...utf8.encode(sorted)]);
+  });
+
+  test('the first line break decides the line ending (#52)', () {
+    final file = libFile('main.dart')
+      ..writeAsStringSync(
+          unsorted.replaceFirst('void', "const s = 'a';\r\nvoid"));
+
+    expect(run().exitCode, 0);
+    expect(
+      file.readAsStringSync(),
+      sorted.replaceFirst('void', "const s = 'a';\nvoid"),
+      reason: 'one CRLF line turned the whole LF file into CRLF, and '
+          'dart format, which reads the first line break, turned it back',
+    );
+  });
+
+  test('--sort-pubspec and --doctor --apply keep a byte order mark (#54)', () {
+    const bom = [0xEF, 0xBB, 0xBF];
+    final pubspec = File('${temp.path}/pubspec.yaml')
+      ..writeAsBytesSync([
+        ...bom,
+        ...utf8.encode('name: demo\ndependencies:\n  b: any\n  a: any\n'),
+      ]);
+
+    expect(run(['--sort-pubspec']).exitCode, 0);
+    expect(pubspec.readAsBytesSync().take(3), bom);
+
+    File('${temp.path}/analysis_options.yaml')
+        .writeAsStringSync('linter:\n  rules:\n    - directives_ordering\n');
+    expect(run(['--doctor', '--apply']).exitCode, 0);
+    expect(utf8.decode(pubspec.readAsBytesSync()), contains('flat: true'));
+    expect(pubspec.readAsBytesSync().take(3), bom);
   });
 
   test('--exit-if-changed counts the files it checked', () {
