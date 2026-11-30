@@ -13,6 +13,7 @@ option, every configuration key, and the reasoning behind the defaults.
 | [The import graph](import-graph.md) | `--report`: cycles, dead files, dependencies, coupling metrics, Mermaid / DOT / JSON |
 | [Tricky imports](tricky-imports.md) | Multi-line, conditional and commented directives — and what is never moved |
 | [CI](ci.md) | GitHub Actions, exit codes, pre-commit, a graph in the job summary |
+| [Editors, git hooks and melos](editors.md) | A VS Code task, an Android Studio / IntelliJ external tool, lefthook, melos scripts |
 | [Using it as a library](library-api.md) | The pure functions behind the CLI |
 | [Coming from import_sorter](migrating-from-import_sorter.md) | What changed, and how to switch |
 | [Architecture](architecture.md) | For contributors: how the code is laid out, and the invariants past bugs taught |
