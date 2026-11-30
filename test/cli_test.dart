@@ -390,6 +390,27 @@ tidy_imports:
       expect(importer.readAsStringSync(),
           "import 'package:demo/src/used.dart';\nvoid main() {}\n");
     });
+
+    test('report resolves a package include_files brings in (#33)', () {
+      configure('  include_files: [^/apps/]\n');
+      File('${temp.path}/apps/mobile/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: mobile\n');
+      at('apps/mobile/lib/main.dart',
+          "import 'package:mobile/src/a.dart';\nvoid main() {}\n");
+      at('apps/mobile/lib/src/a.dart', "import 'package:mobile/src/b.dart';\n");
+      at('apps/mobile/lib/src/b.dart', "import 'package:mobile/src/a.dart';\n");
+      at('apps/mobile/lib/src/dead.dart', 'class Dead {}\n');
+
+      final result = run(['--report', '--format=json']);
+
+      final report = jsonDecode(result.stdout as String) as Map;
+      expect(report['cycles'], [
+        ['apps/mobile/lib/src/a.dart', 'apps/mobile/lib/src/b.dart'],
+      ]);
+      expect(report['unreachable'], ['apps/mobile/lib/src/dead.dart']);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+    });
   });
 
   test('--test-imports splits project test doubles out', () {
@@ -1442,6 +1463,14 @@ dependencies:
     expect(result.stderr, isNot(contains('#0 ')), reason: 'no stack trace');
     expect(libFile('main.dart').readAsStringSync(), sorted,
         reason: 'the readable file is still sorted');
+  });
+
+  test('--help says where the docs and the issue tracker are (#30)', () {
+    final result = run(['--help']);
+
+    expect(result.exitCode, 0);
+    expect(result.stdout, contains('tidy_imports/tree/main/docs'));
+    expect(result.stdout, contains('tidy_imports/issues'));
   });
 
   test('an unknown flag is one error line, not a stack trace', () {

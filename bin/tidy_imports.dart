@@ -856,7 +856,7 @@ int _report(
     return 1;
   }
 
-  final packages = _subPackages(currentPath);
+  final packages = _subPackages(currentPath, scanned.keys);
   final graph = ImportGraph.build(directives, packageName, packages: packages);
 
   // An entry point is unreferenced by definition. `flutter create` writes
@@ -1142,18 +1142,32 @@ void _printMetrics(
 /// Every sub-package under `packages/`, as directory -> name, read from each
 /// one's pubspec. Without this a monorepo's `package:core/x.dart` never
 /// resolved, and its cycles and dead files were silently invisible.
-Map<String, String> _subPackages(String currentPath) {
+///
+/// A package `include_files` brings in (`apps/mobile/`) is found from the
+/// [scanned] files themselves, by the nearest pubspec above each one (#33).
+/// Files under the directories walked by default keep their old place: an
+/// `example/` app is an entry point, not a library to report dead files in.
+Map<String, String> _subPackages(String currentPath, Iterable<String> scanned) {
+  String relative(String dir) => files
+      .toPosix(dir.replaceFirst(currentPath, ''))
+      .replaceFirst(RegExp('^/'), '');
+
   final found = <String, String>{};
   // The sorter's own walk: a `listSync(recursive: true)` here followed links,
   // so a Flutter app's `.plugin_symlinks/` took the report into the pub cache.
   for (final entity
       in files.filesNamed(currentPath, 'packages', 'pubspec.yaml')) {
-    final dir = files
-        .toPosix(entity.parent.path.replaceFirst(currentPath, ''))
-        .replaceFirst(RegExp('^/'), '');
     // A pubspec that does not parse belongs to no package we can name.
     final name = _pubspecName(entity.parent.path);
-    if (name != null) found[dir] = name;
+    if (name != null) found[relative(entity.parent.path)] = name;
+  }
+
+  final walked = {...files.standardDirectories, ...files.reportDirectories};
+  final names = <String, String?>{};
+  for (final path in scanned) {
+    if (walked.contains(relative(path).split('/').first)) continue;
+    final owner = _owningPackage(currentPath, path, '', names);
+    if (owner.root != currentPath) found[relative(owner.root)] = owner.name;
   }
   return found;
 }

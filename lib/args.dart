@@ -143,4 +143,8 @@ Examples
   dart run tidy_imports --flat            # satisfy directives_ordering
   dart run tidy_imports --remove-unused --remove-duplicates
   dart run tidy_imports --no-emojis
+
+More
+  Docs:   https://github.com/Franklyn-R-Silva/tidy_imports/tree/main/docs
+  Issues: https://github.com/Franklyn-R-Silva/tidy_imports/issues
 ''';
