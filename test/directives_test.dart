@@ -2231,6 +2231,34 @@ void main() {}
       );
     });
 
+    test('an annotation wrapped over several lines moves whole (#49)', () {
+      final result = twice([
+        "import 'b.dart';",
+        '@Deprecated(',
+        "  'use b (the new one)',",
+        ')',
+        "import 'a.dart';",
+        '',
+        'void main() {}',
+      ]);
+
+      expect(
+        result.sortedFile,
+        '''
+// Project imports:
+@Deprecated(
+  'use b (the new one)',
+)
+import 'a.dart';
+import 'b.dart';
+
+void main() {}
+''',
+        reason: 'only its first line was read as the annotation, so the rest '
+            'stayed behind and deprecated main()',
+      );
+    });
+
     test('an annotated export does not leave its annotation dangling', () {
       final result = twice(
         [
