@@ -1404,6 +1404,14 @@ dependencies:
         reason: 'the readable file is still sorted');
   });
 
+  test('--help says where the docs and the issue tracker are (#30)', () {
+    final result = run(['--help']);
+
+    expect(result.exitCode, 0);
+    expect(result.stdout, contains('tidy_imports/tree/main/docs'));
+    expect(result.stdout, contains('tidy_imports/issues'));
+  });
+
   test('an unknown flag is one error line, not a stack trace', () {
     final file = libFile('main.dart')..writeAsStringSync(unsorted);
 
