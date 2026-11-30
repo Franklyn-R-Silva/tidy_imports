@@ -1,3 +1,60 @@
+## 2.8.0 (2026-11-30)
+
+Editor and hook support, a JSON Schema for the config file, and eight fixes.
+Two of them could cost you something: a wrapped annotation on an import could
+end up on `main()`, and `--sort-pubspec --exit-if-changed` passed on two
+pubspec layouts it never sorted.
+
+### Behaviour changes
+
+* An argument that names an existing file matches **that file alone**.
+  `dart run tidy_imports lib/main.dart` used to read the path as a regular
+  expression and also sort `packages/app/lib/main.dart` and
+  `lib/mainxdart.dart`; on Windows, `lib\main.dart` matched nothing. Every other
+  argument is still a regular expression (#47)
+* `--report` resolves a package that `include_files` brings in (`apps/mobile/`
+  with a `pubspec.yaml` of its own), the way it already did under `packages/`.
+  Its cycles and dead `lib/src/` files are now reported, so
+  `--report --exit-if-changed` can find something new there. Its files also
+  leave the root's dependency audit: a root dependency only that package
+  imports is now reported as unused, which is a warning, never a failure (#33)
+* The first line break decides whether a file is CRLF, as it does for
+  `dart format`. One stray CRLF line used to turn a whole LF file into CRLF
+  (#52)
+
+### Features
+
+* `--help` ends with where the docs and the issue tracker are (#30)
+* `tidy_imports.schema.json`: autocomplete, hover docs and inline errors for
+  `tidy_imports.yaml` in any editor with the YAML language server, through a
+  `# yaml-language-server: $schema=…` first line. See
+  [Configuration](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/configuration.md#the-standalone-file)
+  (#32)
+
+### Bug Fixes
+
+* An annotation `dart format` had wrapped over several lines (`@Deprecated(`
+  … `)`) above an import that is not the first one stayed behind when the
+  import moved, and annotated `main()`, or nothing at all. It moves with its
+  import now, as a one-line annotation already did. An annotation never spans
+  another directive, so a file that does not compile yet cannot fold one
+  import into the annotation of the next (#49)
+* `--sort-pubspec` skipped a dependency section indented with four spaces, and
+  stopped at a comment written at column 0 inside one; `--exit-if-changed`
+  passed on both. The entry indent is read from the section, and a comment at
+  any column travels with the entry below it (#50, #51)
+* `--doctor` read no language version from an SDK constraint written upper
+  bound first (`"<4.0.0 >=3.13.0"`), so it missed a fight with `dart format`
+  3.13+ (#53)
+* `--sort-pubspec` and `--doctor --apply` dropped a UTF-8 byte order mark from
+  the file they rewrote (#54)
+
+### Docs
+
+* [Editors, git hooks and melos](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/editors.md):
+  a VS Code task, an Android Studio / IntelliJ external tool, lefthook
+  pre-commit jobs and melos workspace scripts (#31)
+
 ## 2.7.3 (2026-11-27)
 
 Fixes only.
