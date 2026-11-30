@@ -1,4 +1,5 @@
 // Dart imports:
+import 'dart:convert';
 import 'dart:io';
 
 // Package imports:
@@ -1013,45 +1014,28 @@ flat: true
     });
 
     test('every option the reader supports passes without a word', () {
-      final config = TidyConfig.fromYaml(
-        loadYaml('''
-emojis: false
-comments: true
-blank_lines: true
-sort_pubspec: false
-group_project_by_folder: false
-group_project_by_folder_depth: 0
-separate_relative_imports: true
-test_imports: false
-test_import_prefixes:
-  - fake_
-ignored_files:
-  - \\.g\\.dart\$
-include_files:
-  - /apps/
-report_roots:
-  - /lib/app/bootstrap.dart
-ignored_dependencies:
-  - flutter_native_splash
-feature_depth: 2
-tiers:
-  - name: "Company imports:"
-    pattern: "package:acme_"
-sort_exports: false
-remove_duplicates: false
-remove_unused: false
-flat: false
-relative_imports: false
-package_imports: false
-attach_comments: false
-'''),
-      );
+      final config = TidyConfig.fromYaml(loadYaml(_everyOption));
 
       expect(
         config.issues,
         isEmpty,
         reason: 'this is the list drifting from the reader: add an option to '
             'one and not the other and a valid config starts warning',
+      );
+    });
+
+    test('the JSON Schema lists exactly the options the reader supports (#32)',
+        () {
+      final schema = jsonDecode(
+        File('tidy_imports.schema.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final properties = schema['properties'] as Map<String, dynamic>;
+
+      expect(
+        properties.keys.toSet(),
+        (loadYaml(_everyOption) as YamlMap).keys.toSet(),
+        reason: 'editors validate tidy_imports.yaml against the schema: an '
+            'option missing there is underlined as an error in a valid file',
       );
     });
 
@@ -1104,3 +1088,36 @@ tiers:
     });
   });
 }
+
+/// Every option the reader supports, each with a valid value.
+const _everyOption = '''
+emojis: false
+comments: true
+blank_lines: true
+sort_pubspec: false
+group_project_by_folder: false
+group_project_by_folder_depth: 0
+separate_relative_imports: true
+test_imports: false
+test_import_prefixes:
+  - fake_
+ignored_files:
+  - \\.g\\.dart\$
+include_files:
+  - /apps/
+report_roots:
+  - /lib/app/bootstrap.dart
+ignored_dependencies:
+  - flutter_native_splash
+feature_depth: 2
+tiers:
+  - name: "Company imports:"
+    pattern: "package:acme_"
+sort_exports: false
+remove_duplicates: false
+remove_unused: false
+flat: false
+relative_imports: false
+package_imports: false
+attach_comments: false
+''';
