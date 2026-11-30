@@ -121,7 +121,7 @@ Where a test goes depends on what you touched:
 
 ### Adding an option
 
-An option lives in five places, and a missing one is a bug a user meets:
+An option lives in six places, and a missing one is a bug a user meets:
 
 1. the parser in `bin/tidy_imports.dart` — negatable if it mirrors a config key;
 2. the `_help` text in `lib/args.dart`;
@@ -129,7 +129,9 @@ An option lives in five places, and a missing one is a bug a user meets:
    valid config starts warning (the test
    `every option the reader supports passes without a word` catches it);
 4. the table in [`docs/configuration.md`](docs/configuration.md);
-5. the options table in the README.
+5. the options table in the README;
+6. `tidy_imports.schema.json`, which editors validate the standalone file
+   against (a test fails when it drifts from the reader).
 
 ### Documentation
 
