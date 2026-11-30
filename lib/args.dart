@@ -126,8 +126,9 @@ Run modes
 
 Patterns
   Positional arguments are regular expressions matched against each file's
-  path. Write them with forward slashes on every platform. With no pattern,
-  the whole project is sorted.
+  path. Write them with forward slashes on every platform. An argument that
+  names an existing file matches that file alone. With no pattern, the whole
+  project is sorted.
 
 Examples
   dart run tidy_imports

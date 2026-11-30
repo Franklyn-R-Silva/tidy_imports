@@ -102,6 +102,46 @@ void main() {}
     expect(libFile('a.dart').readAsStringSync(), unsorted);
   });
 
+  test('a file named as an argument is the only file sorted (#47)', () {
+    File('${temp.path}/packages/app/pubspec.yaml')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('name: app\n');
+    final others = [
+      File('${temp.path}/packages/app/lib/main.dart'),
+      libFile('mainxdart.dart'),
+    ];
+    final main = libFile('main.dart');
+
+    for (final arg in [
+      'lib/main.dart',
+      './lib/main.dart',
+      main.absolute.path,
+      if (Platform.isWindows) r'lib\main.dart',
+    ]) {
+      for (final file in [main, ...others]) {
+        file
+          ..createSync(recursive: true)
+          ..writeAsStringSync(unsorted);
+      }
+
+      final result = run([arg]);
+
+      expect(result.exitCode, 0, reason: '$arg: ${result.stderr}');
+      expect(main.readAsStringSync(), sorted, reason: arg);
+      for (final other in others) {
+        expect(other.readAsStringSync(), unsorted,
+            reason: '$arg also matched ${other.path} as a regex');
+      }
+    }
+
+    final report = run(['--report', '--format=json', 'lib/main.dart']);
+    expect(
+      ((jsonDecode(report.stdout as String) as Map)['files'] as List)
+          .map((f) => f['path']),
+      ['lib/main.dart'],
+    );
+  });
+
   test('preserves CRLF line endings', () {
     final file = libFile('main.dart')
       ..writeAsStringSync(unsorted.replaceAll('\n', '\r\n'));

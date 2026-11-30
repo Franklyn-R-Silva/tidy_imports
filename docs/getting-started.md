@@ -54,14 +54,17 @@ A positional argument is a **regular expression** matched against each file's
 path — not a shell glob:
 
 ```sh
+dart run tidy_imports lib/main.dart       # this file, and only this one
 dart run tidy_imports "lib/features/"     # every file under lib/features
 dart run tidy_imports "_test\.dart$"      # only test files
 dart run tidy_imports "lib/a/" "lib/b/"   # several patterns: any match wins
 ```
 
 Write patterns with **forward slashes on every platform**, Windows included —
-paths are normalised before matching. With no pattern, the whole project is
-sorted. To leave files out permanently, use
+paths are normalised before matching. An argument that names an existing file
+is the exception: it matches that file alone, whichever separator it is
+written with, so an editor or a git hook can hand over the path as it is. With
+no pattern, the whole project is sorted. To leave files out permanently, use
 [`ignored_files`](configuration.md#the-configuration-block).
 
 ### Directories scanned
