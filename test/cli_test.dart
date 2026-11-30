@@ -102,6 +102,46 @@ void main() {}
     expect(libFile('a.dart').readAsStringSync(), unsorted);
   });
 
+  test('a file named as an argument is the only file sorted (#47)', () {
+    File('${temp.path}/packages/app/pubspec.yaml')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('name: app\n');
+    final others = [
+      File('${temp.path}/packages/app/lib/main.dart'),
+      libFile('mainxdart.dart'),
+    ];
+    final main = libFile('main.dart');
+
+    for (final arg in [
+      'lib/main.dart',
+      './lib/main.dart',
+      main.absolute.path,
+      if (Platform.isWindows) r'lib\main.dart',
+    ]) {
+      for (final file in [main, ...others]) {
+        file
+          ..createSync(recursive: true)
+          ..writeAsStringSync(unsorted);
+      }
+
+      final result = run([arg]);
+
+      expect(result.exitCode, 0, reason: '$arg: ${result.stderr}');
+      expect(main.readAsStringSync(), sorted, reason: arg);
+      for (final other in others) {
+        expect(other.readAsStringSync(), unsorted,
+            reason: '$arg also matched ${other.path} as a regex');
+      }
+    }
+
+    final report = run(['--report', '--format=json', 'lib/main.dart']);
+    expect(
+      ((jsonDecode(report.stdout as String) as Map)['files'] as List)
+          .map((f) => f['path']),
+      ['lib/main.dart'],
+    );
+  });
+
   test('preserves CRLF line endings', () {
     final file = libFile('main.dart')
       ..writeAsStringSync(unsorted.replaceAll('\n', '\r\n'));
@@ -349,6 +389,27 @@ tidy_imports:
           ['lib/src/used.dart']);
       expect(importer.readAsStringSync(),
           "import 'package:demo/src/used.dart';\nvoid main() {}\n");
+    });
+
+    test('report resolves a package include_files brings in (#33)', () {
+      configure('  include_files: [^/apps/]\n');
+      File('${temp.path}/apps/mobile/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: mobile\n');
+      at('apps/mobile/lib/main.dart',
+          "import 'package:mobile/src/a.dart';\nvoid main() {}\n");
+      at('apps/mobile/lib/src/a.dart', "import 'package:mobile/src/b.dart';\n");
+      at('apps/mobile/lib/src/b.dart', "import 'package:mobile/src/a.dart';\n");
+      at('apps/mobile/lib/src/dead.dart', 'class Dead {}\n');
+
+      final result = run(['--report', '--format=json']);
+
+      final report = jsonDecode(result.stdout as String) as Map;
+      expect(report['cycles'], [
+        ['apps/mobile/lib/src/a.dart', 'apps/mobile/lib/src/b.dart'],
+      ]);
+      expect(report['unreachable'], ['apps/mobile/lib/src/dead.dart']);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
     });
   });
 

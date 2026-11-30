@@ -1,0 +1,142 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/tidy_imports.schema.json",
+  "title": "tidy_imports.yaml",
+  "description": "Options for tidy_imports, the Dart and Flutter import sorter. Reference: https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/configuration.md",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "emojis": {
+      "type": "boolean",
+      "default": false,
+      "description": "Emojis in the group comments."
+    },
+    "comments": {
+      "type": "boolean",
+      "default": true,
+      "description": "The `// Dart imports:` group comments."
+    },
+    "blank_lines": {
+      "type": "boolean",
+      "default": true,
+      "description": "A blank line between groups."
+    },
+    "separate_relative_imports": {
+      "type": "boolean",
+      "default": true,
+      "description": "A blank line before relative project imports, matching dart format 3.13+."
+    },
+    "sort_exports": {
+      "type": "boolean",
+      "default": false,
+      "description": "Sort `export` directives into their own block, written after the imports."
+    },
+    "group_project_by_folder": {
+      "type": "boolean",
+      "default": false,
+      "description": "Break project imports apart by folder."
+    },
+    "group_project_by_folder_depth": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "Folder segments that make a group, counted after the package root. 0 keeps the whole path; above 0 implies group_project_by_folder."
+    },
+    "test_imports": {
+      "type": "boolean",
+      "default": false,
+      "description": "Give test doubles (files named fake_* / mock_*) their own group, written last."
+    },
+    "test_import_prefixes": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": ["fake_", "mock_"],
+      "description": "File-name prefixes that make a test double."
+    },
+    "tiers": {
+      "type": "array",
+      "default": [],
+      "description": "Custom groups for internal packages, between the package and project groups.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "pattern"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The comment written above the group, without the leading `//`. For example \"Company imports:\"."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Text matched against the import line. For example \"package:acme_\"."
+          }
+        }
+      }
+    },
+    "flat": {
+      "type": "boolean",
+      "default": false,
+      "description": "Drop the groups: one alphabetical run per section, the order the directives_ordering lint expects."
+    },
+    "relative_imports": {
+      "type": "boolean",
+      "default": false,
+      "description": "Rewrite package:<your_package>/ imports under lib/ as relative paths, for prefer_relative_imports. Never together with package_imports."
+    },
+    "package_imports": {
+      "type": "boolean",
+      "default": false,
+      "description": "Rewrite relative imports under lib/ as package:<your_package>/, for always_use_package_imports. Never together with relative_imports."
+    },
+    "attach_comments": {
+      "type": "boolean",
+      "default": false,
+      "description": "A // comment written directly above an import moves with it."
+    },
+    "remove_duplicates": {
+      "type": "boolean",
+      "default": false,
+      "description": "Drop an import written identically twice, keeping the first."
+    },
+    "remove_unused": {
+      "type": "boolean",
+      "default": false,
+      "description": "Run `dart fix --code=unused_import` first, so unused imports go before the sort."
+    },
+    "sort_pubspec": {
+      "type": "boolean",
+      "default": false,
+      "description": "Also sort the dependency sections of pubspec.yaml."
+    },
+    "include_files": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Regexes on the project-relative path (/apps/mobile/lib/main.dart): Dart files outside the scanned directories to sort and report too."
+    },
+    "ignored_files": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Regexes on the project-relative path (/lib/src/foo.g.dart): files never sorted nor reported."
+    },
+    "report_roots": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Regexes on the project-relative path: extra entry points for --report."
+    },
+    "feature_depth": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Folders under lib/ that make a feature in --report (lib/src/ is looked through). lib/features/<name>/ wants 2."
+    },
+    "ignored_dependencies": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Dependencies --report never flags as unused or dev-only."
+    }
+  }
+}

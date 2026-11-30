@@ -77,7 +77,7 @@ Map<String, File> dartFiles(
   final patterns = args;
   if (patterns.isEmpty) return dartFiles;
 
-  final matchers = compilePatterns(patterns, 'file pattern');
+  final matchers = filePatterns(currentPath, patterns);
   final filesToKeep = <String, File>{};
   for (final fileName in dartFiles.keys) {
     for (final matcher in matchers) {
@@ -88,6 +88,45 @@ Map<String, File> dartFiles(
     }
   }
   return filesToKeep;
+}
+
+/// Compiles the positional [args] the way [dartFiles] matches them.
+///
+/// An argument naming an existing file matches that file alone (#47). As a
+/// regular expression, `lib/main.dart` also matched `packages/app/lib/main.dart`
+/// and `lib/mainxdart.dart`, and the `lib\main.dart` a Windows editor hands
+/// over matched nothing. Anything else is a regular expression, as documented.
+List<RegExp> filePatterns(String currentPath, List<String> args) {
+  final root = toPosix(currentPath);
+  return [
+    for (final arg in args)
+      if (_projectRelative(root, arg) case final relative?)
+        RegExp('^${RegExp.escape('$root/$relative')}\$')
+      else
+        ...compilePatterns([arg], 'file pattern'),
+  ];
+}
+
+/// [arg] as a normalised path relative to [root], when it names an existing
+/// file inside it; null otherwise.
+String? _projectRelative(String root, String arg) {
+  final file = File(File(arg).isAbsolute ? arg : '$root/$arg');
+  if (!file.existsSync()) return null;
+  var path = toPosix(file.path);
+  if (!path.startsWith('$root/')) return null;
+  path = path.substring(root.length + 1);
+  final segments = <String>[];
+  for (final segment in path.split('/')) {
+    if (segment.isEmpty || segment == '.') continue;
+    if (segment != '..') {
+      segments.add(segment);
+    } else if (segments.isEmpty) {
+      return null;
+    } else {
+      segments.removeLast();
+    }
+  }
+  return segments.join('/');
 }
 
 /// Every file called [name] under `<currentPath>/<dir>`, found by the walk
