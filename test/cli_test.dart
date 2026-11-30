@@ -822,6 +822,13 @@ tidy_imports:
 
       pubspec("'>=3.13.0 <4.0.0'");
       expect(run(['--doctor', '--exit-if-changed']).exitCode, 1);
+
+      pubspec("'<4.0.0 >=3.13.0'");
+      expect(
+        run(['--doctor', '--exit-if-changed']).exitCode,
+        1,
+        reason: 'the upper bound written first read as no version (#53)',
+      );
     });
 
     test('--exit-if-changed passes on a suggestion alone', () {
