@@ -13,7 +13,8 @@ dependency only tests use, and two fixes from the review of 2.9.0.
   does not cover is not read, so a run narrowed to the staged files leaves the
   other packages alone. Each pubspec gets the root one's guards: a sort that
   would change what it says is refused, and the byte order mark and CRLF are
-  kept (#74, #84, #85)
+  kept. With `--exit-if-changed`, an unsorted sub-package pubspec now fails
+  the check; run once without it to sort them (#74, #84, #85)
 
 ### Features
 
