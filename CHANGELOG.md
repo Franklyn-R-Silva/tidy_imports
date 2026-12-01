@@ -1,3 +1,41 @@
+## 2.10.0 (2026-12-01)
+
+Sub-package pubspecs are sorted from the root, `--report` points out a runtime
+dependency only tests use, and two fixes from the review of 2.9.0.
+
+### Behaviour changes
+
+* `--sort-pubspec` (or `sort_pubspec: true`) on a run from the root also sorts
+  the pubspec of each sub-package whose Dart files the run covers, under
+  `packages/` or brought in by `include_files`. A sub-package with a config of
+  its own decides by its own `sort_pubspec`, as a run inside it (melos) does; a
+  typed `--sort-pubspec` / `--no-sort-pubspec` still wins. A package the run
+  does not cover is not read, so a run narrowed to the staged files leaves the
+  other packages alone. Each pubspec gets the root one's guards: a sort that
+  would change what it says is refused, and the byte order mark and CRLF are
+  kept (#74, #84, #85)
+
+### Features
+
+* `--report` warns about a package under `dependencies:` that only `test/`,
+  `tool/`, `example/`, `benchmark/` or `integration_test/` import: every
+  package that depends on this one downloads and resolves it for nothing. Like
+  an unused dependency it is a warning and never fails `--report
+  --exit-if-changed`. Apps (`publish_to: none`, or a `lib/main.dart`) are
+  skipped. In the JSON it is `dependencies.testOnly`, shaped like `devOnly`;
+  `schemaVersion` stays 1 (#75, #86)
+
+### Bug Fixes
+
+* The sort summary counted the generated files #71 leaves alone as checked:
+  10 files, 3 of them mocks, printed `Checked 10 files`. It counts the files
+  it looked at and names the rest: `Checked 7 files, 0 need sorting, 3
+  generated left alone` (#82)
+* `--remove-duplicates` with three or more copies carrying different
+  annotations or notes put one of them on the kept copy twice. Each annotation
+  and each note now moves over once, and a note moves over whole (#83, #87,
+  #88)
+
 ## 2.9.0 (2026-12-01)
 
 Generated files are left to their generator, and eight fixes from an audit of
