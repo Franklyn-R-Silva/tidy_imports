@@ -498,6 +498,14 @@ List<CustomTier> _readTiers(final YamlMap config, final List<String> issues) {
     }
     final name = entry['name'];
     final pattern = entry['pattern'];
+    // A blank pattern is in every import line (#68), so it would take them all.
+    if (name is String && pattern is String && pattern.trim().isEmpty) {
+      issues.add(
+        'the `tiers` entry named `$name` has a blank `pattern`, which every '
+        'import contains. Skipping that entry.',
+      );
+      continue;
+    }
     if (name is String && pattern is String) {
       tiers.add(CustomTier(name, pattern));
       continue;

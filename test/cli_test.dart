@@ -4,11 +4,13 @@ library;
 // Dart imports:
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 // Package imports:
 import 'package:test/test.dart';
 
 // Project imports:
+import 'package:tidy_imports/files.dart' show rewrite;
 import 'package:tidy_imports/tidy_imports.dart' as tidy;
 
 /// End-to-end tests for `bin/tidy_imports.dart`.
@@ -206,6 +208,21 @@ tidy_imports:
         expect(filtered.values.single.resolveSymbolicLinksSync(),
             included.resolveSymbolicLinksSync());
       }
+    });
+
+    test('patterns see the project-relative path (#65)', () {
+      final root = Directory('${temp.path}/contest_app')..createSync();
+      for (final path in ['lib/a.dart', 'test/b_test.dart']) {
+        File('${root.path}/$path').createSync(recursive: true);
+      }
+      List<String> matched(String pattern) => [
+            for (final file in tidy.dartFiles(root.path, [pattern]).keys)
+              tidy.toPosix(file).split('/').last,
+          ];
+
+      expect(matched('test'), ['b_test.dart'],
+          reason: '`test` is in the folder name, not in lib/a.dart');
+      expect(matched('^/lib/'), ['a.dart']);
     });
 
     test('extends the standard selection with folders and exact files', () {
@@ -528,6 +545,23 @@ export 'package:demo/z.dart';
       Link('${temp.path}/lib/plugin').createSync(outside.path);
     } on FileSystemException {
       // Windows only lets an elevated or developer-mode shell make a link.
+      markTestSkipped('this platform does not allow creating a link here');
+      return;
+    }
+
+    expect(run().exitCode, 0);
+    expect(foreign.readAsStringSync(), unsorted);
+  });
+
+  test('never walks a linked standard directory (#69)', () {
+    final outside = Directory.systemTemp.createTempSync('tidy_imports_link_');
+    addTearDown(() => outside.deleteSync(recursive: true));
+    final foreign = File('${outside.path}/plugin.dart')
+      ..writeAsStringSync(unsorted);
+
+    try {
+      Link('${temp.path}/packages').createSync(outside.path);
+    } on FileSystemException {
       markTestSkipped('this platform does not allow creating a link here');
       return;
     }
@@ -1665,6 +1699,13 @@ import 'package:core/b.dart';
     );
   });
 
+  test('a write that fails partway puts the old bytes back (#62)', () {
+    final disk = _FullDisk(utf8.encode('original'));
+
+    expect(() => rewrite(disk, 'sorted'), throwsA(isA<FileSystemException>()));
+    expect(utf8.decode(disk.bytes), 'original');
+  });
+
   test('--sort-pubspec and --doctor --apply keep a byte order mark (#54)', () {
     const bom = [0xEF, 0xBB, 0xBF];
     final pubspec = File('${temp.path}/pubspec.yaml')
@@ -1681,6 +1722,15 @@ import 'package:core/b.dart';
     expect(run(['--doctor', '--apply']).exitCode, 0);
     expect(utf8.decode(pubspec.readAsBytesSync()), contains('flat: true'));
     expect(pubspec.readAsBytesSync().take(3), bom);
+  });
+
+  test('--exit-if-changed fails when no file matches (#64)', () {
+    libFile('main.dart').writeAsStringSync(sorted);
+
+    final result = run(['--exit-if-changed', 'lib/fetaures/']);
+
+    expect(result.exitCode, 1);
+    expect(result.stderr, contains('no Dart file to check'));
   });
 
   test('--exit-if-changed counts the files it checked', () {
@@ -1710,6 +1760,7 @@ dependencies:
       ref: main
   alpha: ^1.0.0
 ''');
+      libFile('main.dart').writeAsStringSync(sorted);
 
       expect(run(['--sort-pubspec']).exitCode, 0);
       final second = run(['--sort-pubspec', '--exit-if-changed']);
@@ -1724,6 +1775,7 @@ dependencies:
     test('a sorted pubspec without a final newline passes', () {
       pubspec().writeAsStringSync(
           'name: demo\ndependencies:\n  a: ^1.0.0\n  b: ^1.0.0');
+      libFile('main.dart').writeAsStringSync(sorted);
 
       final result = run(['--sort-pubspec', '--exit-if-changed']);
 
@@ -1842,4 +1894,36 @@ dependencies:
       expect(result.stderr, isNot(contains('sort_exports')));
     });
   });
+}
+
+/// A file on a disk that fills up mid-write: the write empties it, then fails.
+class _FullDisk implements File {
+  List<int> bytes;
+
+  _FullDisk(this.bytes);
+
+  @override
+  Uint8List readAsBytesSync() => Uint8List.fromList(bytes);
+
+  @override
+  void writeAsStringSync(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) {
+    bytes = utf8.encode(contents).take(2).toList();
+    throw const FileSystemException('No space left on device');
+  }
+
+  @override
+  void writeAsBytesSync(
+    List<int> bytes, {
+    FileMode mode = FileMode.write,
+    bool flush = false,
+  }) =>
+      this.bytes = [...bytes];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

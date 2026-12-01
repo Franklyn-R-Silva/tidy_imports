@@ -160,8 +160,9 @@ dart run tidy_imports --report             # what the imports say about the proj
 ```
 
 Run it from the folder that holds `pubspec.yaml`. Positional arguments are
-regular expressions matched against the path, written with forward slashes on
-every platform; one that names an existing file matches that file alone.
+regular expressions matched against the path from the project root
+(`/lib/main.dart`), written with forward slashes on every platform; one that
+names an existing file matches that file alone.
 → [Getting started](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md)
 
 ## Agree with your lints

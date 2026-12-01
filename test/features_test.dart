@@ -1081,6 +1081,24 @@ tiers:
       expect(config.issues.single, contains('tiers'));
     });
 
+    test('a tier with a blank pattern is skipped, with an issue (#68)', () {
+      final config = TidyConfig.fromYaml(
+        loadYaml('''
+tiers:
+  - name: Mine
+    pattern: ""
+  - name: Spaces
+    pattern: "  "
+  - name: Acme
+    pattern: package:acme_
+'''),
+      );
+
+      expect(config.customTiers.map((t) => t.name), ['Acme']);
+      expect(config.issues, hasLength(2));
+      expect(config.issues.first, contains('`Mine`'));
+    });
+
     test('a config file that is not a map at all reports', () {
       final config = TidyConfig.fromStandalone(loadYaml('hello'));
 

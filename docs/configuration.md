@@ -92,7 +92,9 @@ tidy_imports:
 
 `include_files`, `ignored_files` and `report_roots` are regular expressions
 matched against the path relative to the project root, leading slash included:
-`/lib/src/foo.dart`. Write forward slashes on every platform.
+`/lib/src/foo.dart` — the same path positional patterns see. Write forward
+slashes on every platform. A `tiers` entry with a blank `pattern` is skipped
+with a warning: every import contains it.
 
 `include_files` **adds** to the
 [directories scanned](getting-started.md#directories-scanned); it never

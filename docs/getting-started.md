@@ -51,7 +51,9 @@ from the folder that holds `pubspec.yaml`.
 ## Choosing which files to sort
 
 A positional argument is a **regular expression** matched against each file's
-path — not a shell glob:
+path from the project root, leading slash included (`/lib/main.dart`) — not a
+shell glob. The folders above the project are not part of it, so `test` never
+matches `lib/` just because the project lives in `contest_app/`:
 
 ```sh
 dart run tidy_imports lib/main.dart       # this file, and only this one
@@ -72,7 +74,8 @@ no pattern, the whole project is sorted. To leave files out permanently, use
 `lib/`, `src/`, `bin/`, `test/`, `tests/`, `test_driver/`, `integration_test/`
 and `packages/` — the last one for pub workspaces and monorepos.
 
-Links are never followed, and hidden directories (`.dart_tool/`, `.symlinks/`)
+Links are never followed — not even a `lib/` or `packages/` that is itself a
+link — and hidden directories (`.dart_tool/`, `.symlinks/`)
 and a package's `build/` output are skipped: a Flutter app under `packages/`
 carries links into the pub cache, and nothing there is yours to rewrite.
 

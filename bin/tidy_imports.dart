@@ -367,6 +367,15 @@ void main(List<String> args) {
     ));
   }
 
+  // A pattern with a typo, or an ignored_files entry that takes everything,
+  // used to pass the gate having checked nothing (#64); --report already
+  // refused that.
+  if (exitOnChange && dartFiles.isEmpty) {
+    stderr.writeln('🚨 --exit-if-changed with no Dart file to check. Check the '
+        'patterns and ignored_files, and run from the project root.');
+    exit(1);
+  }
+
   // Whether an import is *used* is a question about resolved elements, not
   // about text, and this tool deliberately never resolves anything. The
   // analyzer already answers it — and ships with every SDK — so `dart fix`
@@ -462,9 +471,7 @@ void main(List<String> args) {
       // every file after it unsorted. It is one error line now, like a file
       // that could not be read, and the run goes on.
       try {
-        // `readAsStringSync` drops a byte order mark; put it back, or the
-        // first line of the file shows up in the diff for no visible reason.
-        file.writeAsStringSync(_hasBom(file) ? '﻿$output' : output);
+        files.rewrite(file, output);
       } on FileSystemException catch (e) {
         stderr.writeln(
           '${failed == 0 ? '\n' : ''}Error: could not write '
@@ -527,9 +534,7 @@ void main(List<String> args) {
       var written = true;
       if (!readOnly) {
         try {
-          // `readAsStringSync` dropped the byte order mark; put it back (#54).
-          pubspecYamlFile.writeAsStringSync(
-              _hasBom(pubspecYamlFile) ? '\uFEFF$sorted' : sorted);
+          files.rewrite(pubspecYamlFile, sorted);
         } on FileSystemException catch (e) {
           stderr.writeln('Error: could not write pubspec.yaml: '
               '${e.osError?.message ?? e.message}');
@@ -600,23 +605,6 @@ String _unlistable(String currentPath, FileSystemException e) =>
     'Error: could not list '
     '${files.toPosix((e.path ?? '').replaceFirst(currentPath, ''))}: '
     '${e.osError?.message ?? e.message}';
-
-/// Whether [file] opens with a UTF-8 byte order mark.
-bool _hasBom(File file) {
-  RandomAccessFile? handle;
-  try {
-    handle = file.openSync();
-    final head = handle.readSync(3);
-    return head.length == 3 &&
-        head[0] == 0xEF &&
-        head[1] == 0xBB &&
-        head[2] == 0xBF;
-  } on FileSystemException {
-    return false;
-  } finally {
-    handle?.closeSync();
-  }
-}
 
 /// Runs `dart fix` for `unused_import` over [projectPath].
 ///
@@ -831,12 +819,10 @@ int _report(
       .replaceFirst(RegExp('^/'), '');
 
   final directives = <String, List<String>>{};
-  final absolutes = <String, String>{};
   final mains = <String>{};
   final unreadable = <String>[];
   for (final entry in scanned.entries) {
     final path = relative(entry.key);
-    absolutes[path] = files.toPosix(entry.key);
     final List<String> lines;
     try {
       // Directives are ASCII. A Latin-1 comment must not cost the file its
@@ -895,7 +881,7 @@ int _report(
 
   bool inScope(String path) =>
       (scopeMatchers.isEmpty ||
-          scopeMatchers.any((m) => m.hasMatch(absolutes[path]!))) &&
+          scopeMatchers.any((m) => m.hasMatch('/$path'))) &&
       !ignoreMatchers.any((m) => m.hasMatch('/$path'));
 
   final scope = directives.keys.where(inScope).toList();
@@ -1341,7 +1327,7 @@ bool _applyFixes(
     return false;
   }
   try {
-    target.writeAsStringSync(_hasBom(target) ? '\uFEFF$edited' : edited);
+    files.rewrite(target, edited);
   } on FileSystemException catch (e) {
     stderr.writeln('Error: could not write $name: '
         '${e.osError?.message ?? e.message}');
