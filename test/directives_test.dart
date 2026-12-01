@@ -2173,12 +2173,14 @@ void main() {}
       bool sortExports = false,
       bool noComments = false,
       bool flat = false,
+      bool removeDuplicates = false,
     }) {
       ImportSortData sort(List<String> lines) =>
           sortImports(lines, 'demo', false, false, noComments,
               attachComments: attachComments,
               sortExports: sortExports,
-              flat: flat);
+              flat: flat,
+              removeDuplicates: removeDuplicates);
       final first = sort(lines);
       // Split the way the CLI does: no empty element after the final newline.
       final second = sort(const LineSplitter().convert(first.sortedFile));
@@ -2343,6 +2345,105 @@ void main() {}
           startsWith("// why io\n@Deprecated('x')\n\n"
               "// ignore: unused_import\nimport 'dart:io';\n"),
           reason: 'the // ignore: still has to sit right above its import',
+        );
+      });
+    }
+
+    // An annotation made two copies of an import differ, until a headerless
+    // block wrote it on top and the next run folded them (#66).
+    final copies = {
+      'annotated copy first': [
+        "import 'package:b/b.dart';",
+        "@Deprecated('x')",
+        "import 'package:a/a.dart';",
+        "import 'package:a/a.dart';",
+      ],
+      'plain copy first': [
+        "import 'package:b/b.dart';",
+        "import 'package:a/a.dart';",
+        "@Deprecated('x')",
+        "import 'package:a/a.dart';",
+      ],
+    };
+    for (final mode in ['grouped', '--flat', '--no-comments']) {
+      final flat = mode == '--flat';
+      final noComments = mode == '--no-comments';
+      final top = mode == 'grouped'
+          ? "// Package imports:\n@Deprecated('x')\n"
+          : "@Deprecated('x')\n\n";
+
+      for (final order in copies.keys) {
+        test(
+            'a duplicate folds in one run and keeps its annotation '
+            '($mode, $order)', () {
+          final result = twice(
+            copies[order]!,
+            removeDuplicates: true,
+            noComments: noComments,
+            flat: flat,
+          );
+
+          expect(result.duplicatesRemoved, 1);
+          expect(
+            result.sortedFile,
+            "${top}import 'package:a/a.dart';\nimport 'package:b/b.dart';\n",
+            reason: 'run 1 kept both copies, and run 2 folded them',
+          );
+        });
+      }
+
+      test('copies with different // ignore: lines are both kept ($mode)', () {
+        final result = twice(
+          [
+            "import 'package:b/b.dart';",
+            '// ignore: deprecated_member_use',
+            "import 'package:a/a.dart';",
+            '// ignore: unused_import',
+            "import 'package:a/a.dart';",
+          ],
+          removeDuplicates: true,
+          noComments: noComments,
+          flat: flat,
+        );
+
+        expect(
+          result.duplicatesRemoved,
+          0,
+          reason: 'a pragma suppresses the line below it only, so neither '
+              'can move onto the other copy',
+        );
+        expect(
+          result.sortedFile,
+          contains('// ignore: deprecated_member_use\n'
+              "import 'package:a/a.dart';\n"
+              '// ignore: unused_import\n'
+              "import 'package:a/a.dart';\n"),
+        );
+      });
+
+      test(
+          'an annotation on a dropped copy goes above the kept '
+          '// ignore: ($mode)', () {
+        final result = twice(
+          [
+            "import 'package:b/b.dart';",
+            '// ignore: unused_import',
+            "import 'package:a/a.dart';",
+            "@Deprecated('x')",
+            '// ignore: unused_import',
+            "import 'package:a/a.dart';",
+          ],
+          removeDuplicates: true,
+          noComments: noComments,
+          flat: flat,
+        );
+
+        expect(result.duplicatesRemoved, 1);
+        expect(
+          result.sortedFile,
+          '$top// ignore: unused_import\n'
+          "import 'package:a/a.dart';\nimport 'package:b/b.dart';\n",
+          reason: 'below the annotation the pragma would suppress nothing',
         );
       });
     }

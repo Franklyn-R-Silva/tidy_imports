@@ -126,7 +126,8 @@ Run modes
 
 Patterns
   Positional arguments are regular expressions matched against each file's
-  path. Write them with forward slashes on every platform. An argument that
+  path from the project root (/lib/main.dart). Write them with forward
+  slashes on every platform. An argument that
   names an existing file matches that file alone. With no pattern, the whole
   project is sorted.
 

@@ -93,11 +93,11 @@ pre-commit:
       glob: "*.dart"
 ```
 
-`glob` skips the job when no Dart file is staged. Generated files are sorted
-like any other unless [`ignored_files`](configuration.md#the-configuration-block)
-lists them, so add `\.g\.dart$` (and `\.freezed\.dart$`) there, or the hook
-and `build_runner` rewrite the same files back and forth. A staged file
-`ignored_files` lists is left alone. Tested with lefthook 2.2.4 on Linux.
+`glob` skips the job when no Dart file is staged. A file with build_runner's or
+mockito's generated-code header is never sorted; output from a generator with a
+header of its own belongs in [`ignored_files`](configuration.md#the-configuration-block),
+or the hook and the generator rewrite the same files back and forth. A staged
+file `ignored_files` lists is left alone. Tested with lefthook 2.2.4 on Linux.
 
 The [pre-commit](https://pre-commit.com) framework is covered in
 [CI](ci.md#pre-commit).
@@ -108,7 +108,9 @@ In a [melos](https://melos.invertase.dev) workspace, run the tool **once from
 the root**, not once per package: it walks `packages/` (and anything
 [`include_files`](configuration.md#the-configuration-block) adds, such as
 `apps/`) and sorts each file as the package of the nearest `pubspec.yaml` above
-it. A run inside a package and a run from the root write the same thing.
+it, with that package's [own config](configuration.md#in-a-monorepo) when it
+has one. A run inside such a package and a run from the root write the same
+thing.
 
 ```yaml
 # pubspec.yaml at the workspace root (melos 7 and newer)

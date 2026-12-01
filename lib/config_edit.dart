@@ -22,8 +22,10 @@ String? setConfigKeys(
   Map<String, Object> values, {
   required bool standalone,
 }) {
-  final crlf = source.contains('\r\n');
-  final lines = source.replaceAll('\r\n', '\n').split('\n');
+  // The first line break decides, as for Dart files and the pubspec sort (#52).
+  final firstBreak = source.indexOf('\n');
+  final crlf = firstBreak > 0 && source[firstBreak - 1] == '\r';
+  final lines = (crlf ? source.replaceAll('\r\n', '\n') : source).split('\n');
 
   // A trailing newline is an empty last element; new lines go above it.
   var end = lines.length;

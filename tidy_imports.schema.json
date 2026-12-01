@@ -68,7 +68,8 @@
           },
           "pattern": {
             "type": "string",
-            "description": "Text matched against the import line. For example \"package:acme_\"."
+            "pattern": "\\S",
+            "description": "Text matched against the import line. For example \"package:acme_\". Must not be blank: every import contains a blank pattern."
           }
         }
       }

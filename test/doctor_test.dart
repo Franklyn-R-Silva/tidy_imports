@@ -486,6 +486,18 @@ linter:
       );
     });
 
+    test('keeps an LF file LF when one line is CRLF (#67)', () {
+      expect(
+        setConfigKeys(
+          'name: demo\nversion: 1.0.0\r\ntidy_imports:\n  emojis: true\n',
+          {'flat': true},
+          standalone: false,
+        ),
+        'name: demo\nversion: 1.0.0\r\ntidy_imports:\n  emojis: true\n'
+        '  flat: true\n',
+      );
+    });
+
     test('refuses a flow-style block', () {
       expect(
         setConfigKeys(

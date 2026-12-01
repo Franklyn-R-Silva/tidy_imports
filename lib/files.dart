@@ -32,8 +32,10 @@ const reportDirectories = ['example', 'tool', 'web', 'benchmark', 'hook'];
 /// build output stay excluded even when an inclusion pattern matches them.
 ///
 /// Positional [args] are treated as regular expressions matched against the
-/// absolute file path. Throws a [FormatException] with a readable message if a
-/// pattern is not valid — callers are expected to report it and exit.
+/// same project-relative path (#65): matched against the absolute path, a
+/// pattern like `test` also took every file of a project cloned into a folder
+/// with `test` in its name. Throws a [FormatException] with a readable message
+/// if a pattern is not valid — callers are expected to report it and exit.
 Map<String, File> dartFiles(
   String currentPath,
   List<String> args, {
@@ -42,6 +44,13 @@ Map<String, File> dartFiles(
 }) {
   final includeMatchers = compilePatterns(includeFiles, 'include_files entry');
   final dartFiles = <String, File>{};
+
+  // The project-relative path with a leading slash, which every pattern sees.
+  String relative(String path) {
+    final suffix = toPosix(path.substring(currentPath.length));
+    return suffix.startsWith('/') ? suffix : '/$suffix';
+  }
+
   final allContents = [
     for (final dir in standardDirectories) ..._readDir(currentPath, dir),
     for (final dir in extraDirectories) ..._readDir(currentPath, dir),
@@ -58,9 +67,7 @@ Map<String, File> dartFiles(
   if (includeMatchers.isNotEmpty) {
     for (final entity in _readDir(currentPath, '')) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      final suffix = toPosix(entity.path.substring(currentPath.length));
-      final relative = suffix.startsWith('/') ? suffix : '/$suffix';
-      if (includeMatchers.any((matcher) => matcher.hasMatch(relative))) {
+      if (includeMatchers.any((m) => m.hasMatch(relative(entity.path)))) {
         dartFiles[entity.path] = entity;
       }
     }
@@ -81,7 +88,7 @@ Map<String, File> dartFiles(
   final filesToKeep = <String, File>{};
   for (final fileName in dartFiles.keys) {
     for (final matcher in matchers) {
-      if (matcher.hasMatch(toPosix(fileName))) {
+      if (matcher.hasMatch(relative(fileName))) {
         filesToKeep[fileName] = dartFiles[fileName]!;
         break;
       }
@@ -101,7 +108,7 @@ List<RegExp> filePatterns(String currentPath, List<String> args) {
   return [
     for (final arg in args)
       if (_projectRelative(root, arg) case final relative?)
-        RegExp('^${RegExp.escape('$root/$relative')}\$')
+        RegExp('^${RegExp.escape('/$relative')}\$')
       else
         ...compilePatterns([arg], 'file pattern'),
   ];
@@ -138,6 +145,31 @@ List<File> filesNamed(String currentPath, String dir, String name) => [
       for (final entity in _readDir(currentPath, dir))
         if (entity is File && _baseName(entity.path) == name) entity,
     ];
+
+/// Writes [text] over [file], keeping the byte order mark it opened with —
+/// `readAsStringSync` drops one, and the first line showed up in the diff for
+/// no visible reason (#54).
+///
+/// Opening for a write empties the file, so a write that fails partway — a
+/// full disk — left it truncated, and the original was gone (#62). The old
+/// bytes go back before the error does.
+void rewrite(File file, String text) {
+  final before = file.readAsBytesSync();
+  final bom = before.length >= 3 &&
+      before[0] == 0xEF &&
+      before[1] == 0xBB &&
+      before[2] == 0xBF;
+  try {
+    file.writeAsStringSync(bom ? '\uFEFF$text' : text);
+  } on FileSystemException {
+    try {
+      file.writeAsBytesSync(before);
+    } on FileSystemException {
+      // The caller reports the first failure; there is nothing left to try.
+    }
+    rethrow;
+  }
+}
 
 /// [path] with Windows separators rewritten as `/`.
 ///
@@ -180,7 +212,9 @@ List<RegExp> compilePatterns(Iterable<String> patterns, String label) {
 /// beside a `pubspec.yaml`, since `lib/src/build/` is ordinary source.
 List<FileSystemEntity> _readDir(String currentPath, String name) {
   final root = Directory('$currentPath/$name');
-  if (!root.existsSync()) return [];
+  // A linked `lib/` or `packages/` leads out of the project as surely as a link
+  // below it does (#69).
+  if (!root.existsSync() || FileSystemEntity.isLinkSync(root.path)) return [];
 
   final found = <FileSystemEntity>[];
   void walk(Directory directory) {
