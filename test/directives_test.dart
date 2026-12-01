@@ -2448,6 +2448,55 @@ void main() {}
       });
     }
 
+    // Every dropped copy's annotations went onto the kept one, so one carried
+    // by two copies showed up twice (#83).
+    test('a duplicate carries each annotation over once', () {
+      final result = twice(
+        [
+          "import 'package:b/b.dart';",
+          "import 'package:a/a.dart';",
+          '@A()',
+          "import 'package:a/a.dart';",
+          '@B()',
+          "import 'package:a/a.dart';",
+          '@A()',
+          "import 'package:a/a.dart';",
+        ],
+        removeDuplicates: true,
+      );
+
+      expect(result.duplicatesRemoved, 3);
+      expect(
+        result.sortedFile,
+        "// Package imports:\n@A()\n@B()\n"
+        "import 'package:a/a.dart';\nimport 'package:b/b.dart';\n",
+      );
+    });
+
+    test('a wrapped annotation is merged whole, not line by line', () {
+      final result = twice(
+        [
+          "import 'package:a/a.dart';",
+          '@A(',
+          '  1,',
+          ')',
+          "import 'package:a/a.dart';",
+          '@B(',
+          '  1,',
+          ')',
+          "import 'package:a/a.dart';",
+        ],
+        removeDuplicates: true,
+      );
+
+      expect(
+        result.sortedFile,
+        "// Package imports:\n@A(\n  1,\n)\n@B(\n  1,\n)\n"
+        "import 'package:a/a.dart';\n",
+        reason: 'dropping the lines @A already has would leave @B( unclosed',
+      );
+    });
+
     test('a line of spaces below a barrel is not code', () {
       final result = twice(
         ["export 'b.dart';", "export 'a.dart';", '  '],
