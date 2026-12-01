@@ -497,6 +497,7 @@ void main(List<String> args) {
   final sortedFiles = <String>[];
   var duplicatesRemoved = 0;
   var failed = 0;
+  var checked = 0;
   final success = '✔'.green();
 
   for (final filePath in dartFiles.keys) {
@@ -527,6 +528,7 @@ void main(List<String> args) {
     final lines = const LineSplitter().convert(rawContent);
     // The generator orders its own output; `build_runner` writes it back (#71).
     if (sort.isGenerated(lines)) continue;
+    checked++;
 
     final owner =
         _owningPackage(currentPath, filePath, packageName, packageNames);
@@ -582,8 +584,9 @@ void main(List<String> args) {
   final elapsed = (stopwatch.elapsedMilliseconds / 1000).toStringAsFixed(2);
   // Under --exit-if-changed the count is of files *checked*: it used to print
   // the unsorted ones under that word, so a clean run said "Checked 0 files".
+  // Generated files are left out: the loop never looks at them (#82).
   final summary = exitOnChange
-      ? 'Checked ${dartFiles.length} files, ${sortedFiles.length} need sorting'
+      ? 'Checked $checked files, ${sortedFiles.length} need sorting'
       : '${dryRun ? 'Would sort' : 'Sorted'} ${sortedFiles.length} files';
   final folded = duplicatesRemoved == 0
       ? ''

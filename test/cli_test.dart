@@ -1865,6 +1865,18 @@ ignored_files:
     expect(run(['--exit-if-changed']).exitCode, 0);
   });
 
+  test('the summary leaves a generated file out of its count (#82)', () {
+    libFile('main.dart').writeAsStringSync(sorted);
+    libFile('model.g.dart').writeAsStringSync(
+      '// GENERATED CODE - DO NOT MODIFY BY HAND\n\n$unsorted',
+    );
+
+    final result = run(['--exit-if-changed']);
+
+    expect(result.exitCode, 0);
+    expect(result.stdout, contains('Checked 1 files, 0 need sorting'));
+  });
+
   test('--exit-if-changed counts the files it checked', () {
     libFile('main.dart').writeAsStringSync(sorted);
 
