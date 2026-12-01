@@ -240,6 +240,9 @@ ImportSortData sortImports(
 
   // The directives kept so far, by signature, for [removeDuplicates].
   final seen = <String, _Directive>{};
+  // What each kept directive already carries above its pragmas: its own pieces
+  // and those merged in. Re-cut, two carried notes would read as one (#88).
+  final carried = <_Directive, Set<String>>{};
   var duplicatesRemoved = 0;
 
   final scanner = _SourceScanner();
@@ -321,7 +324,7 @@ ImportSortData sortImports(
               // Its annotations and notes go onto the kept copy, above that
               // one's pragmas: each one once, however many copies carry it.
               var at = kept.pragmaStart;
-              final have = {
+              final have = carried[kept] ??= {
                 for (final unit in _headUnits(kept.leading.sublist(0, at)))
                   unit.join('\n'),
               };
@@ -707,10 +710,6 @@ int _annotationSpan(List<String> lines, int start) {
 /// run of comment lines), each with any `// ignore:` right above it. Line by
 /// line, two wrapped annotations sharing a `)` line would lose it (#83), and a
 /// note any line another note also has, a bare `//` included (#87).
-///
-/// shortcut: notes carried next to each other read as one note afterwards, so
-/// a third copy repeats one of them; remember the pieces carried per kept
-/// directive if that shows up.
 Iterable<List<String>> _headUnits(List<String> head) sync* {
   bool isNote(String line) => !line.startsWith('@') && !_isIgnorePragma(line);
   var start = 0;

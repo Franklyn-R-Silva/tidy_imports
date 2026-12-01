@@ -2532,6 +2532,31 @@ void main() {}
       });
     }
 
+    // Once carried, a note sat right below the kept copy's own and the two
+    // read as one, so a third copy's same note went on again (#88).
+    test('a duplicate carries each note over once', () {
+      final result = twice(
+        [
+          "import 'package:b/b.dart';",
+          '// x',
+          "import 'package:a/a.dart';",
+          '// y',
+          "import 'package:a/a.dart';",
+          '// y',
+          "import 'package:a/a.dart';",
+        ],
+        attachComments: true,
+        removeDuplicates: true,
+      );
+
+      expect(result.duplicatesRemoved, 2);
+      expect(
+        result.sortedFile,
+        '// Package imports:\n// x\n// y\n'
+        "import 'package:a/a.dart';\nimport 'package:b/b.dart';\n",
+      );
+    });
+
     test('a line of spaces below a barrel is not code', () {
       final result = twice(
         ["export 'b.dart';", "export 'a.dart';", '  '],
