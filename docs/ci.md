@@ -61,11 +61,22 @@ repos:
   - repo: https://github.com/Franklyn-R-Silva/tidy_imports
     rev: 'vX.Y.Z' # the latest release tag
     hooks:
-      - id: dart-import-sorter      # plain Dart projects
-      # - id: flutter-import-sorter # Flutter projects
+      - id: dart-import-sorter
 ```
 
 The README carries the current tag, kept in step with each release.
+
+The hook runs `dart run tidy_imports` on the staged Dart files only, never in
+parallel, from the repository root, which has to hold `pubspec.yaml`. When it
+sorts a file, pre-commit fails the commit; stage the result and commit again.
+`flutter-import-sorter` is the same hook under its old name, kept so existing
+configs still work.
+
+A staged file outside the [scanned folders](getting-started.md#directories-scanned)
+or listed in `ignored_files` is left alone. Add `args: [--exit-if-changed]` to
+refuse the commit instead of sorting, but then a commit whose staged Dart files
+are all left alone fails with *no Dart file to check*; narrow the hook with
+`files:` (such as `files: ^(lib|test)/.*\.dart$`) to keep those commits out.
 
 lefthook, melos and editor shortcuts are in
 [Editors, git hooks and melos](editors.md).
