@@ -28,9 +28,11 @@ const _maxDirectiveLines = 512;
 /// [removeDuplicates] drops a directive that repeats one already kept, keeping
 /// the first occurrence. It compares text, not meaning, so it only ever folds
 /// away a directive written identically twice — the shape a merge or a
-/// double auto-import produces. Removing an import that is merely *unused*
-/// is a different question, one that needs a resolved element model;
-/// `dart fix --apply --code=unused_import` answers it, and the CLI's
+/// double auto-import produces. An `// ignore:` right above a directive counts
+/// as part of it; an annotation or a note above the dropped copy moves onto
+/// the kept one, so nothing written there is lost. Removing an import that is
+/// merely *unused* is a different question, one that needs a resolved element
+/// model; `dart fix --apply --code=unused_import` answers it, and the CLI's
 /// `--remove-unused` runs exactly that before sorting.
 ///
 /// [flat] drops the groups entirely and emits one alphabetical run per
@@ -236,8 +238,8 @@ ImportSortData sortImports(
     return directive;
   }
 
-  // Signatures of the directives kept so far, for [removeDuplicates].
-  final seen = <String>{};
+  // The directives kept so far, by signature, for [removeDuplicates].
+  final seen = <String, _Directive>{};
   var duplicatesRemoved = 0;
 
   final scanner = _SourceScanner();
@@ -311,8 +313,18 @@ ImportSortData sortImports(
             final directive = rewrite(
               _Directive(lines.sublist(index, start), body, uri, order++),
             );
-            if (removeDuplicates && !seen.add(directive.signature)) {
+            final kept = removeDuplicates
+                ? seen.putIfAbsent(directive.signature, () => directive)
+                : directive;
+            if (!identical(kept, directive)) {
               duplicatesRemoved++;
+              // Its annotations and notes go onto the kept copy, above that
+              // one's pragmas, unless it already carries the very same lines.
+              final head = directive.leading.take(directive.pragmaStart);
+              final at = kept.pragmaStart;
+              if (head.join('\n') != kept.leading.take(at).join('\n')) {
+                kept.leading.insertAll(at, head);
+              }
             } else {
               classify(directive, isExport: _opensExport.hasMatch(body.first));
             }
@@ -363,10 +375,7 @@ ImportSortData sortImports(
     var leading = directive.leading;
     if (bare) {
       bare = false;
-      var cut = leading.length;
-      while (cut > 0 && _isIgnorePragma(leading[cut - 1])) {
-        cut--;
-      }
+      final cut = directive.pragmaStart;
       if (cut > 0) {
         sortedLines
           ..addAll(leading.take(cut))
@@ -1053,9 +1062,9 @@ int _skipString(String line, int start, String quote, {required bool raw}) {
 /// test, fell through to the "not a directive" branch and was quietly dropped
 /// out of the sorted block.
 class _Directive {
-  /// `// ignore:` lines glued directly above. They suppress a lint on the
-  /// directive itself, so they travel with it; leaving them behind silently
-  /// switches the suppression off.
+  /// Lines glued directly above: `// ignore:` pragmas, annotations and, under
+  /// `attachComments`, notes. They travel with the directive; leaving a
+  /// pragma behind silently switches the suppression off.
   final List<String> leading;
 
   /// The directive's own source lines, trailing comment included.
@@ -1078,17 +1087,35 @@ class _Directive {
     return lines.map((line) => mask.mask(line).trimRight()).join(' ');
   }
 
-  /// Identity for duplicate detection: the whole directive, `// ignore:` lines
-  /// included, with runs of whitespace collapsed.
+  /// Where the `// ignore:` lines right above the directive start in
+  /// [leading]. They suppress a lint on the directive's own line, so they
+  /// never leave it; what comes before them may move (see `put`).
+  int get pragmaStart {
+    var cut = leading.length;
+    while (cut > 0 && _isIgnorePragma(leading[cut - 1])) {
+      cut--;
+    }
+    return cut;
+  }
+
+  /// Identity for duplicate detection: the directive and the `// ignore:`
+  /// lines right above it, with runs of whitespace collapsed.
   ///
   /// Collapsing whitespace makes a directive `dart format` wrapped over two
-  /// lines match the same one written on a single line. Trailing comments are
-  /// deliberately *kept*: two imports of the same library whose comments differ
-  /// are not folded together, because dropping one would drop what it says.
-  /// Deciding that a differently-written import is redundant needs a resolved
-  /// element model — that is `dart fix`'s job, not this one's.
-  String get signature =>
-      [...leading, ...lines].join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  /// lines match the same one written on a single line. Trailing comments and
+  /// pragmas are deliberately *kept*: two imports of the same library whose
+  /// comments differ are not folded together, because dropping one would drop
+  /// what it says. Deciding that a differently-written import is redundant
+  /// needs a resolved element model — that is `dart fix`'s job, not this one's.
+  ///
+  /// Annotations and notes above are left out: a headerless block writes the
+  /// first directive's on top as the file header, so counting them kept two
+  /// copies on one run and folded them on the next (#66). The sorter moves a
+  /// dropped copy's onto the kept one instead.
+  String get signature {
+    final own = [...leading.skip(pragmaStart), ...lines];
+    return own.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
 }
 
 /// The groups one block of directives is split into.

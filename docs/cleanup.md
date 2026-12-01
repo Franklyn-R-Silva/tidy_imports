@@ -25,6 +25,10 @@ differently is left alone, because folding it could change what the file means:
 | `import 'z.dart' as a;` and `as b;` | Different prefixes; both are in use |
 | `show Foo;` and `show Bar;` | Different combinators |
 | `import 'dart:math'; // for max` and the plain form | Dropping one drops what the comment says |
+| Copies under different `// ignore:` lines | Each suppresses a lint on the line below it only |
+
+An annotation or a note above the copy it drops is not lost: it moves onto the
+copy it keeps, so the file settles in one run.
 
 After [`--relative-imports` or `--package-imports`](lint-agreement.md) a
 `package:` import and its relative twin are written the same way, so they fold
