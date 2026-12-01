@@ -487,6 +487,7 @@ void main(List<String> args) {
   var duplicatesRemoved = 0;
   var failed = 0;
   var checked = 0;
+  var generated = 0;
   final success = '✔'.green();
 
   for (final filePath in dartFiles.keys) {
@@ -516,7 +517,10 @@ void main(List<String> args) {
     final usesCrlf = firstBreak > 0 && rawContent[firstBreak - 1] == '\r';
     final lines = const LineSplitter().convert(rawContent);
     // The generator orders its own output; `build_runner` writes it back (#71).
-    if (sort.isGenerated(lines)) continue;
+    if (sort.isGenerated(lines)) {
+      generated++;
+      continue;
+    }
     checked++;
 
     final owner =
@@ -581,7 +585,9 @@ void main(List<String> args) {
       ? ''
       : ', ${dryRun || exitOnChange ? 'found' : 'dropped'} $duplicatesRemoved '
           'duplicate ${duplicatesRemoved == 1 ? 'import' : 'imports'}';
-  stdout.writeln('┗━━ $success $summary$folded in ${elapsed}s');
+  // The header above counted them; say where the difference went (#82).
+  final leftAlone = generated == 0 ? '' : ', $generated generated left alone';
+  stdout.writeln('┗━━ $success $summary$folded$leftAlone in ${elapsed}s');
 
   // Optionally sort pubspec.yaml dependency sections (issue import_sorter#89):
   // the root's, and each covered sub-package's under its own config when it

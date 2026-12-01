@@ -1874,7 +1874,10 @@ ignored_files:
     final result = run(['--exit-if-changed']);
 
     expect(result.exitCode, 0);
-    expect(result.stdout, contains('Checked 1 files, 0 need sorting'));
+    expect(
+      result.stdout,
+      contains('Checked 1 files, 0 need sorting, 1 generated left alone'),
+    );
   });
 
   test('--exit-if-changed counts the files it checked', () {
@@ -2025,8 +2028,10 @@ $deps''');
     });
 
     test('a package include_files brings in is covered (#85)', () {
-      at('pubspec.yaml', 'name: demo\ntidy_imports:\n  include_files:\n'
-          '    - ^/apps/\n');
+      at(
+          'pubspec.yaml',
+          'name: demo\ntidy_imports:\n  include_files:\n'
+              '    - ^/apps/\n');
       final mobile = package('apps/mobile', 'name: mobile\n$deps');
       at('apps/mobile/tidy_imports.yaml', 'sort_pubspec: true\n');
 
