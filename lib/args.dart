@@ -33,7 +33,8 @@ Options
   -e, --emojis                   Add emojis to the group comments.
       --sort-exports             Sort `export` directives into their own block,
                                  written after the imports.
-      --sort-pubspec             Also sort the dependency lists in pubspec.yaml.
+      --sort-pubspec             Also sort the dependency lists in pubspec.yaml,
+                                 and in the ones under packages/.
       --group-by-folder          Break project imports apart by subfolder.
       --group-by-folder-depth=<n>
                                  Folder segments to group by, counted after the

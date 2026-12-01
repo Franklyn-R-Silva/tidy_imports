@@ -69,6 +69,14 @@ run that has either set says so in a warning.
 dart run tidy_imports --sort-pubspec
 ```
 
+In a monorepo the pubspec of every package under `packages/` is sorted too, so
+a run from the root and a run inside the package (the way melos runs it) agree.
+A package with [a config of its own](configuration.md#in-a-monorepo) follows
+its own `sort_pubspec`; the others follow the root's. A pubspec the root's
+`ignored_files` matches (`^/packages/legacy/`) is left alone, as are the Dart
+files beside it. `--dry-run` and `--exit-if-changed` report each one by path and
+write none.
+
 The result is parsed back before it is written. If the reordered file would say
 anything other than the original — a value landing under the wrong dependency —
 nothing is written and the run fails with an error instead.

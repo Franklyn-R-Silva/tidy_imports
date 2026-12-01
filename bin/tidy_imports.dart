@@ -416,8 +416,23 @@ void main(List<String> args) {
   final packageNames = <String, String?>{};
   final sorters = <String, _Sort>{};
   final ownIgnored = <String, List<RegExp>>{};
+  final ownSortPubspec = <String, bool>{};
   final seen = <String>{currentPath};
-  for (final filePath in dartFiles.keys) {
+  // The sub-package pubspecs --sort-pubspec covers besides the root's (#74):
+  // the ones that name a package, short of what the root's ignored_files
+  // leave out, as they leave out the Dart files beside them.
+  final subPubspecs = [
+    for (final pubspec
+        in files.filesNamed(currentPath, 'packages', 'pubspec.yaml'))
+      if (_pubspecName(pubspec.parent.path) != null &&
+          !ignoreMatchers.any((m) => m.hasMatch(
+              files.toPosix(pubspec.path.replaceFirst(currentPath, '')))))
+        pubspec,
+  ];
+  for (final filePath in [
+    ...dartFiles.keys,
+    for (final pubspec in subPubspecs) pubspec.path,
+  ]) {
     final root =
         _owningPackage(currentPath, filePath, packageName, packageNames).root;
     if (argResults['ignore-config'] == true || !seen.add(root)) continue;
@@ -434,6 +449,7 @@ void main(List<String> args) {
       exit(1);
     }
     sorters[root] = sorterFor(own);
+    ownSortPubspec[root] = resolve('sort-pubspec', own.sortPubspec);
   }
   // Read from the sub-package's root, as a run inside it reads them; the
   // root's ignored_files have already applied to every file.
@@ -575,28 +591,37 @@ void main(List<String> args) {
           'duplicate ${duplicatesRemoved == 1 ? 'import' : 'imports'}';
   stdout.writeln('┗━━ $success $summary$folded in ${elapsed}s');
 
-  // Optionally sort pubspec.yaml dependency sections (issue import_sorter#89).
-  var pubspecUnsorted = false;
-  if (sortPubspec) {
-    final original = pubspecYamlFile.readAsStringSync();
+  // Optionally sort pubspec.yaml dependency sections (issue import_sorter#89):
+  // the root's, and each sub-package's under its own config when it has one,
+  // so a root run and a run inside the package agree (#74).
+  var pubspecsUnsorted = 0;
+  for (final pubspecFile in [
+    if (sortPubspec) pubspecYamlFile,
+    for (final pubspec in subPubspecs)
+      if (ownSortPubspec[pubspec.parent.path] ?? sortPubspec) pubspec,
+  ]) {
+    final name = files
+        .toPosix(pubspecFile.path.replaceFirst(currentPath, ''))
+        .substring(1);
+    final original = pubspecFile.readAsStringSync();
     final sorted = pubspec_sort.sortPubspec(original);
     if (sorted != original && !_samePubspec(original, sorted)) {
       // The sort moves lines, so a layout it misreads moves a value from one
       // dependency to another. It did, once, and wrote a pubspec that no
       // longer parsed. The result is read back first now: a sort that would
       // change what the file says is refused, never written.
-      stderr.writeln('Error: pubspec.yaml is laid out in a way --sort-pubspec '
+      stderr.writeln('Error: $name is laid out in a way --sort-pubspec '
           'cannot reorder without changing what it says. It was left as it '
           'is — please open an issue with the dependency section.');
       failed++;
     } else if (sorted != original) {
-      pubspecUnsorted = true;
+      pubspecsUnsorted++;
       var written = true;
       if (!readOnly) {
         try {
-          files.rewrite(pubspecYamlFile, sorted);
+          files.rewrite(pubspecFile, sorted);
         } on FileSystemException catch (e) {
-          stderr.writeln('Error: could not write pubspec.yaml: '
+          stderr.writeln('Error: could not write $name: '
               '${e.osError?.message ?? e.message}');
           failed++;
           written = false;
@@ -605,7 +630,7 @@ void main(List<String> args) {
       final pubspecVerb =
           exitOnChange ? 'Needs sorting:' : (dryRun ? 'Would sort' : 'Sorted');
       if (written) {
-        stdout.writeln('$success $pubspecVerb pubspec.yaml dependencies');
+        stdout.writeln('$success $pubspecVerb $name dependencies');
       }
     }
   }
@@ -616,8 +641,8 @@ void main(List<String> args) {
   }
 
   // In CI mode, fail after reporting everything that needs attention.
-  if (exitOnChange && (sortedFiles.isNotEmpty || pubspecUnsorted)) {
-    final count = sortedFiles.length + (pubspecUnsorted ? 1 : 0);
+  if (exitOnChange && (sortedFiles.isNotEmpty || pubspecsUnsorted > 0)) {
+    final count = sortedFiles.length + pubspecsUnsorted;
     stderr.writeln(
       '\n🚨 $count file(s) are not sorted. Run `dart run tidy_imports` to fix.',
     );
@@ -630,7 +655,7 @@ void main(List<String> args) {
         '`dart run tidy_imports --remove-unused` to remove them.');
   }
   if (exitOnChange &&
-      (sortedFiles.isNotEmpty || pubspecUnsorted || unusedFound)) {
+      (sortedFiles.isNotEmpty || pubspecsUnsorted > 0 || unusedFound)) {
     exit(1);
   }
 }

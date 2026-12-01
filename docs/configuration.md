@@ -24,8 +24,9 @@ follows the root's. Flags you type still win over both.
 - Its problems are reported like the root's, prefixed with the package
   (`Warning: packages/core: unknown option …`), and `--strict-config` refuses
   on them before anything is written. `--ignore-config` reads none of them.
-- `--doctor`, `--report`, `--sort-pubspec` and `--remove-unused` read the
-  root's config only.
+- Its `sort_pubspec` decides whether its own `pubspec.yaml` is sorted; a
+  typed `--sort-pubspec` or `--no-sort-pubspec` still wins.
+- `--doctor`, `--report` and `--remove-unused` read the root's config only.
 
 ## Every option
 
@@ -47,7 +48,7 @@ follows the root's. Flags you type still win over both.
 | `--attach-comments` | `attach_comments` | off | [A note above an import moves with it](output-shape.md#a-note-that-belongs-to-an-import) |
 | `--remove-duplicates` | `remove_duplicates` | off | [Drop an import written twice](cleanup.md#--remove-duplicates) |
 | `--remove-unused` | `remove_unused` | off | [Run `dart fix --code=unused_import` first](cleanup.md#--remove-unused) |
-| `--sort-pubspec` | `sort_pubspec` | off | [Sort the dependency sections](cleanup.md#sorting-pubspecyaml) of `pubspec.yaml` |
+| `--sort-pubspec` | `sort_pubspec` | off | [Sort the dependency sections](cleanup.md#sorting-pubspecyaml) of `pubspec.yaml` and of the packages under `packages/` |
 | — | `include_files` | `[]` | Regexes on the project-relative path: Dart files outside the [directories scanned](getting-started.md#directories-scanned) to sort and report too |
 | — | `ignored_files` | `[]` | Regexes on the project-relative path: files never sorted nor reported |
 | — | `report_roots` | `[]` | [Extra entry points](import-graph.md#what-counts-as-an-entry-point) for `--report` |

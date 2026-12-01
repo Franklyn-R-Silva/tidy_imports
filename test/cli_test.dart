@@ -1916,6 +1916,79 @@ dependencies:
     });
   });
 
+  group('--sort-pubspec in a sub-package (#74)', () {
+    const deps = 'dependencies:\n  b: any\n  a: any\n';
+    const sortedDeps = 'dependencies:\n  a: any\n  b: any\n';
+    File at(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    setUp(() => libFile('main.dart').writeAsStringSync(sorted));
+
+    test('is sorted from the root, under its own config when it has one', () {
+      final root = at('pubspec.yaml', '''
+name: demo
+tidy_imports:
+  sort_pubspec: true
+  ignored_files:
+    - ^/packages/legacy/
+$deps''');
+      final core = at('packages/core/pubspec.yaml', 'name: core\n$deps');
+      // Its own config says no, as a run inside it would read.
+      final util = at('packages/util/pubspec.yaml', 'name: util\n$deps');
+      at('packages/util/tidy_imports.yaml', 'sort_pubspec: false\n');
+      final legacy = at('packages/legacy/pubspec.yaml', 'name: legacy\n$deps');
+      const bom = [0xEF, 0xBB, 0xBF];
+      final win = File('${temp.path}/packages/win/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([
+          ...bom,
+          ...utf8.encode('name: win\n$deps'.replaceAll('\n', '\r\n')),
+        ]);
+
+      final result = run();
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('Sorted packages/core/pubspec.yaml'));
+      expect(root.readAsStringSync(), endsWith(sortedDeps));
+      expect(core.readAsStringSync(), 'name: core\n$sortedDeps');
+      expect(util.readAsStringSync(), 'name: util\n$deps');
+      expect(legacy.readAsStringSync(), 'name: legacy\n$deps',
+          reason: "the root's ignored_files leave it out");
+      expect(win.readAsBytesSync(), [
+        ...bom,
+        ...utf8.encode('name: win\n$sortedDeps'.replaceAll('\n', '\r\n')),
+      ]);
+    });
+
+    test('a sort that would change what it says is refused there too', () {
+      const misread = 'name: core\ndependencies:\n  b:\n  - x\n  a: any\n';
+      final core = at('packages/core/pubspec.yaml', misread);
+
+      final result = run(['--sort-pubspec']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr,
+          contains('Error: packages/core/pubspec.yaml is laid out in a way'));
+      expect(core.readAsStringSync(), misread);
+    });
+
+    test('--dry-run and --exit-if-changed report it and write nothing', () {
+      final core = at('packages/core/pubspec.yaml', 'name: core\n$deps');
+
+      final dry = run(['--sort-pubspec', '--dry-run']);
+      expect(dry.exitCode, 0, reason: '${dry.stderr}');
+      expect(dry.stdout, contains('Would sort packages/core/pubspec.yaml'));
+
+      final check = run(['--sort-pubspec', '--exit-if-changed']);
+      expect(check.exitCode, 1);
+      expect(
+          check.stdout, contains('Needs sorting: packages/core/pubspec.yaml'));
+      expect(check.stderr, contains('1 file(s) are not sorted'));
+      expect(core.readAsStringSync(), 'name: core\n$deps');
+    });
+  });
+
   test('--remove-unused --exit-if-changed fails on an unused import', () {
     File('${temp.path}/pubspec.yaml').writeAsStringSync(
         'name: demo\nenvironment:\n  sdk: ">=3.0.0 <4.0.0"\n');
