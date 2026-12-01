@@ -306,6 +306,51 @@ dependencies:
       expect(audit.testOnly, isEmpty);
     });
 
+    test('an app with lib/main.dart and no publish_to is skipped', () {
+      final audit = auditDependencies(
+        declared,
+        directivesByFile: {
+          'lib/main.dart': const [],
+          'test/a_test.dart': ['package:http/http.dart'],
+        },
+      );
+
+      expect(audit.testOnly, isEmpty);
+    });
+
+    test("a web app's runtime dependency is not test-only (#86)", () {
+      final audit = auditDependencies(
+        pubspec('''
+name: app
+dependencies:
+  web: ^1.0.0
+dev_dependencies:
+  build_runner: any
+'''),
+        directivesByFile: {
+          'web/main.dart': ['package:web/web.dart'],
+        },
+      );
+
+      expect(audit.testOnly, isEmpty);
+      expect(audit.unused, isEmpty);
+    });
+
+    test('integration_test/ is a test folder; a top-level src/ is not', () {
+      final audit = auditDependencies(
+        declared,
+        directivesByFile: {
+          'integration_test/app_test.dart': ['package:http/http.dart'],
+          'src/a.dart': ['package:intl/intl.dart'],
+          'test/a_test.dart': ['package:intl/intl.dart'],
+        },
+      );
+
+      expect(audit.testOnly, {
+        'http': ['integration_test/app_test.dart'],
+      });
+    });
+
     test('sdk packages, cupertino_icons and ignored dependencies are exempt',
         () {
       final audit = auditDependencies(

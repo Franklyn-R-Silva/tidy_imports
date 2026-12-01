@@ -960,13 +960,10 @@ int _report(
   final packages = _subPackages(currentPath, scanned.keys);
   final graph = ImportGraph.build(directives, packageName, packages: packages);
 
-  // An entry point is unreferenced by definition. `flutter create` writes
-  // `publish_to: none`, so a package that says so — or that has lib/main.dart
-  // — is an app; anything else is a library, whose public surface is every
-  // file outside lib/src (pub convention) and is imported by consumers, not
-  // by itself.
-  final isApp = '${pubspec['publish_to']}' == 'none' ||
-      directives.containsKey('lib/main.dart');
+  // An entry point is unreferenced by definition. A package that is not an
+  // app is a library, whose public surface is every file outside lib/src (pub
+  // convention) and is imported by consumers, not by itself.
+  final isApp = isAppPackage(pubspec, directives.keys);
   final roots = <String>{
     'lib/main.dart',
     'lib/$packageName.dart',

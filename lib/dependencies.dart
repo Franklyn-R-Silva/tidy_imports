@@ -19,11 +19,10 @@ class DependencyAudit {
   /// for a package that depends on this one, so that package cannot build.
   final Map<String, List<String>> devOnly;
 
-  /// Package -> the files outside `lib/`, `bin/` and `hook/` — tests, tools,
-  /// examples, benchmarks — that import it while it is declared under
-  /// `dependencies:` and nothing that ships imports it. Sorted by package,
-  /// then file. Always empty for an app (`publish_to: none`): nobody depends
-  /// on one.
+  /// Package -> the files under `test/`, `tool/`, `example/`, `benchmark/` or
+  /// `integration_test/` that import it while it is declared under
+  /// `dependencies:` and no other file imports it. Sorted by package, then
+  /// file. Always empty for an app ([isAppPackage]): nobody depends on one.
   ///
   /// Every package that depends on this one resolves it for nothing, and its
   /// version constraint narrows their solve. It belongs in `dev_dependencies:`.
@@ -62,9 +61,9 @@ class DependencyAudit {
 /// the URIs in [directivesByFile] — project-relative path to every URI the
 /// file's `import`, `export` and `part` directives name.
 ///
-/// A dependency nothing imports is [DependencyAudit.unused]; one only files
-/// outside `lib/`, `bin/` and `hook/` import is [DependencyAudit.testOnly],
-/// unless the pubspec says `publish_to: none`.
+/// A dependency nothing imports is [DependencyAudit.unused]; one only tests
+/// and tools import is [DependencyAudit.testOnly], unless the package is an
+/// app ([isAppPackage]).
 ///
 /// Files under one of [otherPackages] — directories with a pubspec of their
 /// own, like `packages/core` or an `example/` app — answer to that pubspec,
@@ -97,10 +96,10 @@ DependencyAudit auditDependencies(
   final foreign = [for (final dir in otherPackages) '$dir/'];
 
   final imported = <String>{};
-  final shippedImports = <String>{};
+  final runtimeImports = <String>{};
   final devOnly = <String, Set<String>>{};
-  // Package -> the files outside lib/, bin/ and hook/ that import it.
-  final unshippedImports = <String, Set<String>>{};
+  // Package -> the test and tool files that import it.
+  final testImports = <String, Set<String>>{};
   for (final entry in directivesByFile.entries) {
     final file = entry.key;
     if (foreign.any(file.startsWith)) continue;
@@ -109,15 +108,24 @@ DependencyAudit auditDependencies(
     final shipped = file.startsWith('lib/') ||
         file.startsWith('bin/') ||
         file.startsWith('hook/');
+    // What only development runs. Anything else — web/, a top-level src/ —
+    // may be the app's runtime, so its imports are never test-only (#86).
+    final devTime = const [
+      'test/',
+      'tool/',
+      'example/',
+      'benchmark/',
+      'integration_test/',
+    ].any(file.startsWith);
 
     for (final uri in entry.value) {
       final package = _packageOf(uri);
       if (package == null || package == self) continue;
       imported.add(package);
-      if (shipped) {
-        shippedImports.add(package);
+      if (devTime) {
+        testImports.putIfAbsent(package, () => {}).add(file);
       } else {
-        unshippedImports.putIfAbsent(package, () => {}).add(file);
+        runtimeImports.add(package);
       }
       if (shipped &&
           devDependencies.containsKey(package) &&
@@ -137,16 +145,21 @@ DependencyAudit auditDependencies(
       if (!imported.contains(package)) package,
   ]..sort();
   // Nobody depends on an app, so nobody resolves its dependencies for nothing.
-  final isApp = '${pubspec['publish_to']}' == 'none';
   final testOnly = {
-    if (!isApp)
+    if (!isAppPackage(pubspec, directivesByFile.keys))
       for (final package in audited)
-        if (imported.contains(package) && !shippedImports.contains(package))
-          package: unshippedImports[package]!,
+        if (imported.contains(package) && !runtimeImports.contains(package))
+          package: testImports[package]!,
   };
 
   return DependencyAudit(unused, _sorted(devOnly), _sorted(testOnly));
 }
+
+/// Whether the package with [pubspec] and the project-relative [files] is an
+/// app rather than a library: `flutter create` writes `publish_to: none`, and
+/// an app has `lib/main.dart`.
+bool isAppPackage(Map<Object?, Object?> pubspec, Iterable<String> files) =>
+    '${pubspec['publish_to']}' == 'none' || files.contains('lib/main.dart');
 
 /// [files] sorted by package, then file.
 Map<String, List<String>> _sorted(Map<String, Set<String>> files) => {

@@ -71,14 +71,14 @@ depend on it, so nobody who depends on yours can build it. Move it to
 `dependencies`.
 
 **A dependency only tests and tools import** — a warning, the mirror case.
-Declared under `dependencies:`, imported from `test/`, `tool/`, `example/`,
-`benchmark/` or `web/`, and from nothing under `lib/`, `bin/` or `hook/`. Every
-package that depends on yours downloads and resolves it for nothing, and its
-version constraint narrows their solve. Move it to `dev_dependencies`. An app
-(`publish_to: none`) is not checked for it — nobody depends on an app. A
-package imported from `lib/` *and* from the tests is a real dependency; one
-imported from nowhere is reported unused instead. The same entries are exempt
-as for an unused one.
+Declared under `dependencies:` and imported only from `test/`, `tool/`,
+`example/`, `benchmark/` or `integration_test/`. Every package that depends on
+yours downloads and resolves it for nothing, and its version constraint narrows
+their solve. Move it to `dev_dependencies`. An app (`publish_to: none` or a
+`lib/main.dart`) is not checked for it — nobody depends on an app. A package
+also imported from anywhere else — `lib/`, `bin/`, `hook/`, `web/`, a top-level
+`src/` — is a real dependency; one imported from nowhere is reported unused
+instead. The same entries are exempt as for an unused one.
 
 Build hooks under `hook/` run for every package that depends on yours, so they
 count as shipped code too. With `flutter: generate: true`, `intl` is never
