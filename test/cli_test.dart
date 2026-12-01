@@ -1934,6 +1934,11 @@ dependencies:
     File at(String path, String content) => File('${temp.path}/$path')
       ..createSync(recursive: true)
       ..writeAsStringSync(content);
+    // A run covers a package through a Dart file of it.
+    File package(String dir, String pubspec) {
+      at('$dir/lib/a.dart', 'void a() {}\n');
+      return at('$dir/pubspec.yaml', pubspec);
+    }
 
     setUp(() => libFile('main.dart').writeAsStringSync(sorted));
 
@@ -1945,12 +1950,13 @@ tidy_imports:
   ignored_files:
     - ^/packages/legacy/
 $deps''');
-      final core = at('packages/core/pubspec.yaml', 'name: core\n$deps');
+      final core = package('packages/core', 'name: core\n$deps');
       // Its own config says no, as a run inside it would read.
-      final util = at('packages/util/pubspec.yaml', 'name: util\n$deps');
+      final util = package('packages/util', 'name: util\n$deps');
       at('packages/util/tidy_imports.yaml', 'sort_pubspec: false\n');
-      final legacy = at('packages/legacy/pubspec.yaml', 'name: legacy\n$deps');
+      final legacy = package('packages/legacy', 'name: legacy\n$deps');
       const bom = [0xEF, 0xBB, 0xBF];
+      at('packages/win/lib/a.dart', 'void a() {}\n');
       final win = File('${temp.path}/packages/win/pubspec.yaml')
         ..createSync(recursive: true)
         ..writeAsBytesSync([
@@ -1975,7 +1981,7 @@ $deps''');
 
     test('a sort that would change what it says is refused there too', () {
       const misread = 'name: core\ndependencies:\n  b:\n  - x\n  a: any\n';
-      final core = at('packages/core/pubspec.yaml', misread);
+      final core = package('packages/core', misread);
 
       final result = run(['--sort-pubspec']);
 
@@ -1986,7 +1992,7 @@ $deps''');
     });
 
     test('--dry-run and --exit-if-changed report it and write nothing', () {
-      final core = at('packages/core/pubspec.yaml', 'name: core\n$deps');
+      final core = package('packages/core', 'name: core\n$deps');
 
       final dry = run(['--sort-pubspec', '--dry-run']);
       expect(dry.exitCode, 0, reason: '${dry.stderr}');
@@ -1998,6 +2004,39 @@ $deps''');
           check.stdout, contains('Needs sorting: packages/core/pubspec.yaml'));
       expect(check.stderr, contains('1 file(s) are not sorted'));
       expect(core.readAsStringSync(), 'name: core\n$deps');
+    });
+
+    test('a package the run does not cover is not read (#84)', () {
+      final core = package('packages/core', 'name: core\n$deps');
+      at('packages/core/tidy_imports.yaml',
+          'sort_export: true\nsort_pubspec: true\n');
+
+      final check =
+          run(['--strict-config', '--exit-if-changed', 'lib/main.dart']);
+      expect(check.exitCode, 0, reason: '${check.stdout}${check.stderr}');
+      expect(check.stderr, isNot(contains('packages/core')));
+
+      expect(run(['--sort-pubspec', 'lib/main.dart']).exitCode, 0);
+      expect(core.readAsStringSync(), 'name: core\n$deps');
+
+      // Covered, it is sorted under --ignore-config too, by the flag alone.
+      expect(run(['--ignore-config', '--sort-pubspec']).exitCode, 0);
+      expect(core.readAsStringSync(), 'name: core\n$sortedDeps');
+    });
+
+    test('a package include_files brings in is covered (#85)', () {
+      at('pubspec.yaml', 'name: demo\ntidy_imports:\n  include_files:\n'
+          '    - ^/apps/\n');
+      final mobile = package('apps/mobile', 'name: mobile\n$deps');
+      at('apps/mobile/tidy_imports.yaml', 'sort_pubspec: true\n');
+
+      final check = run(['--exit-if-changed']);
+      expect(check.exitCode, 1);
+      expect(check.stdout, contains('Needs sorting: apps/mobile/pubspec.yaml'));
+      expect(mobile.readAsStringSync(), 'name: mobile\n$deps');
+
+      expect(run().exitCode, 0);
+      expect(mobile.readAsStringSync(), 'name: mobile\n$sortedDeps');
     });
   });
 

@@ -417,25 +417,14 @@ void main(List<String> args) {
   final sorters = <String, _Sort>{};
   final ownIgnored = <String, List<RegExp>>{};
   final ownSortPubspec = <String, bool>{};
+  // The package roots the run's files belong to, the root's first: the only
+  // ones whose config is read and whose pubspec --sort-pubspec sorts (#74). A
+  // narrowed run read and sorted every package's (#84).
   final seen = <String>{currentPath};
-  // The sub-package pubspecs --sort-pubspec covers besides the root's (#74):
-  // the ones that name a package, short of what the root's ignored_files
-  // leave out, as they leave out the Dart files beside them.
-  final subPubspecs = [
-    for (final pubspec
-        in files.filesNamed(currentPath, 'packages', 'pubspec.yaml'))
-      if (_pubspecName(pubspec.parent.path) != null &&
-          !ignoreMatchers.any((m) => m.hasMatch(
-              files.toPosix(pubspec.path.replaceFirst(currentPath, '')))))
-        pubspec,
-  ];
-  for (final filePath in [
-    ...dartFiles.keys,
-    for (final pubspec in subPubspecs) pubspec.path,
-  ]) {
+  for (final filePath in dartFiles.keys) {
     final root =
         _owningPackage(currentPath, filePath, packageName, packageNames).root;
-    if (argResults['ignore-config'] == true || !seen.add(root)) continue;
+    if (!seen.add(root) || argResults['ignore-config'] == true) continue;
     final own = _ownConfig(root);
     if (own == null) continue;
     final where =
@@ -595,13 +584,12 @@ void main(List<String> args) {
   stdout.writeln('┗━━ $success $summary$folded in ${elapsed}s');
 
   // Optionally sort pubspec.yaml dependency sections (issue import_sorter#89):
-  // the root's, and each sub-package's under its own config when it has one,
-  // so a root run and a run inside the package agree (#74).
+  // the root's, and each covered sub-package's under its own config when it
+  // has one, so a root run and a run inside the package agree (#74).
   var pubspecsUnsorted = 0;
   for (final pubspecFile in [
-    if (sortPubspec) pubspecYamlFile,
-    for (final pubspec in subPubspecs)
-      if (ownSortPubspec[pubspec.parent.path] ?? sortPubspec) pubspec,
+    for (final root in seen)
+      if (ownSortPubspec[root] ?? sortPubspec) File('$root/pubspec.yaml'),
   ]) {
     final name = files
         .toPosix(pubspecFile.path.replaceFirst(currentPath, ''))

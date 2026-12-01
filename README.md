@@ -300,7 +300,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--attach-comments` | A note above an import moves with it |
 | `--remove-duplicates` | Drop an import written twice |
 | `--remove-unused` | Run `dart fix --code=unused_import` first |
-| `--sort-pubspec` | Sort the dependency sections of `pubspec.yaml`, and of each package under `packages/` |
+| `--sort-pubspec` | Sort the dependency sections of `pubspec.yaml`, and of each package whose files the run covers |
 | `-e`, `--emojis` · `--no-comments` · `--no-blank-lines` | Shape the labels and spacing |
 | `--no-separate-relative-imports` | Drop the blank line `dart format` 3.13+ writes (on by default) |
 | `--doctor` · `--apply` | Check the config against your lints · write the fixes |
@@ -426,7 +426,8 @@ fine, and `include_files` adds folders kept anywhere else —
 Each file is sorted as the package of the nearest `pubspec.yaml` above it, so
 inside `packages/core/` a `package:core/…` import is a Project import. A
 package with its own `tidy_imports.yaml` or `tidy_imports:` block is sorted by
-it, even from the root. `--sort-pubspec` sorts their pubspecs too.
+it, even from the root. `--sort-pubspec` sorts the pubspec of each package
+whose files the run covers too.
 
 ## Contributing
 
