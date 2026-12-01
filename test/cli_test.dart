@@ -1437,7 +1437,27 @@ dependencies:
       expect(report['dependencies'], {
         'unused': ['intl'],
         'devOnly': <Object?>[],
+        'testOnly': <Object?>[],
       });
+    });
+
+    test('a dependency only tests import warns, but never fails', () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('''
+name: demo
+dependencies:
+  http: any
+''');
+      libFile('demo.dart').writeAsStringSync('class Demo {}\n');
+      at('test/demo_test.dart').writeAsStringSync(
+        "import 'package:http/http.dart';\nvoid main() {}\n",
+      );
+
+      final result = run(['--report', '--exit-if-changed']);
+
+      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+      expect(result.stdout, contains('1 dependency only tests and tools '));
+      expect(result.stdout, contains('http — test/demo_test.dart'));
+      expect(result.stdout, contains('0 findings, 1 warning'));
     });
 
     test('a dependency used only by a build hook is not unused', () {
@@ -1466,7 +1486,10 @@ dependencies:
       final report = jsonDecode(result.stdout as String) as Map;
       expect(report['schemaVersion'], 1);
       expect(report['files'], isEmpty);
-      expect(report['dependencies'], {'unused': [], 'devOnly': []});
+      expect(
+        report['dependencies'],
+        {'unused': [], 'devOnly': [], 'testOnly': []},
+      );
       expect(result.stderr, contains('nothing to report'));
     });
 
@@ -1842,6 +1865,21 @@ ignored_files:
     expect(run(['--exit-if-changed']).exitCode, 0);
   });
 
+  test('the summary leaves a generated file out of its count (#82)', () {
+    libFile('main.dart').writeAsStringSync(sorted);
+    libFile('model.g.dart').writeAsStringSync(
+      '// GENERATED CODE - DO NOT MODIFY BY HAND\n\n$unsorted',
+    );
+
+    final result = run(['--exit-if-changed']);
+
+    expect(result.exitCode, 0);
+    expect(
+      result.stdout,
+      contains('Checked 1 files, 0 need sorting, 1 generated left alone'),
+    );
+  });
+
   test('--exit-if-changed counts the files it checked', () {
     libFile('main.dart').writeAsStringSync(sorted);
 
@@ -1890,6 +1928,120 @@ dependencies:
 
       expect(result.exitCode, 0);
       expect(result.stdout, isNot(contains('pubspec.yaml')));
+    });
+  });
+
+  group('--sort-pubspec in a sub-package (#74)', () {
+    const deps = 'dependencies:\n  b: any\n  a: any\n';
+    const sortedDeps = 'dependencies:\n  a: any\n  b: any\n';
+    File at(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+    // A run covers a package through a Dart file of it.
+    File package(String dir, String pubspec) {
+      at('$dir/lib/a.dart', 'void a() {}\n');
+      return at('$dir/pubspec.yaml', pubspec);
+    }
+
+    setUp(() => libFile('main.dart').writeAsStringSync(sorted));
+
+    test('is sorted from the root, under its own config when it has one', () {
+      final root = at('pubspec.yaml', '''
+name: demo
+tidy_imports:
+  sort_pubspec: true
+  ignored_files:
+    - ^/packages/legacy/
+$deps''');
+      final core = package('packages/core', 'name: core\n$deps');
+      // Its own config says no, as a run inside it would read.
+      final util = package('packages/util', 'name: util\n$deps');
+      at('packages/util/tidy_imports.yaml', 'sort_pubspec: false\n');
+      final legacy = package('packages/legacy', 'name: legacy\n$deps');
+      const bom = [0xEF, 0xBB, 0xBF];
+      at('packages/win/lib/a.dart', 'void a() {}\n');
+      final win = File('${temp.path}/packages/win/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([
+          ...bom,
+          ...utf8.encode('name: win\n$deps'.replaceAll('\n', '\r\n')),
+        ]);
+
+      final result = run();
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('Sorted packages/core/pubspec.yaml'));
+      expect(root.readAsStringSync(), endsWith(sortedDeps));
+      expect(core.readAsStringSync(), 'name: core\n$sortedDeps');
+      expect(util.readAsStringSync(), 'name: util\n$deps');
+      expect(legacy.readAsStringSync(), 'name: legacy\n$deps',
+          reason: "the root's ignored_files leave it out");
+      expect(win.readAsBytesSync(), [
+        ...bom,
+        ...utf8.encode('name: win\n$sortedDeps'.replaceAll('\n', '\r\n')),
+      ]);
+    });
+
+    test('a sort that would change what it says is refused there too', () {
+      const misread = 'name: core\ndependencies:\n  b:\n  - x\n  a: any\n';
+      final core = package('packages/core', misread);
+
+      final result = run(['--sort-pubspec']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr,
+          contains('Error: packages/core/pubspec.yaml is laid out in a way'));
+      expect(core.readAsStringSync(), misread);
+    });
+
+    test('--dry-run and --exit-if-changed report it and write nothing', () {
+      final core = package('packages/core', 'name: core\n$deps');
+
+      final dry = run(['--sort-pubspec', '--dry-run']);
+      expect(dry.exitCode, 0, reason: '${dry.stderr}');
+      expect(dry.stdout, contains('Would sort packages/core/pubspec.yaml'));
+
+      final check = run(['--sort-pubspec', '--exit-if-changed']);
+      expect(check.exitCode, 1);
+      expect(
+          check.stdout, contains('Needs sorting: packages/core/pubspec.yaml'));
+      expect(check.stderr, contains('1 file(s) are not sorted'));
+      expect(core.readAsStringSync(), 'name: core\n$deps');
+    });
+
+    test('a package the run does not cover is not read (#84)', () {
+      final core = package('packages/core', 'name: core\n$deps');
+      at('packages/core/tidy_imports.yaml',
+          'sort_export: true\nsort_pubspec: true\n');
+
+      final check =
+          run(['--strict-config', '--exit-if-changed', 'lib/main.dart']);
+      expect(check.exitCode, 0, reason: '${check.stdout}${check.stderr}');
+      expect(check.stderr, isNot(contains('packages/core')));
+
+      expect(run(['--sort-pubspec', 'lib/main.dart']).exitCode, 0);
+      expect(core.readAsStringSync(), 'name: core\n$deps');
+
+      // Covered, it is sorted under --ignore-config too, by the flag alone.
+      expect(run(['--ignore-config', '--sort-pubspec']).exitCode, 0);
+      expect(core.readAsStringSync(), 'name: core\n$sortedDeps');
+    });
+
+    test('a package include_files brings in is covered (#85)', () {
+      at(
+          'pubspec.yaml',
+          'name: demo\ntidy_imports:\n  include_files:\n'
+              '    - ^/apps/\n');
+      final mobile = package('apps/mobile', 'name: mobile\n$deps');
+      at('apps/mobile/tidy_imports.yaml', 'sort_pubspec: true\n');
+
+      final check = run(['--exit-if-changed']);
+      expect(check.exitCode, 1);
+      expect(check.stdout, contains('Needs sorting: apps/mobile/pubspec.yaml'));
+      expect(mobile.readAsStringSync(), 'name: mobile\n$deps');
+
+      expect(run().exitCode, 0);
+      expect(mobile.readAsStringSync(), 'name: mobile\n$sortedDeps');
     });
   });
 

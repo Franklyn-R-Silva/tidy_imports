@@ -416,11 +416,15 @@ void main(List<String> args) {
   final packageNames = <String, String?>{};
   final sorters = <String, _Sort>{};
   final ownIgnored = <String, List<RegExp>>{};
+  final ownSortPubspec = <String, bool>{};
+  // The package roots the run's files belong to, the root's first: the only
+  // ones whose config is read and whose pubspec --sort-pubspec sorts (#74). A
+  // narrowed run read and sorted every package's (#84).
   final seen = <String>{currentPath};
   for (final filePath in dartFiles.keys) {
     final root =
         _owningPackage(currentPath, filePath, packageName, packageNames).root;
-    if (argResults['ignore-config'] == true || !seen.add(root)) continue;
+    if (!seen.add(root) || argResults['ignore-config'] == true) continue;
     final own = _ownConfig(root);
     if (own == null) continue;
     final where =
@@ -434,6 +438,7 @@ void main(List<String> args) {
       exit(1);
     }
     sorters[root] = sorterFor(own);
+    ownSortPubspec[root] = resolve('sort-pubspec', own.sortPubspec);
   }
   // Read from the sub-package's root, as a run inside it reads them; the
   // root's ignored_files have already applied to every file.
@@ -481,6 +486,8 @@ void main(List<String> args) {
   final sortedFiles = <String>[];
   var duplicatesRemoved = 0;
   var failed = 0;
+  var checked = 0;
+  var generated = 0;
   final success = '✔'.green();
 
   for (final filePath in dartFiles.keys) {
@@ -510,7 +517,11 @@ void main(List<String> args) {
     final usesCrlf = firstBreak > 0 && rawContent[firstBreak - 1] == '\r';
     final lines = const LineSplitter().convert(rawContent);
     // The generator orders its own output; `build_runner` writes it back (#71).
-    if (sort.isGenerated(lines)) continue;
+    if (sort.isGenerated(lines)) {
+      generated++;
+      continue;
+    }
+    checked++;
 
     final owner =
         _owningPackage(currentPath, filePath, packageName, packageNames);
@@ -566,37 +577,48 @@ void main(List<String> args) {
   final elapsed = (stopwatch.elapsedMilliseconds / 1000).toStringAsFixed(2);
   // Under --exit-if-changed the count is of files *checked*: it used to print
   // the unsorted ones under that word, so a clean run said "Checked 0 files".
+  // Generated files are left out: the loop never looks at them (#82).
   final summary = exitOnChange
-      ? 'Checked ${dartFiles.length} files, ${sortedFiles.length} need sorting'
+      ? 'Checked $checked files, ${sortedFiles.length} need sorting'
       : '${dryRun ? 'Would sort' : 'Sorted'} ${sortedFiles.length} files';
   final folded = duplicatesRemoved == 0
       ? ''
       : ', ${dryRun || exitOnChange ? 'found' : 'dropped'} $duplicatesRemoved '
           'duplicate ${duplicatesRemoved == 1 ? 'import' : 'imports'}';
-  stdout.writeln('┗━━ $success $summary$folded in ${elapsed}s');
+  // The header above counted them; say where the difference went (#82).
+  final leftAlone = generated == 0 ? '' : ', $generated generated left alone';
+  stdout.writeln('┗━━ $success $summary$folded$leftAlone in ${elapsed}s');
 
-  // Optionally sort pubspec.yaml dependency sections (issue import_sorter#89).
-  var pubspecUnsorted = false;
-  if (sortPubspec) {
-    final original = pubspecYamlFile.readAsStringSync();
+  // Optionally sort pubspec.yaml dependency sections (issue import_sorter#89):
+  // the root's, and each covered sub-package's under its own config when it
+  // has one, so a root run and a run inside the package agree (#74).
+  var pubspecsUnsorted = 0;
+  for (final pubspecFile in [
+    for (final root in seen)
+      if (ownSortPubspec[root] ?? sortPubspec) File('$root/pubspec.yaml'),
+  ]) {
+    final name = files
+        .toPosix(pubspecFile.path.replaceFirst(currentPath, ''))
+        .substring(1);
+    final original = pubspecFile.readAsStringSync();
     final sorted = pubspec_sort.sortPubspec(original);
     if (sorted != original && !_samePubspec(original, sorted)) {
       // The sort moves lines, so a layout it misreads moves a value from one
       // dependency to another. It did, once, and wrote a pubspec that no
       // longer parsed. The result is read back first now: a sort that would
       // change what the file says is refused, never written.
-      stderr.writeln('Error: pubspec.yaml is laid out in a way --sort-pubspec '
+      stderr.writeln('Error: $name is laid out in a way --sort-pubspec '
           'cannot reorder without changing what it says. It was left as it '
           'is — please open an issue with the dependency section.');
       failed++;
     } else if (sorted != original) {
-      pubspecUnsorted = true;
+      pubspecsUnsorted++;
       var written = true;
       if (!readOnly) {
         try {
-          files.rewrite(pubspecYamlFile, sorted);
+          files.rewrite(pubspecFile, sorted);
         } on FileSystemException catch (e) {
-          stderr.writeln('Error: could not write pubspec.yaml: '
+          stderr.writeln('Error: could not write $name: '
               '${e.osError?.message ?? e.message}');
           failed++;
           written = false;
@@ -605,7 +627,7 @@ void main(List<String> args) {
       final pubspecVerb =
           exitOnChange ? 'Needs sorting:' : (dryRun ? 'Would sort' : 'Sorted');
       if (written) {
-        stdout.writeln('$success $pubspecVerb pubspec.yaml dependencies');
+        stdout.writeln('$success $pubspecVerb $name dependencies');
       }
     }
   }
@@ -616,8 +638,8 @@ void main(List<String> args) {
   }
 
   // In CI mode, fail after reporting everything that needs attention.
-  if (exitOnChange && (sortedFiles.isNotEmpty || pubspecUnsorted)) {
-    final count = sortedFiles.length + (pubspecUnsorted ? 1 : 0);
+  if (exitOnChange && (sortedFiles.isNotEmpty || pubspecsUnsorted > 0)) {
+    final count = sortedFiles.length + pubspecsUnsorted;
     stderr.writeln(
       '\n🚨 $count file(s) are not sorted. Run `dart run tidy_imports` to fix.',
     );
@@ -630,7 +652,7 @@ void main(List<String> args) {
         '`dart run tidy_imports --remove-unused` to remove them.');
   }
   if (exitOnChange &&
-      (sortedFiles.isNotEmpty || pubspecUnsorted || unusedFound)) {
+      (sortedFiles.isNotEmpty || pubspecsUnsorted > 0 || unusedFound)) {
     exit(1);
   }
 }
@@ -864,7 +886,11 @@ int _report(
         featureDepth: featureDepth,
         // Every other document carries the key; a consumer reading it should
         // not have to special-case a project with nothing to scan.
-        dependencies: const {'unused': <String>[], 'devOnly': <Object>[]},
+        dependencies: const {
+          'unused': <String>[],
+          'devOnly': <Object>[],
+          'testOnly': <Object>[],
+        },
       );
       stdout.write(switch (format) {
         'json' => '${const JsonEncoder.withIndent('  ').convert(document)}\n',
@@ -928,13 +954,10 @@ int _report(
   final packages = _subPackages(currentPath, scanned.keys);
   final graph = ImportGraph.build(directives, packageName, packages: packages);
 
-  // An entry point is unreferenced by definition. `flutter create` writes
-  // `publish_to: none`, so a package that says so — or that has lib/main.dart
-  // — is an app; anything else is a library, whose public surface is every
-  // file outside lib/src (pub convention) and is imported by consumers, not
-  // by itself.
-  final isApp = '${pubspec['publish_to']}' == 'none' ||
-      directives.containsKey('lib/main.dart');
+  // An entry point is unreferenced by definition. A package that is not an
+  // app is a library, whose public surface is every file outside lib/src (pub
+  // convention) and is imported by consumers, not by itself.
+  final isApp = isAppPackage(pubspec, directives.keys);
   final roots = <String>{
     'lib/main.dart',
     'lib/$packageName.dart',
@@ -982,13 +1005,18 @@ int _report(
     ],
   );
   // A pattern narrows the files printed: a dev-only package is reported where
-  // an in-scope file imports it. An unused dependency has no file to narrow
-  // by — it belongs to the package — so it is always reported.
-  final dependencies = DependencyAudit(audit.unused, {
-    for (final entry in audit.devOnly.entries)
-      if (entry.value.any(inScope))
-        entry.key: entry.value.where(inScope).toList(),
-  });
+  // an in-scope file imports it. An unused or a test-only dependency is about
+  // what nothing that ships imports — it belongs to the package — so it is
+  // always reported whole.
+  final dependencies = DependencyAudit(
+    audit.unused,
+    {
+      for (final entry in audit.devOnly.entries)
+        if (entry.value.any(inScope))
+          entry.key: entry.value.where(inScope).toList(),
+    },
+    audit.testOnly,
+  );
 
   final findings = groups.length + dead.length + dependencies.findings;
 
@@ -1092,9 +1120,20 @@ void _printReport(
         'invisible here — read before deleting)');
   }
 
+  // A package and the first files that import it, one line each.
+  void printImporters(Map<String, List<String>> importers) {
+    for (final entry in importers.entries) {
+      final shown = entry.value.take(3).join(', ');
+      final more =
+          entry.value.length > 3 ? ' (+${entry.value.length - 3} more)' : '';
+      stdout.writeln('┃     ${entry.key} — $shown$more');
+    }
+  }
+
   final unused = dependencies.unused;
   final devOnly = dependencies.devOnly;
-  if (unused.isEmpty && devOnly.isEmpty) {
+  final testOnly = dependencies.testOnly;
+  if (unused.isEmpty && devOnly.isEmpty && testOnly.isEmpty) {
     stdout.writeln('┃  ${'✔'.green()} pubspec.yaml agrees with the imports');
   }
   if (unused.isNotEmpty) {
@@ -1111,21 +1150,26 @@ void _printReport(
     stdout.writeln('┃  ${'✖'.red()} ${devOnly.length} '
         '${devOnly.length == 1 ? 'package' : 'packages'} imported under lib/, '
         'bin/ or hook/ but declared only in dev_dependencies:');
-    for (final entry in devOnly.entries) {
-      final shown = entry.value.take(3).join(', ');
-      final more =
-          entry.value.length > 3 ? ' (+${entry.value.length - 3} more)' : '';
-      stdout.writeln('┃     ${entry.key} — $shown$more');
-    }
+    printImporters(devOnly);
     stdout.writeln('┃     (it builds here, where dev dependencies resolve; '
         'nobody who depends on this package can — move it to dependencies)');
+  }
+  if (testOnly.isNotEmpty) {
+    stdout.writeln('┃  ${'!'.yellow()} ${testOnly.length} '
+        '${testOnly.length == 1 ? 'dependency' : 'dependencies'} only tests '
+        'and tools import:');
+    printImporters(testOnly);
+    stdout.writeln('┃     (nothing under lib/, bin/ or hook/ imports it, yet '
+        'every package that depends on this one resolves it — move it to '
+        'dev_dependencies)');
   }
 
   _printMetrics(graph, scope: scope, depth: featureDepth);
 
-  // An unused dependency is said, but it is a warning: it never fails
-  // --exit-if-changed, since a font or a plugin is used without an import.
-  final warnings = unused.length;
+  // An unused or a test-only dependency is said, but it is a warning: it
+  // never fails --exit-if-changed — a font or a plugin is used without an
+  // import, and a test-only one costs consumers a download, not a build.
+  final warnings = unused.length + testOnly.length;
   stdout.writeln('┗━━ ${findings == 0 ? '✔'.green() : '•'} '
       '$findings ${findings == 1 ? 'finding' : 'findings'}'
       '${warnings == 0 ? '' : ', $warnings ${warnings == 1 ? 'warning' : 'warnings'}'}');

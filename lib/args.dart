@@ -33,7 +33,9 @@ Options
   -e, --emojis                   Add emojis to the group comments.
       --sort-exports             Sort `export` directives into their own block,
                                  written after the imports.
-      --sort-pubspec             Also sort the dependency lists in pubspec.yaml.
+      --sort-pubspec             Also sort the dependency lists in pubspec.yaml,
+                                 and in that of each package whose files the
+                                 run covers.
       --group-by-folder          Break project imports apart by subfolder.
       --group-by-folder-depth=<n>
                                  Folder segments to group by, counted after the
@@ -95,6 +97,7 @@ Run modes
                                  files under lib/ no entry point reaches,
                                  dependencies nothing imports, dev-only
                                  packages imported from lib/, bin/ or hook/,
+                                 dependencies only tests and tools import,
                                  the most imported files and how the
                                  features couple. Sorts nothing, writes
                                  nothing.

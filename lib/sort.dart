@@ -240,6 +240,9 @@ ImportSortData sortImports(
 
   // The directives kept so far, by signature, for [removeDuplicates].
   final seen = <String, _Directive>{};
+  // What each kept directive already carries above its pragmas: its own pieces
+  // and those merged in. Re-cut, two carried notes would read as one (#88).
+  final carried = <_Directive, Set<String>>{};
   var duplicatesRemoved = 0;
 
   final scanner = _SourceScanner();
@@ -319,11 +322,17 @@ ImportSortData sortImports(
             if (!identical(kept, directive)) {
               duplicatesRemoved++;
               // Its annotations and notes go onto the kept copy, above that
-              // one's pragmas, unless it already carries the very same lines.
-              final head = directive.leading.take(directive.pragmaStart);
-              final at = kept.pragmaStart;
-              if (head.join('\n') != kept.leading.take(at).join('\n')) {
-                kept.leading.insertAll(at, head);
+              // one's pragmas: each one once, however many copies carry it.
+              var at = kept.pragmaStart;
+              final have = carried[kept] ??= {
+                for (final unit in _headUnits(kept.leading.sublist(0, at)))
+                  unit.join('\n'),
+              };
+              for (final unit in _headUnits(
+                  directive.leading.sublist(0, directive.pragmaStart))) {
+                if (!have.add(unit.join('\n'))) continue;
+                kept.leading.insertAll(at, unit);
+                at += unit.length;
               }
             } else {
               classify(directive, isExport: _opensExport.hasMatch(body.first));
@@ -694,6 +703,28 @@ int _annotationSpan(List<String> lines, int start) {
     if (depth <= 0) return i - start + 1;
   }
   return 0;
+}
+
+/// [head], the lines above a directive's own pragmas, cut into what is merged
+/// as one piece: an annotation however `dart format` wrapped it, or a note (a
+/// run of comment lines), each with any `// ignore:` right above it. Line by
+/// line, two wrapped annotations sharing a `)` line would lose it (#83), and a
+/// note any line another note also has, a bare `//` included (#87).
+Iterable<List<String>> _headUnits(List<String> head) sync* {
+  bool isNote(String line) => !line.startsWith('@') && !_isIgnorePragma(line);
+  var start = 0;
+  for (var i = 0; i < head.length;) {
+    final pragma = _isIgnorePragma(head[i]);
+    final note = isNote(head[i]);
+    // The span is never 0 here: the parse already measured it to an end.
+    i += head[i].startsWith('@') ? _annotationSpan(head, i) : 1;
+    if (pragma) continue;
+    while (note && i < head.length && isNote(head[i])) {
+      i++;
+    }
+    yield head.sublist(start, i);
+    start = i;
+  }
 }
 
 /// A one-line string literal, quotes included.

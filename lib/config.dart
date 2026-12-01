@@ -135,9 +135,9 @@ class TidyConfig {
   /// subfolder — is declared here rather than reported forever.
   final List<String> reportRoots;
 
-  /// Dependencies `--report` never calls unused or dev-only: packages used
-  /// without a Dart import — a font, a code generator, a platform plugin —
-  /// that the check cannot see being used.
+  /// Dependencies `--report` never calls unused, dev-only or test-only:
+  /// packages used without a Dart import — a font, a code generator, a
+  /// platform plugin — that the check cannot see being used.
   final List<String> ignoredDependencies;
 
   /// How many folders under `lib/` make a feature in `--report`'s coupling

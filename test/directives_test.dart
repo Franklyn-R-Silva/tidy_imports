@@ -2448,6 +2448,115 @@ void main() {}
       });
     }
 
+    // Every dropped copy's annotations went onto the kept one, so one carried
+    // by two copies showed up twice (#83).
+    test('a duplicate carries each annotation over once', () {
+      final result = twice(
+        [
+          "import 'package:b/b.dart';",
+          "import 'package:a/a.dart';",
+          '@A()',
+          "import 'package:a/a.dart';",
+          '@B()',
+          "import 'package:a/a.dart';",
+          '@A()',
+          "import 'package:a/a.dart';",
+        ],
+        removeDuplicates: true,
+      );
+
+      expect(result.duplicatesRemoved, 3);
+      expect(
+        result.sortedFile,
+        "// Package imports:\n@A()\n@B()\n"
+        "import 'package:a/a.dart';\nimport 'package:b/b.dart';\n",
+      );
+    });
+
+    test('a wrapped annotation is merged whole, not line by line', () {
+      final result = twice(
+        [
+          "import 'package:a/a.dart';",
+          '@A(',
+          '  1,',
+          ')',
+          "import 'package:a/a.dart';",
+          '@B(',
+          '  1,',
+          ')',
+          "import 'package:a/a.dart';",
+        ],
+        removeDuplicates: true,
+      );
+
+      expect(
+        result.sortedFile,
+        "// Package imports:\n@A(\n  1,\n)\n@B(\n  1,\n)\n"
+        "import 'package:a/a.dart';\n",
+        reason: 'dropping the lines @A already has would leave @B( unclosed',
+      );
+    });
+
+    // Cut line by line, a dropped copy's note lost every line the kept copy's
+    // note also had (#87).
+    final notes = {
+      'a shared line': (
+        ['// Needed by the legacy parser.', '// TODO: drop with v3'],
+        ['// Needed by the new renderer.', '// TODO: drop with v3'],
+      ),
+      'a bare // between paragraphs': (
+        ['// Kept for the legacy parser.', '//', '// See the guide.'],
+        ['// Needed by the new renderer.', '//', '// Drop with v3.'],
+      ),
+    };
+    for (final MapEntry(key: name, value: (kept, dropped)) in notes.entries) {
+      test('a duplicate carries its note over whole ($name)', () {
+        final result = twice(
+          [
+            "import 'package:b/b.dart';",
+            ...kept,
+            "import 'package:a/a.dart';",
+            ...dropped,
+            "import 'package:a/a.dart';",
+          ],
+          attachComments: true,
+          removeDuplicates: true,
+        );
+
+        expect(result.duplicatesRemoved, 1);
+        expect(
+          result.sortedFile,
+          '// Package imports:\n${[...kept, ...dropped].join('\n')}\n'
+          "import 'package:a/a.dart';\nimport 'package:b/b.dart';\n",
+        );
+      });
+    }
+
+    // Once carried, a note sat right below the kept copy's own and the two
+    // read as one, so a third copy's same note went on again (#88).
+    test('a duplicate carries each note over once', () {
+      final result = twice(
+        [
+          "import 'package:b/b.dart';",
+          '// x',
+          "import 'package:a/a.dart';",
+          '// y',
+          "import 'package:a/a.dart';",
+          '// y',
+          "import 'package:a/a.dart';",
+        ],
+        attachComments: true,
+        removeDuplicates: true,
+      );
+
+      expect(result.duplicatesRemoved, 2);
+      expect(
+        result.sortedFile,
+        '// Package imports:\n// x\n// y\n'
+        "import 'package:a/a.dart';\nimport 'package:b/b.dart';\n",
+      );
+    });
+
     test('a line of spaces below a barrel is not code', () {
       final result = twice(
         ["export 'b.dart';", "export 'a.dart';", '  '],

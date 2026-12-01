@@ -52,7 +52,8 @@ sorting, and monorepo support.
   finds import cycles, dead files and coupling between features, and draws it
   all as Mermaid, DOT or JSON.
 - **Your `pubspec.yaml`, checked against your imports** — dependencies nothing
-  imports, and dev dependencies your `lib/` quietly ships.
+  imports, dev dependencies your `lib/` quietly ships, and dependencies only
+  your tests use.
 - **Safe on real files** — wrapped `show` clauses, conditional imports,
   `// ignore:` pragmas, trailing comments, imports inside strings or `/* */`:
   every shape that broke a line-based sorter has a test here.
@@ -71,7 +72,7 @@ your app imports:
 
 ```yaml
 dev_dependencies:
-  tidy_imports: ^2.9.0
+  tidy_imports: ^2.10.0
 ```
 
 ### Before
@@ -299,7 +300,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--attach-comments` | A note above an import moves with it |
 | `--remove-duplicates` | Drop an import written twice |
 | `--remove-unused` | Run `dart fix --code=unused_import` first |
-| `--sort-pubspec` | Sort the dependency sections of `pubspec.yaml` |
+| `--sort-pubspec` | Sort the dependency sections of `pubspec.yaml`, and of each package whose files the run covers |
 | `-e`, `--emojis` · `--no-comments` · `--no-blank-lines` | Shape the labels and spacing |
 | `--no-separate-relative-imports` | Drop the blank line `dart format` 3.13+ writes (on by default) |
 | `--doctor` · `--apply` | Check the config against your lints · write the fixes |
@@ -327,7 +328,7 @@ never a stack trace.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/Franklyn-R-Silva/tidy_imports
-    rev: 'v2.9.0'
+    rev: 'v2.10.0'
     hooks:
       - id: dart-import-sorter      # or flutter-import-sorter
 ```
@@ -425,7 +426,8 @@ fine, and `include_files` adds folders kept anywhere else —
 Each file is sorted as the package of the nearest `pubspec.yaml` above it, so
 inside `packages/core/` a `package:core/…` import is a Project import. A
 package with its own `tidy_imports.yaml` or `tidy_imports:` block is sorted by
-it, even from the root.
+it, even from the root. `--sort-pubspec` sorts the pubspec of each package
+whose files the run covers too.
 
 ## Contributing
 

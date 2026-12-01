@@ -69,10 +69,20 @@ run that has either set says so in a warning.
 dart run tidy_imports --sort-pubspec
 ```
 
+In a monorepo the pubspec of each package whose Dart files the run covers —
+under `packages/`, or brought in by `include_files` — is sorted too, so a run
+from the root and a run inside the package (the way melos runs it) agree. A
+package with [a config of its own](configuration.md#in-a-monorepo) follows its
+own `sort_pubspec`; the others follow the root's. A package the run leaves out,
+by a file pattern or by the root's `ignored_files` (`^/packages/legacy/`), keeps
+its pubspec as it is. `--dry-run` and `--exit-if-changed` report each one by
+path and write none.
+
 The result is parsed back before it is written. If the reordered file would say
 anything other than the original — a value landing under the wrong dependency —
 nothing is written and the run fails with an error instead.
 
-To check the dependencies *against the imports* — declared and never used, or
-used from `lib/` while declared only for development — see
+To check the dependencies *against the imports* — declared and never used,
+used from `lib/` while declared only for development, or declared for runtime
+while only the tests use them — see
 [the import graph](import-graph.md#checking-imports-against-pubspecyaml).
