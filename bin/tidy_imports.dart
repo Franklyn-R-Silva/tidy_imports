@@ -508,12 +508,15 @@ void main(List<String> args) {
     // CRLF line used to turn a whole LF file into CRLF (#52).
     final firstBreak = rawContent.indexOf('\n');
     final usesCrlf = firstBreak > 0 && rawContent[firstBreak - 1] == '\r';
+    final lines = const LineSplitter().convert(rawContent);
+    // The generator orders its own output; `build_runner` writes it back (#71).
+    if (sort.isGenerated(lines)) continue;
 
     final owner =
         _owningPackage(currentPath, filePath, packageName, packageNames);
     final sortWith = sorters[owner.root] ?? sortFile;
     final result = sortWith(
-      const LineSplitter().convert(rawContent),
+      lines,
       owner.name,
       _libRelativePath(owner.root, filePath),
     );
