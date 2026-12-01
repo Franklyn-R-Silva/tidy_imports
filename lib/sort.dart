@@ -703,16 +703,26 @@ int _annotationSpan(List<String> lines, int start) {
 }
 
 /// [head], the lines above a directive's own pragmas, cut into what is merged
-/// as one piece: an annotation however `dart format` wrapped it, or a note,
-/// each with any `// ignore:` right above it. Line by line, two wrapped
-/// annotations sharing a `)` line would lose it (#83).
+/// as one piece: an annotation however `dart format` wrapped it, or a note (a
+/// run of comment lines), each with any `// ignore:` right above it. Line by
+/// line, two wrapped annotations sharing a `)` line would lose it (#83), and a
+/// note any line another note also has, a bare `//` included (#87).
+///
+/// shortcut: notes carried next to each other read as one note afterwards, so
+/// a third copy repeats one of them; remember the pieces carried per kept
+/// directive if that shows up.
 Iterable<List<String>> _headUnits(List<String> head) sync* {
+  bool isNote(String line) => !line.startsWith('@') && !_isIgnorePragma(line);
   var start = 0;
   for (var i = 0; i < head.length;) {
     final pragma = _isIgnorePragma(head[i]);
+    final note = isNote(head[i]);
     // The span is never 0 here: the parse already measured it to an end.
     i += head[i].startsWith('@') ? _annotationSpan(head, i) : 1;
     if (pragma) continue;
+    while (note && i < head.length && isNote(head[i])) {
+      i++;
+    }
     yield head.sublist(start, i);
     start = i;
   }

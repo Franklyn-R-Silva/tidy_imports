@@ -2497,6 +2497,41 @@ void main() {}
       );
     });
 
+    // Cut line by line, a dropped copy's note lost every line the kept copy's
+    // note also had (#87).
+    final notes = {
+      'a shared line': (
+        ['// Needed by the legacy parser.', '// TODO: drop with v3'],
+        ['// Needed by the new renderer.', '// TODO: drop with v3'],
+      ),
+      'a bare // between paragraphs': (
+        ['// Kept for the legacy parser.', '//', '// See the guide.'],
+        ['// Needed by the new renderer.', '//', '// Drop with v3.'],
+      ),
+    };
+    for (final MapEntry(key: name, value: (kept, dropped)) in notes.entries) {
+      test('a duplicate carries its note over whole ($name)', () {
+        final result = twice(
+          [
+            "import 'package:b/b.dart';",
+            ...kept,
+            "import 'package:a/a.dart';",
+            ...dropped,
+            "import 'package:a/a.dart';",
+          ],
+          attachComments: true,
+          removeDuplicates: true,
+        );
+
+        expect(result.duplicatesRemoved, 1);
+        expect(
+          result.sortedFile,
+          '// Package imports:\n${[...kept, ...dropped].join('\n')}\n'
+          "import 'package:a/a.dart';\nimport 'package:b/b.dart';\n",
+        );
+      });
+    }
+
     test('a line of spaces below a barrel is not code', () {
       final result = twice(
         ["export 'b.dart';", "export 'a.dart';", '  '],
