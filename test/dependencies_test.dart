@@ -242,4 +242,138 @@ dev_dependencies:
       ]);
     });
   });
+
+  group('test-only dependencies', () {
+    test('a dependency only tests and tools import is reported with its files',
+        () {
+      final audit = auditDependencies(
+        declared,
+        directivesByFile: {
+          'lib/a.dart': ['package:intl/intl.dart'],
+          'tool/gen.dart': ['package:http/http.dart'],
+          'test/b_test.dart': ['package:http/http.dart'],
+          'test/a_test.dart': ['package:collection/collection.dart'],
+          'example/main.dart': ['package:http/http.dart'],
+          'benchmark/run.dart': ['package:collection/collection.dart'],
+        },
+      );
+
+      expect(audit.testOnly, {
+        'collection': ['benchmark/run.dart', 'test/a_test.dart'],
+        'http': ['example/main.dart', 'test/b_test.dart', 'tool/gen.dart'],
+      });
+      expect(audit.unused, isEmpty);
+    });
+
+    test('a dependency lib/, bin/ or hook/ also imports is not test-only', () {
+      final audit = auditDependencies(
+        declared,
+        directivesByFile: {
+          'lib/a.dart': ['package:http/http.dart'],
+          'bin/b.dart': ['package:intl/intl.dart'],
+          'hook/build.dart': ['package:collection/collection.dart'],
+          'test/a_test.dart': [
+            'package:http/http.dart',
+            'package:intl/intl.dart',
+            'package:collection/collection.dart',
+          ],
+        },
+      );
+
+      expect(audit.testOnly, isEmpty);
+    });
+
+    test('a dependency nothing imports is unused, not test-only', () {
+      final audit = auditDependencies(declared, directivesByFile: const {});
+
+      expect(audit.testOnly, isEmpty);
+      expect(audit.unused, ['collection', 'http', 'intl']);
+    });
+
+    test('an app is skipped: nobody depends on it', () {
+      final audit = auditDependencies(
+        pubspec('''
+name: app
+publish_to: none
+dependencies:
+  http: any
+'''),
+        directivesByFile: {
+          'test/a_test.dart': ['package:http/http.dart'],
+        },
+      );
+
+      expect(audit.testOnly, isEmpty);
+    });
+
+    test('sdk packages, cupertino_icons and ignored dependencies are exempt',
+        () {
+      final audit = auditDependencies(
+        pubspec('''
+name: app
+dependencies:
+  flutter_test:
+    sdk: flutter
+  cupertino_icons: any
+  http: any
+  intl: any
+'''),
+        directivesByFile: {
+          'test/a_test.dart': [
+            'package:flutter_test/flutter_test.dart',
+            'package:cupertino_icons/cupertino_icons.dart',
+            'package:http/http.dart',
+            'package:intl/intl.dart',
+          ],
+        },
+        ignored: ['http'],
+      );
+
+      expect(audit.testOnly.keys, ['intl']);
+    });
+
+    test('a dev dependency imported from test/ is not test-only', () {
+      final audit = auditDependencies(
+        declared,
+        directivesByFile: {
+          'test/a_test.dart': ['package:mocktail/mocktail.dart'],
+        },
+      );
+
+      expect(audit.testOnly, isEmpty);
+    });
+
+    test('a test-only dependency is a warning, not a finding', () {
+      final audit = auditDependencies(
+        declared,
+        directivesByFile: {
+          'test/a_test.dart': ['package:http/http.dart'],
+        },
+      );
+
+      expect(audit.testOnly.keys, ['http']);
+      expect(audit.findings, 0);
+    });
+
+    test('toJson names the package and its files', () {
+      final audit = auditDependencies(
+        declared,
+        directivesByFile: {
+          'test/a_test.dart': ['package:http/http.dart'],
+        },
+      );
+
+      expect(audit.toJson()['testOnly'], [
+        {
+          'package': 'http',
+          'files': ['test/a_test.dart'],
+        },
+      ]);
+      expect(
+        const DependencyAudit([], {}).toJson()['testOnly'],
+        isEmpty,
+        reason: 'the constructor keeps its two-argument form',
+      );
+    });
+  });
 }

@@ -92,7 +92,7 @@ lib/
   pubspec_sort.dart       # pubspec.yaml dependency sorting
   graph.dart              # Import graph: cycles, dead files, metrics (--report)
   graph_export.dart       # Mermaid / DOT / JSON rendering of the graph
-  dependencies.dart       # pubspec.yaml audit: unused and dev-only dependencies
+  dependencies.dart       # pubspec.yaml audit: unused, dev-only and test-only dependencies
   doctor.dart             # --doctor: the config against analysis_options.yaml
   src/
     version.dart          # Version constant (bumped by hand, checked by CI)

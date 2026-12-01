@@ -73,6 +73,7 @@ The result is parsed back before it is written. If the reordered file would say
 anything other than the original — a value landing under the wrong dependency —
 nothing is written and the run fails with an error instead.
 
-To check the dependencies *against the imports* — declared and never used, or
-used from `lib/` while declared only for development — see
+To check the dependencies *against the imports* — declared and never used,
+used from `lib/` while declared only for development, or declared for runtime
+while only the tests use them — see
 [the import graph](import-graph.md#checking-imports-against-pubspecyaml).

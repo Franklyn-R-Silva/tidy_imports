@@ -1437,7 +1437,27 @@ dependencies:
       expect(report['dependencies'], {
         'unused': ['intl'],
         'devOnly': <Object?>[],
+        'testOnly': <Object?>[],
       });
+    });
+
+    test('a dependency only tests import warns, but never fails', () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('''
+name: demo
+dependencies:
+  http: any
+''');
+      libFile('demo.dart').writeAsStringSync('class Demo {}\n');
+      at('test/demo_test.dart').writeAsStringSync(
+        "import 'package:http/http.dart';\nvoid main() {}\n",
+      );
+
+      final result = run(['--report', '--exit-if-changed']);
+
+      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+      expect(result.stdout, contains('1 dependency only tests and tools '));
+      expect(result.stdout, contains('http — test/demo_test.dart'));
+      expect(result.stdout, contains('0 findings, 1 warning'));
     });
 
     test('a dependency used only by a build hook is not unused', () {
@@ -1466,7 +1486,10 @@ dependencies:
       final report = jsonDecode(result.stdout as String) as Map;
       expect(report['schemaVersion'], 1);
       expect(report['files'], isEmpty);
-      expect(report['dependencies'], {'unused': [], 'devOnly': []});
+      expect(
+        report['dependencies'],
+        {'unused': [], 'devOnly': [], 'testOnly': []},
+      );
       expect(result.stderr, contains('nothing to report'));
     });
 

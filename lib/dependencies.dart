@@ -19,7 +19,17 @@ class DependencyAudit {
   /// for a package that depends on this one, so that package cannot build.
   final Map<String, List<String>> devOnly;
 
-  const DependencyAudit(this.unused, this.devOnly);
+  /// Package -> the files outside `lib/`, `bin/` and `hook/` — tests, tools,
+  /// examples, benchmarks — that import it while it is declared under
+  /// `dependencies:` and nothing that ships imports it. Sorted by package,
+  /// then file. Always empty for an app (`publish_to: none`): nobody depends
+  /// on one.
+  ///
+  /// Every package that depends on this one resolves it for nothing, and its
+  /// version constraint narrows their solve. It belongs in `dev_dependencies:`.
+  final Map<String, List<String>> testOnly;
+
+  const DependencyAudit(this.unused, this.devOnly, [this.testOnly = const {}]);
 
   /// What fails `--report --exit-if-changed`: each dev-only package, once,
   /// however many files import it. That one breaks every consumer and is
@@ -28,22 +38,33 @@ class DependencyAudit {
   /// An unused dependency is a warning, not a finding: a font, a platform
   /// plugin or a code generator is used without any import, so the check is
   /// wrong about it often enough that failing a build on it would be the tool
-  /// crying wolf.
+  /// crying wolf. A test-only one is a warning too: it costs consumers a
+  /// download and a narrower solve, but it breaks nobody.
   int get findings => devOnly.length;
 
   /// The audit as a JSON-ready map.
   Map<String, Object?> toJson() => {
         'unused': unused,
-        'devOnly': [
-          for (final entry in devOnly.entries)
-            {'package': entry.key, 'files': entry.value},
-        ],
+        'devOnly': _byPackage(devOnly),
+        'testOnly': _byPackage(testOnly),
       };
+
+  static List<Map<String, Object>> _byPackage(
+    Map<String, List<String>> files,
+  ) =>
+      [
+        for (final entry in files.entries)
+          {'package': entry.key, 'files': entry.value},
+      ];
 }
 
 /// Checks the `dependencies:` and `dev_dependencies:` of [pubspec] against
 /// the URIs in [directivesByFile] — project-relative path to every URI the
 /// file's `import`, `export` and `part` directives name.
+///
+/// A dependency nothing imports is [DependencyAudit.unused]; one only files
+/// outside `lib/`, `bin/` and `hook/` import is [DependencyAudit.testOnly],
+/// unless the pubspec says `publish_to: none`.
 ///
 /// Files under one of [otherPackages] — directories with a pubspec of their
 /// own, like `packages/core` or an `example/` app — answer to that pubspec,
@@ -76,7 +97,10 @@ DependencyAudit auditDependencies(
   final foreign = [for (final dir in otherPackages) '$dir/'];
 
   final imported = <String>{};
+  final shippedImports = <String>{};
   final devOnly = <String, Set<String>>{};
+  // Package -> the files outside lib/, bin/ and hook/ that import it.
+  final unshippedImports = <String, Set<String>>{};
   for (final entry in directivesByFile.entries) {
     final file = entry.key;
     if (foreign.any(file.startsWith)) continue;
@@ -90,6 +114,11 @@ DependencyAudit auditDependencies(
       final package = _packageOf(uri);
       if (package == null || package == self) continue;
       imported.add(package);
+      if (shipped) {
+        shippedImports.add(package);
+      } else {
+        unshippedImports.putIfAbsent(package, () => {}).add(file);
+      }
       if (shipped &&
           devDependencies.containsKey(package) &&
           !dependencies.containsKey(package) &&
@@ -99,19 +128,31 @@ DependencyAudit auditDependencies(
     }
   }
 
-  final unused = [
+  final audited = [
     for (final entry in dependencies.entries)
-      if (!imported.contains(entry.key) &&
-          !exempt.contains(entry.key) &&
-          !_isSdk(entry.value))
-        entry.key,
+      if (!exempt.contains(entry.key) && !_isSdk(entry.value)) entry.key,
+  ];
+  final unused = [
+    for (final package in audited)
+      if (!imported.contains(package)) package,
   ]..sort();
+  // Nobody depends on an app, so nobody resolves its dependencies for nothing.
+  final isApp = '${pubspec['publish_to']}' == 'none';
+  final testOnly = {
+    if (!isApp)
+      for (final package in audited)
+        if (imported.contains(package) && !shippedImports.contains(package))
+          package: unshippedImports[package]!,
+  };
 
-  return DependencyAudit(unused, {
-    for (final package in devOnly.keys.toList()..sort())
-      package: devOnly[package]!.toList()..sort(),
-  });
+  return DependencyAudit(unused, _sorted(devOnly), _sorted(testOnly));
 }
+
+/// [files] sorted by package, then file.
+Map<String, List<String>> _sorted(Map<String, Set<String>> files) => {
+      for (final package in files.keys.toList()..sort())
+        package: files[package]!.toList()..sort(),
+    };
 
 /// A dependency section as name -> declaration, or empty when it is missing
 /// or not a map.

@@ -95,6 +95,7 @@ Run modes
                                  files under lib/ no entry point reaches,
                                  dependencies nothing imports, dev-only
                                  packages imported from lib/, bin/ or hook/,
+                                 dependencies only tests and tools import,
                                  the most imported files and how the
                                  features couple. Sorts nothing, writes
                                  nothing.

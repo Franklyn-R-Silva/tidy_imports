@@ -57,7 +57,7 @@ void main() {
 | `resolveUri(uri, from:, packageName:, packages:)` | One URI to a project-relative path, or `null` when it points outside |
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)` | The JSON document, as a map, with `reportSchemaVersion` |
-| `auditDependencies(pubspec, directivesByFile:, …)` | Unused and dev-only dependencies, as a `DependencyAudit` |
+| `auditDependencies(pubspec, directivesByFile:, …)` | Unused, dev-only and test-only dependencies, as a `DependencyAudit` |
 
 ## Files
 

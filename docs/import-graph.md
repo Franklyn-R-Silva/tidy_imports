@@ -39,8 +39,9 @@ dart run tidy_imports --report
 ```
 
 Cycles, dead files and dev-only imports are **findings** — they fail
-`--exit-if-changed`. An unused dependency is a **warning**: said, never failed on,
-since a font or a plugin is used without an import. The rest is information.
+`--exit-if-changed`. An unused or a test-only dependency is a **warning**: said,
+never failed on, since a font or a plugin is used without an import and a
+test-only one costs consumers a download, not a build. The rest is information.
 
 ## Findings
 
@@ -59,7 +60,8 @@ files that only import each other.
 
 **A dependency nothing imports** — a warning. Declared under `dependencies:` and named by
 no `import`, `export` or `part` anywhere in the package — tests included, so a
-package used only by the tests is not reported here. SDK entries
+package used only by the tests is not reported here — it is the test-only
+warning below. SDK entries
 (`flutter: {sdk: flutter}`) and `cupertino_icons` are never reported.
 
 **A dev dependency shipped from `lib/`, `bin/` or `hook/`.** It builds in your own
@@ -67,6 +69,16 @@ package, where dev dependencies resolve — which is exactly what makes it easy
 to miss. Pub never resolves a package's dev dependencies for the packages that
 depend on it, so nobody who depends on yours can build it. Move it to
 `dependencies`.
+
+**A dependency only tests and tools import** — a warning, the mirror case.
+Declared under `dependencies:`, imported from `test/`, `tool/`, `example/`,
+`benchmark/` or `web/`, and from nothing under `lib/`, `bin/` or `hook/`. Every
+package that depends on yours downloads and resolves it for nothing, and its
+version constraint narrows their solve. Move it to `dev_dependencies`. An app
+(`publish_to: none`) is not checked for it — nobody depends on an app. A
+package imported from `lib/` *and* from the tests is a real dependency; one
+imported from nowhere is reported unused instead. The same entries are exempt
+as for an unused one.
 
 Build hooks under `hook/` run for every package that depends on yours, so they
 count as shipped code too. With `flutter: generate: true`, `intl` is never
@@ -249,7 +261,8 @@ dart run tidy_imports --report --format=json > imports.json
   },
   "dependencies": {
     "unused": ["intl"],
-    "devOnly": [{ "package": "mocktail", "files": ["lib/features/home/home_page.dart"] }]
+    "devOnly": [{ "package": "mocktail", "files": ["lib/features/home/home_page.dart"] }],
+    "testOnly": [{ "package": "fake_async", "files": ["test/cart_test.dart"] }]
   }
 }
 ```
@@ -285,7 +298,7 @@ What a pattern narrows, precisely:
 |---|---|
 | Dead files, dev-only imports, most imported / imports the most, the drawn nodes, JSON `files` | Each cycle that touches the scope, listed whole — a cycle cut down to the files in scope is not a cycle any more |
 | | Feature metrics and coupling — a feature's coupling is to everything outside it |
-| | Unused dependencies — they belong to the package, not to a file |
+| | Unused and test-only dependencies — they belong to the package, not to a file |
 
 ## In CI
 

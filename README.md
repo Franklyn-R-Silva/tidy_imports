@@ -52,7 +52,8 @@ sorting, and monorepo support.
   finds import cycles, dead files and coupling between features, and draws it
   all as Mermaid, DOT or JSON.
 - **Your `pubspec.yaml`, checked against your imports** — dependencies nothing
-  imports, and dev dependencies your `lib/` quietly ships.
+  imports, dev dependencies your `lib/` quietly ships, and dependencies only
+  your tests use.
 - **Safe on real files** — wrapped `show` clauses, conditional imports,
   `// ignore:` pragmas, trailing comments, imports inside strings or `/* */`:
   every shape that broke a line-based sorter has a test here.

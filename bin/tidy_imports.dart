@@ -864,7 +864,11 @@ int _report(
         featureDepth: featureDepth,
         // Every other document carries the key; a consumer reading it should
         // not have to special-case a project with nothing to scan.
-        dependencies: const {'unused': <String>[], 'devOnly': <Object>[]},
+        dependencies: const {
+          'unused': <String>[],
+          'devOnly': <Object>[],
+          'testOnly': <Object>[],
+        },
       );
       stdout.write(switch (format) {
         'json' => '${const JsonEncoder.withIndent('  ').convert(document)}\n',
@@ -982,13 +986,18 @@ int _report(
     ],
   );
   // A pattern narrows the files printed: a dev-only package is reported where
-  // an in-scope file imports it. An unused dependency has no file to narrow
-  // by — it belongs to the package — so it is always reported.
-  final dependencies = DependencyAudit(audit.unused, {
-    for (final entry in audit.devOnly.entries)
-      if (entry.value.any(inScope))
-        entry.key: entry.value.where(inScope).toList(),
-  });
+  // an in-scope file imports it. An unused or a test-only dependency is about
+  // what nothing that ships imports — it belongs to the package — so it is
+  // always reported whole.
+  final dependencies = DependencyAudit(
+    audit.unused,
+    {
+      for (final entry in audit.devOnly.entries)
+        if (entry.value.any(inScope))
+          entry.key: entry.value.where(inScope).toList(),
+    },
+    audit.testOnly,
+  );
 
   final findings = groups.length + dead.length + dependencies.findings;
 
@@ -1092,9 +1101,20 @@ void _printReport(
         'invisible here — read before deleting)');
   }
 
+  // A package and the first files that import it, one line each.
+  void printImporters(Map<String, List<String>> importers) {
+    for (final entry in importers.entries) {
+      final shown = entry.value.take(3).join(', ');
+      final more =
+          entry.value.length > 3 ? ' (+${entry.value.length - 3} more)' : '';
+      stdout.writeln('┃     ${entry.key} — $shown$more');
+    }
+  }
+
   final unused = dependencies.unused;
   final devOnly = dependencies.devOnly;
-  if (unused.isEmpty && devOnly.isEmpty) {
+  final testOnly = dependencies.testOnly;
+  if (unused.isEmpty && devOnly.isEmpty && testOnly.isEmpty) {
     stdout.writeln('┃  ${'✔'.green()} pubspec.yaml agrees with the imports');
   }
   if (unused.isNotEmpty) {
@@ -1111,21 +1131,26 @@ void _printReport(
     stdout.writeln('┃  ${'✖'.red()} ${devOnly.length} '
         '${devOnly.length == 1 ? 'package' : 'packages'} imported under lib/, '
         'bin/ or hook/ but declared only in dev_dependencies:');
-    for (final entry in devOnly.entries) {
-      final shown = entry.value.take(3).join(', ');
-      final more =
-          entry.value.length > 3 ? ' (+${entry.value.length - 3} more)' : '';
-      stdout.writeln('┃     ${entry.key} — $shown$more');
-    }
+    printImporters(devOnly);
     stdout.writeln('┃     (it builds here, where dev dependencies resolve; '
         'nobody who depends on this package can — move it to dependencies)');
+  }
+  if (testOnly.isNotEmpty) {
+    stdout.writeln('┃  ${'!'.yellow()} ${testOnly.length} '
+        '${testOnly.length == 1 ? 'dependency' : 'dependencies'} only tests '
+        'and tools import:');
+    printImporters(testOnly);
+    stdout.writeln('┃     (nothing under lib/, bin/ or hook/ imports it, yet '
+        'every package that depends on this one resolves it — move it to '
+        'dev_dependencies)');
   }
 
   _printMetrics(graph, scope: scope, depth: featureDepth);
 
-  // An unused dependency is said, but it is a warning: it never fails
-  // --exit-if-changed, since a font or a plugin is used without an import.
-  final warnings = unused.length;
+  // An unused or a test-only dependency is said, but it is a warning: it
+  // never fails --exit-if-changed — a font or a plugin is used without an
+  // import, and a test-only one costs consumers a download, not a build.
+  final warnings = unused.length + testOnly.length;
   stdout.writeln('┗━━ ${findings == 0 ? '✔'.green() : '•'} '
       '$findings ${findings == 1 ? 'finding' : 'findings'}'
       '${warnings == 0 ? '' : ', $warnings ${warnings == 1 ? 'warning' : 'warnings'}'}');
