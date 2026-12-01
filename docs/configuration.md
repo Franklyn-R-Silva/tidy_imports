@@ -10,6 +10,23 @@ Options come from three places, and the first one that speaks wins:
 The two files do not merge: a standalone `tidy_imports.yaml` replaces the
 pubspec block entirely. `--ignore-config` reads neither.
 
+## In a monorepo
+
+A package under the project with a config of its own (a `tidy_imports.yaml`
+beside its `pubspec.yaml`, or a `tidy_imports:` block in it) has its files
+sorted by that config, so a run from the root writes what a run inside the
+package (the way melos runs it) writes. A package with no config of its own
+follows the root's. Flags you type still win over both.
+
+- Its `ignored_files` match the path from **that package's** root
+  (`/lib/skip.dart`), as they do when run inside it. The root's
+  `ignored_files` still apply to every file.
+- Its problems are reported like the root's, prefixed with the package
+  (`Warning: packages/core: unknown option …`), and `--strict-config` refuses
+  on them before anything is written. `--ignore-config` reads none of them.
+- `--doctor`, `--report`, `--sort-pubspec` and `--remove-unused` read the
+  root's config only.
+
 ## Every option
 
 | Flag | Config key | Default | What it does |
@@ -93,8 +110,9 @@ tidy_imports:
 `include_files`, `ignored_files` and `report_roots` are regular expressions
 matched against the path relative to the project root, leading slash included:
 `/lib/src/foo.dart` — the same path positional patterns see. Write forward
-slashes on every platform. A `tiers` entry with a blank `pattern` is skipped
-with a warning: every import contains it.
+slashes on every platform. A sub-package's own `ignored_files` read the path
+from its root, [see above](#in-a-monorepo). A `tiers` entry with a blank
+`pattern` is skipped with a warning: every import contains it.
 
 `include_files` **adds** to the
 [directories scanned](getting-started.md#directories-scanned); it never
@@ -107,7 +125,8 @@ without `--strict-config`.
 ## The standalone file
 
 The same options can live in `tidy_imports.yaml` at the project root — handy
-for a monorepo with a shared root config. **The options are the document**, with
+for a monorepo with a shared root config — or at the root of a package
+[that wants its own](#in-a-monorepo). **The options are the document**, with
 no `tidy_imports:` key around them:
 
 ```yaml

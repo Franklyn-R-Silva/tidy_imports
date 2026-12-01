@@ -94,7 +94,8 @@ tidy_imports:
 Each file is sorted as the package of the nearest `pubspec.yaml` above it: in
 `packages/core/`, `package:core/…` imports are Project imports, and
 `--relative-imports` / `--package-imports` rewrite them inside that package's
-`lib/`.
+`lib/`. A package with a [config of its own](configuration.md#in-a-monorepo)
+is sorted by it; one without follows the root's.
 
 Packages inside a pub workspace have no `pubspec.lock` of their own. When none
 is found the run continues normally; the only thing lost is skipping the

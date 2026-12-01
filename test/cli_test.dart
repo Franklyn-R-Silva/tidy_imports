@@ -1660,6 +1660,94 @@ import 'package:core/b.dart';
     expect(file.readAsStringSync(), contains("import 'b.dart';"));
   });
 
+  group('a sub-package with a config of its own (#63)', () {
+    File at(String path, [String content = unsorted]) =>
+        File('${temp.path}/$path')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(content);
+
+    // `package:demo/` is a foreign package inside `core` and `util`.
+    const grouped = '''
+// Dart imports:
+import 'dart:io';
+
+// Package imports:
+import 'package:demo/z.dart';
+
+void main() {}
+''';
+    const flat = '''
+import 'dart:io';
+
+import 'package:demo/z.dart';
+
+void main() {}
+''';
+
+    setUp(() {
+      at('packages/core/pubspec.yaml', 'name: core\n');
+      at('packages/core/tidy_imports.yaml', 'flat: true\n');
+      at('packages/util/pubspec.yaml', 'name: util\n');
+    });
+
+    test('is sorted by it from the root, the others by the root config', () {
+      final core = at('packages/core/lib/a.dart');
+      final util = at('packages/util/lib/a.dart');
+
+      final result = run();
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(core.readAsStringSync(), flat);
+      expect(util.readAsStringSync(), grouped);
+
+      // Run inside the package, the way melos runs it: nothing to undo.
+      final inside = Process.runSync(
+        Platform.resolvedExecutable,
+        ['run', cli, '--exit-if-changed'],
+        workingDirectory: '${temp.path}/packages/core',
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      );
+      expect(inside.exitCode, 0, reason: '${inside.stdout}${inside.stderr}');
+    });
+
+    test('a flag typed at the root still wins over it', () {
+      final core = at('packages/core/lib/a.dart');
+
+      expect(run(['--no-flat']).exitCode, 0);
+      expect(core.readAsStringSync(), grouped);
+    });
+
+    test('--strict-config refuses on its problems and writes nothing', () {
+      at('packages/core/tidy_imports.yaml', 'sort_export: true\n');
+      final core = at('packages/core/lib/a.dart');
+      final main = libFile('main.dart')..writeAsStringSync(unsorted);
+
+      final result = run(['--strict-config']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr, contains('Error: packages/core: unknown option'));
+      expect(core.readAsStringSync(), unsorted);
+      expect(main.readAsStringSync(), unsorted);
+    });
+
+    test('its ignored_files match the path from the sub-package root', () {
+      at('packages/core/tidy_imports.yaml', r'''
+ignored_files:
+  - ^/lib/skip\.dart$
+''');
+      final skipped = at('packages/core/lib/skip.dart');
+      final core = at('packages/core/lib/a.dart');
+      final rootSkip = libFile('skip.dart')..writeAsStringSync(unsorted);
+
+      expect(run().exitCode, 0);
+      expect(skipped.readAsStringSync(), unsorted);
+      expect(core.readAsStringSync(), grouped);
+      expect(rootSkip.readAsStringSync(), sorted,
+          reason: 'a sub-package pattern says nothing about the root');
+    });
+  });
+
   test('a file that cannot be written is one error line, and the run goes on',
       () {
     final locked = libFile('a.dart')..writeAsStringSync(unsorted);

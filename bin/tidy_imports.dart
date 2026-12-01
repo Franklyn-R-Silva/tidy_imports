@@ -184,9 +184,10 @@ void main(List<String> args) {
   // `--strict-config` is for CI, where "it warned" and "nobody read it" are
   // the same thing. It exits before the first file is touched: a refusal that
   // had already rewritten the project would be a strange kind of refusal.
-  if (config.issues.isNotEmpty) {
+  void sayIssues(List<String> issues) {
+    if (issues.isEmpty) return;
     final strictConfig = argResults['strict-config'] == true;
-    for (final issue in config.issues) {
+    for (final issue in issues) {
       stderr.writeln('${strictConfig ? 'Error' : 'Warning'}: $issue');
     }
     if (strictConfig) {
@@ -197,6 +198,8 @@ void main(List<String> args) {
       exit(1);
     }
   }
+
+  sayIssues(config.issues);
 
   // `--doctor` judges the configuration — what every future run reads — so it
   // runs before any flag is resolved against it, and touches no Dart file.
@@ -218,67 +221,106 @@ void main(List<String> args) {
   bool resolve(String flag, bool fromConfig) =>
       argResults.wasParsed(flag) ? argResults[flag] as bool : fromConfig;
 
-  final emojis = resolve('emojis', config.emojis);
-  // `comments` and `blank-lines` are stated positively on the command line and
-  // negatively inside the sorter, so each crosses over once here.
-  final noComments = !resolve('comments', !config.noComments);
-  final noBlankLines = !resolve('blank-lines', !config.noBlankLines);
   final sortPubspec = resolve('sort-pubspec', config.sortPubspec);
-  final sortExports = resolve('sort-exports', config.sortExports);
-  final removeDuplicates =
-      resolve('remove-duplicates', config.removeDuplicates);
   final removeUnused = resolve('remove-unused', config.removeUnused);
-  final flat = resolve('flat', config.flat);
-  var relativeImports = resolve('relative-imports', config.relativeImports);
-  var packageImports = resolve('package-imports', config.packageImports);
 
-  // The two rewrite in opposite directions. A config asking for both already
-  // got neither (and an issue saying so), so a clash here involves a flag: one
-  // typed flag simply wins over the config for this run, two are a mistake.
-  if (relativeImports && packageImports) {
-    final typedRelative = argResults.wasParsed('relative-imports');
-    final typedPackage = argResults.wasParsed('package-imports');
-    if (typedRelative && typedPackage) {
-      stderr.writeln(
-        'Error: --relative-imports and --package-imports rewrite in opposite '
-        'directions. Pass one of them.',
-      );
-      exit(1);
+  // The sort options are resolved per config: the root's here, and a
+  // sub-package's own further down (#63). Every error in here is about the
+  // flags alone, so the root's pass is the one that says it.
+  _Sort sorterFor(TidyConfig config) {
+    final emojis = resolve('emojis', config.emojis);
+    // `comments` and `blank-lines` are stated positively on the command line
+    // and negatively inside the sorter, so each crosses over once here.
+    final noComments = !resolve('comments', !config.noComments);
+    final noBlankLines = !resolve('blank-lines', !config.noBlankLines);
+    final sortExports = resolve('sort-exports', config.sortExports);
+    final removeDuplicates =
+        resolve('remove-duplicates', config.removeDuplicates);
+    final flat = resolve('flat', config.flat);
+    var relativeImports = resolve('relative-imports', config.relativeImports);
+    var packageImports = resolve('package-imports', config.packageImports);
+
+    // The two rewrite in opposite directions. A config asking for both
+    // already got neither (and an issue saying so), so a clash here involves
+    // a flag: one typed flag simply wins over the config for this run, two
+    // are a mistake.
+    if (relativeImports && packageImports) {
+      final typedRelative = argResults.wasParsed('relative-imports');
+      final typedPackage = argResults.wasParsed('package-imports');
+      if (typedRelative && typedPackage) {
+        stderr.writeln(
+          'Error: --relative-imports and --package-imports rewrite in '
+          'opposite directions. Pass one of them.',
+        );
+        exit(1);
+      }
+      if (typedRelative) packageImports = false;
+      if (typedPackage) relativeImports = false;
     }
-    if (typedRelative) packageImports = false;
-    if (typedPackage) relativeImports = false;
-  }
 
-  final attachComments = resolve('attach-comments', config.attachComments);
-  final groupByFolder = resolve('group-by-folder', config.groupProjectByFolder);
+    final attachComments = resolve('attach-comments', config.attachComments);
+    final groupByFolder =
+        resolve('group-by-folder', config.groupProjectByFolder);
 
-  // A depth is a count of folder segments, so anything but a non-negative
-  // integer is a user error — reported the way a bad file pattern is, not as
-  // a stack trace.
-  final depthArg = argResults['group-by-folder-depth'] as String?;
-  var groupByFolderDepth = config.groupProjectByFolderDepth;
-  if (depthArg != null) {
-    final parsed = int.tryParse(depthArg);
-    if (parsed == null || parsed < 0) {
-      stderr.writeln(
-        'Error: --group-by-folder-depth expects a non-negative integer, '
-        'got "$depthArg".',
-      );
-      exit(1);
+    // A depth is a count of folder segments, so anything but a non-negative
+    // integer is a user error — reported the way a bad file pattern is, not
+    // as a stack trace.
+    final depthArg = argResults['group-by-folder-depth'] as String?;
+    var groupByFolderDepth = config.groupProjectByFolderDepth;
+    if (depthArg != null) {
+      final parsed = int.tryParse(depthArg);
+      if (parsed == null || parsed < 0) {
+        stderr.writeln(
+          'Error: --group-by-folder-depth expects a non-negative integer, '
+          'got "$depthArg".',
+        );
+        exit(1);
+      }
+      groupByFolderDepth = parsed;
     }
-    groupByFolderDepth = parsed;
+
+    // A configured depth turns folder grouping on all by itself, so an
+    // explicit `--no-group-by-folder` has to clear it too or the flag would
+    // do nothing.
+    if (argResults.wasParsed('group-by-folder') && !groupByFolder) {
+      groupByFolderDepth = 0;
+    }
+
+    final separateRelativeImports =
+        resolve('separate-relative-imports', config.separateRelativeImports);
+    final testImports = resolve('test-imports', config.testImports);
+
+    return (lines, name, libRelativePath) {
+      // The fourth positional argument is the deprecated, inert
+      // `exitIfChanged`. Checking is the sort loop's job: it runs over the
+      // whole project and fails once at the end, so every unsorted file is
+      // reported instead of the run aborting on the first one (issue
+      // import_sorter#87).
+      return sort.sortImports(
+        lines,
+        name,
+        emojis,
+        false,
+        noComments,
+        noBlankLines: noBlankLines,
+        customTiers: config.customTiers,
+        groupProjectByFolder: groupByFolder,
+        testImports: testImports,
+        testImportPrefixes: config.testImportPrefixes,
+        separateRelativeImports: separateRelativeImports,
+        sortExports: sortExports,
+        groupProjectByFolderDepth: groupByFolderDepth,
+        removeDuplicates: removeDuplicates,
+        flat: flat,
+        relativeImports: relativeImports,
+        packageImports: packageImports,
+        attachComments: attachComments,
+        libRelativePath: libRelativePath,
+      );
+    };
   }
 
-  // A configured depth turns folder grouping on all by itself, so an explicit
-  // `--no-group-by-folder` has to clear it too or the flag would do nothing.
-  if (argResults.wasParsed('group-by-folder') && !groupByFolder) {
-    groupByFolderDepth = 0;
-  }
-
-  final separateRelativeImports =
-      resolve('separate-relative-imports', config.separateRelativeImports);
-  final testImports = resolve('test-imports', config.testImports);
-  final customTiers = config.customTiers;
+  final sortFile = sorterFor(config);
   final ignoredFiles = config.ignoredFiles;
   final exitOnChange = argResults['exit-if-changed'] == true;
   final dryRun = argResults['dry-run'] == true;
@@ -367,6 +409,41 @@ void main(List<String> args) {
     ));
   }
 
+  // A sub-package with a config of its own is sorted by it, as a run inside
+  // that package (the way melos runs it) sorts it: under the root's options
+  // the two runs undid each other (#63). Read before anything is written, so
+  // --strict-config can still refuse.
+  final packageNames = <String, String?>{};
+  final sorters = <String, _Sort>{};
+  final ownIgnored = <String, List<RegExp>>{};
+  final seen = <String>{currentPath};
+  for (final filePath in dartFiles.keys) {
+    final root =
+        _owningPackage(currentPath, filePath, packageName, packageNames).root;
+    if (argResults['ignore-config'] == true || !seen.add(root)) continue;
+    final own = _ownConfig(root);
+    if (own == null) continue;
+    final where =
+        files.toPosix(root.replaceFirst(currentPath, '')).substring(1);
+    sayIssues([for (final issue in own.issues) '$where: $issue']);
+    try {
+      ownIgnored[root] =
+          files.compilePatterns(own.ignoredFiles, 'ignored_files entry');
+    } on FormatException catch (e) {
+      stderr.writeln('Error: $where: ${e.message}');
+      exit(1);
+    }
+    sorters[root] = sorterFor(own);
+  }
+  // Read from the sub-package's root, as a run inside it reads them; the
+  // root's ignored_files have already applied to every file.
+  dartFiles.removeWhere((filePath, _) {
+    final root =
+        _owningPackage(currentPath, filePath, packageName, packageNames).root;
+    final relative = files.toPosix(filePath.replaceFirst(root, ''));
+    return ownIgnored[root]?.any((m) => m.hasMatch(relative)) ?? false;
+  });
+
   // A pattern with a typo, or an ignored_files entry that takes everything,
   // used to pass the gate having checked nothing (#64); --report already
   // refused that.
@@ -405,7 +482,6 @@ void main(List<String> args) {
   var duplicatesRemoved = 0;
   var failed = 0;
   final success = '✔'.green();
-  final packageNames = <String, String?>{};
 
   for (final filePath in dartFiles.keys) {
     final file = dartFiles[filePath];
@@ -433,32 +509,13 @@ void main(List<String> args) {
     final firstBreak = rawContent.indexOf('\n');
     final usesCrlf = firstBreak > 0 && rawContent[firstBreak - 1] == '\r';
 
-    // The third positional argument is the deprecated, inert `exitIfChanged`.
-    // Checking is this loop's job: it runs over the whole project and fails
-    // once at the end, so every unsorted file is reported instead of the run
-    // aborting on the first one (issue import_sorter#87).
     final owner =
         _owningPackage(currentPath, filePath, packageName, packageNames);
-    final result = sort.sortImports(
+    final sortWith = sorters[owner.root] ?? sortFile;
+    final result = sortWith(
       const LineSplitter().convert(rawContent),
       owner.name,
-      emojis,
-      false,
-      noComments,
-      noBlankLines: noBlankLines,
-      customTiers: customTiers,
-      groupProjectByFolder: groupByFolder,
-      testImports: testImports,
-      testImportPrefixes: config.testImportPrefixes,
-      separateRelativeImports: separateRelativeImports,
-      sortExports: sortExports,
-      groupProjectByFolderDepth: groupByFolderDepth,
-      removeDuplicates: removeDuplicates,
-      flat: flat,
-      relativeImports: relativeImports,
-      packageImports: packageImports,
-      attachComments: attachComments,
-      libRelativePath: _libRelativePath(owner.root, filePath),
+      _libRelativePath(owner.root, filePath),
     );
     duplicatesRemoved += result.duplicatesRemoved;
     if (!result.updated) continue;
@@ -708,6 +765,24 @@ String? _pubspecName(String dir) {
     return null;
   }
 }
+
+/// The config the package in [dir] declares for itself — a
+/// `tidy_imports.yaml` beside its pubspec, or a `tidy_imports:` block in it —
+/// or null when it declares none and the root's applies.
+TidyConfig? _ownConfig(String dir) {
+  final YamlMap pubspec;
+  try {
+    pubspec = loadYaml(File('$dir/pubspec.yaml').readAsStringSync()) as YamlMap;
+  } on Object {
+    return null;
+  }
+  final declared = File('$dir/tidy_imports.yaml').existsSync() ||
+      pubspec.containsKey('tidy_imports');
+  return declared ? TidyConfig.load(dir, pubspec) : null;
+}
+
+/// Sorts one file's lines as the named package, under one config's options.
+typedef _Sort = sort.ImportSortData Function(List<String>, String, String?);
 
 /// [filePath] written relative to the `lib/` of the package in [packageRoot],
 /// with `/` separators — or null when the file does not live under it.
