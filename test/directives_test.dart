@@ -2680,7 +2680,7 @@ void main() {}
               packageImports: options.packageImports,
               libRelativePath: options.libRelativePath,
             );
-          } on TestFailure {
+          } catch (_) {
             printOnFailure('seed $seed, case $i, combination $combo\n'
                 '$options\ninput:\n${lines.join('\n')}');
             rethrow;

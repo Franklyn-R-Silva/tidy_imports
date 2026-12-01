@@ -451,8 +451,12 @@ void main(List<String> args) {
 
   // A pattern with a typo, or an ignored_files entry that takes everything,
   // used to pass the gate having checked nothing (#64); --report already
-  // refused that.
-  if (exitOnChange && dartFiles.isEmpty) {
+  // refused that. Files named one by one, as a pre-commit hook hands them over,
+  // that the run leaves out are an answer, not a typo (#91).
+  final onlyFiles = argResults.rest.isNotEmpty &&
+      argResults.rest
+          .every((arg) => files.projectRelative(currentPath, arg) != null);
+  if (exitOnChange && dartFiles.isEmpty && !onlyFiles) {
     stderr.writeln('🚨 --exit-if-changed with no Dart file to check. Check the '
         'patterns and ignored_files, and run from the project root.');
     exit(1);

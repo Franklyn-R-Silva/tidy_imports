@@ -51,7 +51,7 @@ tools undo each other on every run. See
 | `packages/` folder | Not scanned | Scanned |
 | Links and `.dart_tool/` under `packages/` | — | Never followed, never sorted |
 | `--exit-if-changed` in CI | Aborts on the first unsorted file | Reports every unsorted file |
-| pre-commit hook | `language: script` (broken) | `language: system`, staged files only |
+| pre-commit hook | `language: script` (broken) | `language: system`, the staged files |
 | `dart format` 3.13+ import sections | Fights the formatter | Agrees with it, by default |
 | `directives_ordering` | Requested in #58 / #28 | `--flat` |
 | `prefer_relative_imports` | Requested in #59 | `--relative-imports` |
