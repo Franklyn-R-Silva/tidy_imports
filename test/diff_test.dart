@@ -165,4 +165,23 @@ void main() {
           reason: '$before → $after\n$diff');
     }
   });
+
+  test('a name with a space ends in a tab, as git writes it (#101)', () {
+    expect(
+      unifiedDiff('a\n', 'b\n', 'lib/my file.dart'),
+      startsWith('--- a/lib/my file.dart\t\n+++ b/lib/my file.dart\t\n@@'),
+    );
+    expect(unifiedDiff('a\n', 'b\n', 'f'), startsWith('--- a/f\n+++ b/f\n'));
+  });
+
+  test('past 2,000 edits every line goes out and back in, and still applies',
+      () {
+    // Every line ending changes, as when the first line decides on CRLF.
+    final before = [for (var i = 0; i < 3000; i++) 'line $i\n'].join();
+    final after = before.replaceAll('\n', '\r\n');
+    final diff = unifiedDiff(before, after, 'f');
+
+    expect(apply(before, diff), after);
+    expect(diff.split('\n')[2], '@@ -1,3000 +1,3000 @@');
+  });
 }

@@ -144,7 +144,7 @@ void main() {}
     }
   });
 
-  test('--diff shows CRLF and a missing final newline, never the BOM', () {
+  test('--diff shows CRLF, a missing final newline and the BOM (#102)', () {
     final file = libFile('main.dart')
       ..writeAsBytesSync([
         0xEF, 0xBB, 0xBF, //
@@ -153,10 +153,11 @@ void main() {}
 
     final diff = run(['--dry-run', '--diff']).stdout as String;
 
-    expect(diff, contains('+// Dart imports:\r\n'));
     expect(diff, contains('-void main() {}\n\\ No newline at end of file\n'));
     expect(diff, contains('+void main() {}\r\n'));
-    expect(diff, isNot(contains('﻿')));
+    // The file opens with the mark before and after, so both sides carry it.
+    expect(diff, contains("-\uFEFFimport 'package:demo/z.dart';\r\n"));
+    expect(diff, contains('+\uFEFF// Dart imports:\r\n'));
     expect(file.readAsBytesSync().take(3), [0xEF, 0xBB, 0xBF]);
   });
 

@@ -47,6 +47,7 @@ export 'sort.dart'
     show declaresMain, directiveUris, sortImports, ImportSortData;
 export 'files.dart'
     show
+        byteOrderMark,
         compilePatterns,
         dartFiles,
         filesNamed,

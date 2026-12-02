@@ -13,7 +13,10 @@ String unifiedDiff(String before, String after, String path) {
   if (before == after) return '';
   final ops = _edits(_lines(before), _lines(after));
   const context = 3;
-  final out = StringBuffer('--- a/$path\n+++ b/$path\n');
+  // git ends a name that has a space with a tab; without it `patch` reads the
+  // name only up to the space and skips the file (#101).
+  final end = path.contains(' ') ? '\t' : '';
+  final out = StringBuffer('--- a/$path$end\n+++ b/$path$end\n');
   int count(int from, int to, String skip) =>
       ops.sublist(from, to).where((op) => op.$1 != skip).length;
   String range(int start, int length) => length == 1
@@ -53,6 +56,10 @@ List<String> _lines(String text) => [
 /// number of changed lines, not with the size of the file: a file without a
 /// final newline changes on its last line too, and a table over every pair of
 /// lines between there and the imports could take hundreds of megabytes.
+///
+/// The trace still grows with the square of the edits, and a file whose line
+/// endings all change (CRLF on the first line, LF below) edits every line:
+/// past [_maxEdits] the answer is every line out, then every line in.
 List<(String, String)> _edits(List<String> a, List<String> b) {
   // trace[d][(k + d) ~/ 2]: how far along `a` diagonal k reaches with d edits.
   final trace = <List<int>>[];
@@ -62,6 +69,12 @@ List<(String, String)> _edits(List<String> a, List<String> b) {
 
   search:
   for (var d = 0;; d++) {
+    if (d > _maxEdits) {
+      return [
+        for (final line in a) ('-', line),
+        for (final line in b) ('+', line)
+      ];
+    }
     final row = List.filled(d + 1, 0);
     trace.add(row);
     for (var k = -d; k <= d; k += 2) {
@@ -97,3 +110,6 @@ List<(String, String)> _edits(List<String> a, List<String> b) {
   }
   return ops.reversed.toList();
 }
+
+/// About 2,000,000 trace entries at most, a few megabytes.
+const _maxEdits = 2000;

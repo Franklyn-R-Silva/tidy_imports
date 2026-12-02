@@ -565,7 +565,10 @@ void main(List<String> args) {
         ? result.sortedFile.replaceAll('\n', '\r\n')
         : result.sortedFile;
     if (showDiff) {
-      diffs.write(unifiedDiff(rawContent, output,
+      // `rewrite` keeps the byte order mark, so the file has it on both sides
+      // and a diff without it does not apply (#102).
+      final mark = files.byteOrderMark(file.readAsBytesSync());
+      diffs.write(unifiedDiff('$mark$rawContent', '$mark$output',
           files.toPosix(filePath.replaceFirst(currentPath, '')).substring(1)));
     }
     if (!readOnly) {
@@ -644,7 +647,10 @@ void main(List<String> args) {
       failed++;
     } else if (sorted != original) {
       pubspecsUnsorted++;
-      if (showDiff) diffs.write(unifiedDiff(original, sorted, name));
+      if (showDiff) {
+        final mark = files.byteOrderMark(pubspecFile.readAsBytesSync());
+        diffs.write(unifiedDiff('$mark$original', '$mark$sorted', name));
+      }
       var written = true;
       if (!readOnly) {
         try {
