@@ -1,5 +1,6 @@
 // Project imports:
 import 'package:tidy_imports/graph.dart';
+import 'package:tidy_imports/src/version.dart' show packageVersion;
 
 /// Version of the document [reportJson] builds. Bumped only when a field
 /// changes meaning or goes away; a new field is not a new version.
@@ -205,6 +206,189 @@ Map<String, Object?> reportJson(
     },
     if (dependencies != null) 'dependencies': dependencies,
   };
+}
+
+/// What fails `--report --exit-if-changed` — import cycles, imports a
+/// `forbidden_imports` rule forbids, files no entry point reaches, dev-only
+/// imports — as a SARIF 2.1.0 log, for
+/// `github/codeql-action/upload-sarif`: code scanning lists each result and
+/// marks it in a pull request.
+///
+/// It takes what the text report prints: [cycles] are the groups that touch
+/// the scope, [forbidden] the (importer, target) edges a rule forbids,
+/// [unreachable] the dead files in scope, [devOnly] package -> the in-scope
+/// files that import it. A result sits on line 1 of one file — the first of
+/// the cycle's walk, the importer, the dead file, each importing file — named
+/// by
+/// an absolute `file:` URI under [root], the project's directory:
+/// `upload-sarif` makes it relative to the checkout, so a package in a
+/// subfolder of the repository is placed right, where a project-relative path
+/// would be read from the repository root. Unused and test-only dependencies
+/// are warnings, so they are left out here as they are left out of the exit
+/// code.
+Map<String, Object?> reportSarif(
+  ImportGraph graph, {
+  required String root,
+  required List<List<String>> cycles,
+  required Iterable<String> unreachable,
+  Iterable<(String, String)> forbidden = const [],
+  Map<String, List<String>> devOnly = const {},
+}) {
+  Map<String, Object?> result(String rule, String file, String message) => {
+        'ruleId': rule,
+        'message': {'text': message},
+        'locations': [
+          {
+            'physicalLocation': {
+              // A URI, not a path: a space or a `#` in a file name is escaped.
+              'artifactLocation': {'uri': '${Uri.file('$root/$file')}'},
+              'region': {'startLine': 1},
+            },
+          },
+        ],
+      };
+
+  Map<String, Object?> cycle(List<String> group) {
+    final walk = graph.cycleWalk(group);
+    final rest = group.length - walk.length;
+    return result(
+      'import-cycle',
+      walk.first,
+      'These files import each other: ${walk.join(' → ')} → ${walk.first}'
+          '${rest > 0 ? ' (+$rest more in this group)' : ''}.',
+    );
+  }
+
+  return {
+    r'$schema': 'https://json.schemastore.org/sarif-2.1.0.json',
+    'version': '2.1.0',
+    'runs': [
+      {
+        'tool': {
+          'driver': {
+            'name': 'tidy_imports',
+            'version': packageVersion,
+            'informationUri':
+                'https://github.com/Franklyn-R-Silva/tidy_imports',
+            'rules': _sarifRules,
+          },
+        },
+        'results': [
+          for (final group in cycles) cycle(group),
+          for (final file in unreachable)
+            result(
+              'unreachable-file',
+              file,
+              'No entry point reaches this file. build_runner, reflection '
+                  'and dynamic loading are invisible to the import graph — '
+                  'read before deleting.',
+            ),
+          for (final (from, to) in forbidden)
+            result(
+              'forbidden-import',
+              from,
+              'This file imports $to, which a forbidden_imports rule forbids.',
+            ),
+          for (final entry in devOnly.entries)
+            for (final file in entry.value)
+              result(
+                'dev-only-import',
+                file,
+                '${entry.key} is imported here but declared only in '
+                    'dev_dependencies, so nobody who depends on this package '
+                    'can build it. Move it to dependencies.',
+              ),
+        ],
+      },
+    ],
+  };
+}
+
+const _findings =
+    'https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#findings';
+
+/// The three kinds of [reportSarif] result. Code scanning requires each
+/// rule's descriptions and help.
+const _sarifRules = [
+  {
+    'id': 'import-cycle',
+    'name': 'ImportCycle',
+    'shortDescription': {'text': 'Files that import each other'},
+    'fullDescription': {
+      'text': 'Dart allows import cycles, so nothing in the toolchain points '
+          'them out — but files in a cycle cannot be read, tested or moved '
+          'apart independently.',
+    },
+    'help': {
+      'text': 'Follow the walk in the message and cut one of its imports, '
+          'usually by moving what both files need into a third.',
+    },
+    'helpUri': _findings,
+    'defaultConfiguration': {'level': 'error'},
+  },
+  {
+    'id': 'unreachable-file',
+    'name': 'UnreachableFile',
+    'shortDescription': {'text': 'A file no entry point reaches'},
+    'fullDescription': {
+      'text': 'No chain of import, export or part leads from an entry point '
+          'to this file.',
+    },
+    'help': {
+      'text': 'Delete it if nothing uses it. Code reached by build_runner, '
+          'reflection or dynamic loading is invisible to the import graph: '
+          'list such a file under report_roots instead.',
+    },
+    'helpUri': _findings,
+    'defaultConfiguration': {'level': 'warning'},
+  },
+  {
+    'id': 'forbidden-import',
+    'name': 'ForbiddenImport',
+    'shortDescription': {'text': 'An import a forbidden_imports rule forbids'},
+    'fullDescription': {
+      'text': 'The importing file matches the `from` of a forbidden_imports '
+          'rule and the imported file its `to`: a boundary such as "domain/ '
+          'does not import data/" is broken.',
+    },
+    'help': {
+      'text': 'Move what the import needs to a place the rule allows, or '
+          'invert the dependency.',
+    },
+    'helpUri':
+        'https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#imports-a-rule-forbids',
+    'defaultConfiguration': {'level': 'error'},
+  },
+  {
+    'id': 'dev-only-import',
+    'name': 'DevOnlyImport',
+    'shortDescription': {
+      'text': 'A dev dependency imported under lib/, bin/ or hook/',
+    },
+    'fullDescription': {
+      'text': 'The package is declared only in dev_dependencies. It builds '
+          'here, where dev dependencies resolve; nobody who depends on this '
+          'package can build it.',
+    },
+    'help': {'text': 'Move the package to dependencies in pubspec.yaml.'},
+    'helpUri':
+        'https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#checking-imports-against-pubspecyaml',
+    'defaultConfiguration': {'level': 'error'},
+  },
+];
+
+/// [message] as a GitHub Actions `::error` workflow command on line 1 of
+/// [file], so GitHub marks the file in the pull request.
+///
+/// Escaped as `@actions/core` escapes: `%`, CR and LF everywhere, and also
+/// `:` and `,` in the file, where they would end the property early.
+String githubError(String file, String message) {
+  String data(String text) => text
+      .replaceAll('%', '%25')
+      .replaceAll('\r', '%0D')
+      .replaceAll('\n', '%0A');
+  final property = data(file).replaceAll(':', '%3A').replaceAll(',', '%2C');
+  return '::error file=$property,line=1::${data(message)}';
 }
 
 /// The [top] highest counts among the files in [scope], highest first and by
