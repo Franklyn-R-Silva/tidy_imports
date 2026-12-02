@@ -118,6 +118,12 @@ Run modes
                                  make a feature (lib/src/ is looked through).
                                  Default 1; lib/features/<name>/ wants 2.
       --dry-run                  Report what would change; write nothing.
+      --stdin=<path>             Read the file at <path> from stdin and write
+                                 it to stdout sorted, for an editor's format
+                                 on save. The path, saved or not, picks the
+                                 package, lib/ and ignored_files; a file a run
+                                 would leave alone comes back unchanged.
+                                 Writes nothing to disk.
       --exit-if-changed          Exit 1 if anything is unsorted — or, with
                                  --report, on any finding; with --doctor, on
                                  a conflict or a fight. For CI.
@@ -157,6 +163,7 @@ Examples
   dart run tidy_imports --flat            # satisfy directives_ordering
   dart run tidy_imports --remove-unused --remove-duplicates
   dart run tidy_imports --no-emojis
+  dart run tidy_imports --stdin=lib/main.dart < lib/main.dart
 
 More
   Docs:   https://github.com/Franklyn-R-Silva/tidy_imports/tree/main/docs
