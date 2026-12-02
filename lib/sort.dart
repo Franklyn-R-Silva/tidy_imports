@@ -103,8 +103,10 @@ ImportSortData sortImports(
   String groupComment(String name, String emoji, String noun) =>
       '//${emojis ? ' $emoji ' : ' '}$name $noun:';
 
+  // `dart format` trims trailing whitespace, and a header it has trimmed has
+  // to read back as ours or every run stacks another one (#108).
   String tierComment(CustomTier tier) =>
-      '//${emojis ? ' 🧩 ' : ' '}${tier.name}';
+      '//${emojis ? ' 🧩 ' : ' '}${tier.name}'.trimRight();
 
   // Every header we have ever emitted, so a re-run strips it instead of
   // stacking a second one on top.
@@ -118,8 +120,8 @@ ImportSortData sortImports(
   }
   for (final tier in customTiers) {
     strippable
-      ..add('// ${tier.name}')
-      ..add('// 🧩 ${tier.name}');
+      ..add('// ${tier.name}'.trimRight())
+      ..add('// 🧩 ${tier.name}'.trimRight());
   }
 
   final beforeLines = <String>[];
@@ -182,7 +184,7 @@ ImportSortData sortImports(
   // ours. Only a `… imports:` label too: a tier named `Firebase` must not take
   // a `// Firebase` note off the code below the block.
   bool groupEmptied(int index) {
-    final header = lines[index];
+    final header = lines[index].trimRight();
     if (!header.endsWith(' imports:') && !header.endsWith(' exports:') ||
         noDirectives() ||
         afterLines.any((line) => line.trim().isNotEmpty)) {
@@ -283,7 +285,8 @@ ImportSortData sortImports(
     // and moving it would change what the file means.
     if (scanner.startsInCode) {
       // A header we wrote on an earlier run: drop it, the emitter re-adds it.
-      if (strippable.contains(line) &&
+      // Trimmed, so one written with trailing whitespace before #108 is too.
+      if (strippable.contains(line.trimRight()) &&
           (directiveFollows(index + 1) || groupEmptied(index))) {
         headerStripped = true;
         scanner.consume(line);
@@ -324,7 +327,7 @@ ImportSortData sortImports(
         final step = _isIgnorePragma(current) ||
                 ((attaching || annotated) &&
                     _isAttachedComment(current) &&
-                    !strippable.contains(current))
+                    !strippable.contains(current.trimRight()))
             ? 1
             : inBlock && current.startsWith('@')
                 ? _annotationSpan(lines, start)
