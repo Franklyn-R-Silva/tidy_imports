@@ -72,7 +72,7 @@ your app imports:
 
 ```yaml
 dev_dependencies:
-  tidy_imports: ^2.10.0
+  tidy_imports: ^2.10.1
 ```
 
 ### Before
@@ -328,9 +328,9 @@ never a stack trace.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/Franklyn-R-Silva/tidy_imports
-    rev: 'v2.10.0'
+    rev: 'v2.10.1'
     hooks:
-      - id: dart-import-sorter      # or flutter-import-sorter
+      - id: dart-import-sorter      # sorts the staged Dart files
 ```
 
 → [CI, exit codes, and the import graph in your job summary](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md)
@@ -390,8 +390,9 @@ imports, in packages at language 3.13 or later. `tidy_imports` writes that line 
 ### How do I fail CI or a commit when imports are unsorted?
 
 `dart run tidy_imports --exit-if-changed` writes nothing, names every unsorted
-file and exits `1`. For pre-commit, use the `dart-import-sorter` or
-`flutter-import-sorter` hook shown under [CI](#ci).
+file and exits `1`. For pre-commit, the `dart-import-sorter` hook shown under
+[CI](#ci) sorts the staged files, and pre-commit fails the commit when it
+changes one.
 
 ### How do I skip generated files like `*.g.dart`?
 

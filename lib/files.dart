@@ -104,19 +104,20 @@ Map<String, File> dartFiles(
 /// and `lib/mainxdart.dart`, and the `lib\main.dart` a Windows editor hands
 /// over matched nothing. Anything else is a regular expression, as documented.
 List<RegExp> filePatterns(String currentPath, List<String> args) {
-  final root = toPosix(currentPath);
   return [
     for (final arg in args)
-      if (_projectRelative(root, arg) case final relative?)
+      if (projectRelative(currentPath, arg) case final relative?)
         RegExp('^${RegExp.escape('/$relative')}\$')
       else
         ...compilePatterns([arg], 'file pattern'),
   ];
 }
 
-/// [arg] as a normalised path relative to [root], when it names an existing
-/// file inside it; null otherwise.
-String? _projectRelative(String root, String arg) {
+/// [arg] as a normalised path relative to [currentPath], when it names an
+/// existing file inside it; null otherwise, and [filePatterns] reads it as a
+/// regular expression.
+String? projectRelative(String currentPath, String arg) {
+  final root = toPosix(currentPath);
   final file = File(File(arg).isAbsolute ? arg : '$root/$arg');
   if (!file.existsSync()) return null;
   var path = toPosix(file.path);

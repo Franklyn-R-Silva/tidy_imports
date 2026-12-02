@@ -1,5 +1,6 @@
 // Dart imports:
 import 'dart:convert';
+import 'dart:math';
 
 // Package imports:
 import 'package:test/test.dart';
@@ -2174,19 +2175,32 @@ void main() {}
       bool noComments = false,
       bool flat = false,
       bool removeDuplicates = false,
+      bool noBlankLines = false,
+      bool groupProjectByFolder = false,
+      bool separateRelativeImports = false,
+      bool relativeImports = false,
+      bool packageImports = false,
+      String? libRelativePath,
     }) {
       ImportSortData sort(List<String> lines) =>
           sortImports(lines, 'demo', false, false, noComments,
               attachComments: attachComments,
               sortExports: sortExports,
               flat: flat,
-              removeDuplicates: removeDuplicates);
+              removeDuplicates: removeDuplicates,
+              noBlankLines: noBlankLines,
+              groupProjectByFolder: groupProjectByFolder,
+              separateRelativeImports: separateRelativeImports,
+              relativeImports: relativeImports,
+              packageImports: packageImports,
+              libRelativePath: libRelativePath);
       final first = sort(lines);
       // Split the way the CLI does: no empty element after the final newline.
       final second = sort(const LineSplitter().convert(first.sortedFile));
+      // The text first: on a failure its diff shows what the second run moved.
+      expect(second.sortedFile, first.sortedFile);
       expect(second.updated, isFalse,
           reason: 'a second run has to find nothing to do');
-      expect(second.sortedFile, first.sortedFile);
       return first;
     }
 
@@ -2568,6 +2582,111 @@ void main() {}
         "// Project exports:\nexport 'a.dart';\nexport 'b.dart';\n",
         reason: 'it left the barrel ending on blank lines (issue #6)',
       );
+    });
+
+    // #41, #49 and #66 were all found by an ad-hoc fuzzer outside the
+    // repository; this keeps one in it, with a fixed seed (#73).
+    test('a second sort changes nothing, over generated inputs', () {
+      const seed = 73;
+      final random = Random(seed);
+      T pick<T>(List<T> from) => from[random.nextInt(from.length)];
+      bool chance(int percent) => random.nextInt(100) < percent;
+
+      List<String> directive() {
+        final export = chance(25);
+        final uri = pick(const [
+          'dart:async',
+          'dart:io',
+          'package:flutter/material.dart',
+          'package:http/http.dart',
+          'package:collection/collection.dart',
+          'package:demo/a.dart',
+          'package:demo/src/b.dart',
+          'package:demo/src/c/d.dart',
+          'a.dart',
+          'src/b.dart',
+          '../e.dart',
+        ]);
+        final open = "${export ? 'export' : 'import'} '$uri'";
+        // `as` is for imports only.
+        return switch (random.nextInt(export ? 5 : 6)) {
+          0 => ['$open;'],
+          1 => ['$open show A, B;'],
+          2 => ['$open hide A;'],
+          3 => [open, '    show A, B;'],
+          4 => [open, '    show', '        A,', '        B;'],
+          _ => ['$open as p;'],
+        };
+      }
+
+      List<String> file() {
+        final written = <List<String>>[];
+        List<String> newOrCopy() {
+          // Now and then an exact copy of a directive written above.
+          if (written.isNotEmpty && chance(15)) return pick(written);
+          written.add(directive());
+          return written.last;
+        }
+
+        return [
+          if (chance(30)) ...['// The file header.', if (chance(50)) ''],
+          for (var n = 1 + random.nextInt(8); n > 0; n--) ...[
+            if (chance(20)) '// note ${random.nextInt(3)}',
+            if (chance(15))
+              ...pick(const [
+                ['@A()'],
+                ["@Deprecated('x')"],
+                ['@A(', '  1,', ')'],
+              ]),
+            if (chance(15)) '// ignore: unused_import',
+            ...newOrCopy(),
+            if (chance(15)) '',
+          ],
+          if (chance(60)) ...[if (chance(70)) '', 'void main() {}'],
+        ];
+      }
+
+      for (var i = 0; i < 300; i++) {
+        final lines = file();
+        for (var combo = 0; combo < 4; combo++) {
+          final rewrite = random.nextInt(3);
+          final options = (
+            flat: chance(25),
+            noComments: chance(25),
+            noBlankLines: chance(25),
+            attachComments: chance(50),
+            removeDuplicates: chance(50),
+            sortExports: chance(50),
+            groupProjectByFolder: chance(25),
+            separateRelativeImports: chance(25),
+            relativeImports: rewrite == 1,
+            packageImports: rewrite == 2,
+            libRelativePath: rewrite == 0
+                ? null
+                : pick(const ['a.dart', 'src/b.dart', 'src/c/d.dart']),
+          );
+          try {
+            twice(
+              lines,
+              flat: options.flat,
+              noComments: options.noComments,
+              noBlankLines: options.noBlankLines,
+              attachComments: options.attachComments,
+              removeDuplicates: options.removeDuplicates,
+              sortExports: options.sortExports,
+              groupProjectByFolder: options.groupProjectByFolder,
+              separateRelativeImports: options.separateRelativeImports,
+              relativeImports: options.relativeImports,
+              packageImports: options.packageImports,
+              libRelativePath: options.libRelativePath,
+            );
+          } catch (_) {
+            printOnFailure('seed $seed, case $i, combination $combo\n'
+                '$options\ninput:\n${lines.join('\n')}');
+            rethrow;
+          }
+        }
+      }
     });
   });
 }

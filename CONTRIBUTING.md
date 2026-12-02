@@ -190,6 +190,8 @@ are expected green:
 Actions in `.github/workflows/` are pinned to a full commit SHA with the version
 as a trailing comment (`uses: owner/action@<sha> # vX.Y.Z`); Dependabot keeps
 both up to date. A tag can be moved to point at other code; a SHA cannot.
+The `coverage` tool in `test.yml` is pinned too, but Dependabot does not see
+it, so it is bumped by hand.
 
 ## For maintainers
 

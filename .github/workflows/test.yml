@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         with:
@@ -72,6 +74,8 @@ jobs:
             label: ' on windows'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         with:
@@ -84,10 +88,11 @@ jobs:
         if: matrix.sdk != 'stable' || matrix.os != 'ubuntu-latest'
         run: dart test
 
+      # Pinned, and Dependabot does not see this line: bump it by hand.
       - name: Run tests with coverage
         if: matrix.sdk == 'stable' && matrix.os == 'ubuntu-latest'
         run: |
-          dart pub global activate coverage
+          dart pub global activate coverage 1.16.2
           dart test --coverage=.coverage
           dart pub global run coverage:format_coverage \
             --lcov --in=.coverage --out=lcov.info --report-on=lib
@@ -102,6 +107,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         with:
@@ -133,6 +140,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         with:

@@ -1,15 +1,17 @@
+# Both ids run the same command; flutter-import-sorter stays for existing configs.
+# require_serial: parallel runs would each rewrite pubspec.yaml under sort_pubspec.
 - id: dart-import-sorter
   name: Dart Import Sorter
-  description: Automatically organize Dart imports
+  description: Sort the imports of the staged Dart files
   language: system
   entry: dart run tidy_imports
   files: \.dart$
-  pass_filenames: false
+  require_serial: true
 
 - id: flutter-import-sorter
   name: Flutter Import Sorter
-  description: Automatically organize Dart imports in Flutter projects
+  description: Sort the imports of the staged Dart files in a Flutter project
   language: system
-  entry: flutter pub run tidy_imports
+  entry: dart run tidy_imports
   files: \.dart$
-  pass_filenames: false
+  require_serial: true

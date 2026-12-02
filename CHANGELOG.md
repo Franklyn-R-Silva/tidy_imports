@@ -1,3 +1,31 @@
+## 2.10.1 (2026-12-01)
+
+The pre-commit hooks sort only the staged files, and a test now guards the
+"second run changes the file" class of bug for good.
+
+### Behaviour changes
+
+* The pre-commit hooks (`dart-import-sorter`, `flutter-import-sorter`) run
+  `dart run tidy_imports` on the staged `.dart` files instead of the whole
+  project, one run at a time. If your `.pre-commit-config.yaml` passes a
+  pattern in `args:`, it now adds files instead of narrowing the run: move it
+  to `files:`, or set `pass_filenames: false` to keep the whole-project run.
+  `sort_pubspec` and `remove_unused` still act on the whole project (#72, #92)
+* `--exit-if-changed` passes when every argument names an existing file the
+  run leaves out, such as a commit of only `example/` or `tool/` files. A
+  pattern that matches nothing still fails, as #64 made it (#91)
+
+### Tests
+
+* A seeded test sorts 1,200 generated import blocks twice and fails if the
+  second pass changes anything, the kind of bug #41, #49 and #66 were. It
+  prints the input that reproduces a failure (#73)
+
+### CI
+
+* The checkout token is no longer kept in `.git/config`, and the `coverage`
+  tool is pinned (#70)
+
 ## 2.10.0 (2026-12-01)
 
 Sub-package pubspecs are sorted from the root, `--report` points out a runtime

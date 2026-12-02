@@ -61,11 +61,31 @@ repos:
   - repo: https://github.com/Franklyn-R-Silva/tidy_imports
     rev: 'vX.Y.Z' # the latest release tag
     hooks:
-      - id: dart-import-sorter      # plain Dart projects
-      # - id: flutter-import-sorter # Flutter projects
+      - id: dart-import-sorter
 ```
 
 The README carries the current tag, kept in step with each release.
+
+The hook runs `dart run tidy_imports` on the staged Dart files, never in
+parallel, from the repository root, which has to hold `pubspec.yaml`. When it
+sorts a file, pre-commit fails the commit; stage the result and commit again.
+`flutter-import-sorter` is the same hook under its old name, kept so existing
+configs still work.
+
+A staged file outside the [scanned folders](getting-started.md#directories-scanned)
+or listed in `ignored_files` is left alone. Add `args: [--exit-if-changed]` to
+refuse the commit instead of sorting.
+
+pre-commit puts the staged files after `args:`, and every argument adds files
+to the run: `args: ['lib/']` sorts all of `lib/`, plus a staged test file. To
+narrow the hook, move the pattern to `files:`, a regex on the path such as
+`files: ^lib/.*\.dart$`. Or set `pass_filenames: false` to sort the whole
+project on each commit, as the hook did up to 2.10.0, where a pattern in
+`args:` narrows the run.
+
+Two config keys reach past the staged files: `sort_pubspec: true` sorts the
+root `pubspec.yaml` on every run, so a commit can fail on a pubspec it did not
+stage, and `remove_unused: true` runs `dart fix` over the whole project.
 
 lefthook, melos and editor shortcuts are in
 [Editors, git hooks and melos](editors.md).

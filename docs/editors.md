@@ -99,8 +99,8 @@ header of its own belongs in [`ignored_files`](configuration.md#the-configuratio
 or the hook and the generator rewrite the same files back and forth. A staged
 file `ignored_files` lists is left alone. Tested with lefthook 2.2.4 on Linux.
 
-The [pre-commit](https://pre-commit.com) framework is covered in
-[CI](ci.md#pre-commit).
+The [pre-commit](https://pre-commit.com) framework's hook sorts the staged
+files the same way; it is covered in [CI](ci.md#pre-commit).
 
 ## melos
 

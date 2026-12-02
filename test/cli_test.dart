@@ -1844,6 +1844,20 @@ ignored_files:
     expect(result.stderr, contains('no Dart file to check'));
   });
 
+  test('--exit-if-changed passes when every file named is left out (#91)', () {
+    libFile('main.dart').writeAsStringSync(sorted);
+    File('${temp.path}/example/main.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(unsorted);
+
+    final staged = run(['--exit-if-changed', 'example/main.dart']);
+    final typo = run(['--exit-if-changed', 'lib/typo.dart']);
+
+    expect(staged.exitCode, 0, reason: '${staged.stderr}');
+    expect(typo.exitCode, 1);
+    expect(typo.stderr, contains('no Dart file to check'));
+  });
+
   test('leaves a generated file to its generator (#71)', () {
     const headers = [
       '// GENERATED CODE - DO NOT MODIFY BY HAND\n\n',
