@@ -72,7 +72,8 @@ no pattern, the whole project is sorted. To leave files out permanently, use
 ### Directories scanned
 
 `lib/`, `src/`, `bin/`, `test/`, `tests/`, `test_driver/`, `integration_test/`
-and `packages/` — the last one for pub workspaces and monorepos.
+and `packages/` — the last one for pub workspaces and monorepos — plus every
+package the root pubspec's [`workspace:`](#monorepos-and-pub-workspaces) lists.
 
 Links are never followed — not even a `lib/` or `packages/` that is itself a
 link — and hidden directories (`.dart_tool/`, `.symlinks/`)
@@ -85,9 +86,27 @@ generator writes it back on the next build. `--report` still reads it.
 
 ### Monorepos and pub workspaces
 
-Packages under `packages/` are found on their own. Apps or packages kept
-anywhere else join the run with
-[`include_files`](configuration.md#the-configuration-block):
+Packages under `packages/` are found on their own, and so is every package
+the root pubspec lists under `workspace:` (Dart 3.6+, and what melos 7 and
+newer read), wherever it sits:
+
+```yaml
+workspace:
+  - packages/core
+  - apps/mobile
+  - tools/*           # Dart 3.11+: each folder under tools/ with a pubspec
+```
+
+A package under `packages/` that is listed too is still sorted once. Of the
+glob syntax pub reads, only `*` within one folder name is understood: `**`
+reaches no deeper than `*`, and `?`, `[…]` and `{…}` are read as plain
+characters, so list those packages by path. An entry
+that names no package — a folder that is missing or has no `pubspec.yaml`, one
+outside the project (`../shared`) or behind a link — is left out without a
+word; `dart pub get` already refuses that workspace.
+
+Apps or packages kept anywhere else, in a project with no `workspace:`, join
+the run with [`include_files`](configuration.md#the-configuration-block):
 
 ```yaml
 tidy_imports:

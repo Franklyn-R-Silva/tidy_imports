@@ -131,8 +131,9 @@ tidy_imports:
     - flutter_native_splash
 ```
 
-A directory with a pubspec of its own — a sub-package under `packages/` or
-one `include_files` brings in, an `example/` app — answers to that pubspec,
+A directory with a pubspec of its own — a sub-package under `packages/`, one
+the root pubspec's `workspace:` lists or `include_files` brings in, an
+`example/` app — answers to that pubspec,
 not this one. A package imported but
 declared nowhere is left to the analyzer's `depend_on_referenced_packages`,
 which already reports it with a fix.
@@ -373,9 +374,11 @@ and so is a package used without an import. An "unreachable" file or an "unused"
 dependency is a question to answer, not an instruction to follow. Read before
 deleting.
 
-A package with a pubspec of its own — under `packages/`, or brought in by
-[`include_files`](configuration.md#the-configuration-block) like `apps/mobile/`
-— is resolved: its `package:` imports are edges, its cycles are found and its
-`lib/src/` files can be reported dead. Its dependencies are not audited against
+A package with a pubspec of its own — under `packages/`, listed in the root
+pubspec's [`workspace:`](getting-started.md#monorepos-and-pub-workspaces), or
+brought in by [`include_files`](configuration.md#the-configuration-block) like
+`apps/mobile/` — is resolved: its `package:` imports are edges, its cycles are
+found and its `lib/src/` files can be reported dead. An `example/` app is an
+entry point read whole, unless `workspace:` lists it. Its dependencies are not audited against
 its own `pubspec.yaml`, only left out of the root's; run `--report` inside it
 for that.
