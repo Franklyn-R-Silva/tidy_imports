@@ -13,6 +13,7 @@ import 'package:tidy_imports/args.dart' as local_args;
 import 'package:tidy_imports/config.dart';
 import 'package:tidy_imports/config_edit.dart';
 import 'package:tidy_imports/dependencies.dart';
+import 'package:tidy_imports/diff.dart';
 import 'package:tidy_imports/doctor.dart';
 import 'package:tidy_imports/files.dart' as files;
 import 'package:tidy_imports/graph.dart';
@@ -50,6 +51,7 @@ Future<void> main(List<String> args) async {
     ..addFlag('version', abbr: 'v', negatable: false)
     ..addFlag('exit-if-changed', negatable: false)
     ..addFlag('dry-run', negatable: false)
+    ..addFlag('diff', negatable: false)
     ..addOption('stdin', valueHelp: 'path')
     ..addFlag('report', negatable: false)
     ..addOption(
@@ -111,6 +113,25 @@ Future<void> main(List<String> args) async {
       );
       exit(1);
     }
+  }
+  // `--diff` shows what a read-only sort would have written, so like the
+  // options above it is an error anywhere else, never silently ignored.
+  final showDiff = argResults['diff'] == true;
+  if (showDiff &&
+      argResults['dry-run'] != true &&
+      argResults['exit-if-changed'] != true) {
+    stderr.writeln(
+      'Error: --diff shows what --dry-run or --exit-if-changed would change, '
+      'so it only works with one of them.',
+    );
+    exit(1);
+  }
+  if (showDiff && (doctor || argResults['report'] == true)) {
+    stderr.writeln(
+      'Error: --diff shows what the sort would change, and '
+      '--${doctor ? 'doctor' : 'report'} does not sort.',
+    );
+    exit(1);
   }
 
   // An editor's filter: one buffer in, the same file sorted out. A mode that
@@ -441,6 +462,7 @@ Future<void> main(List<String> args) async {
       includeFiles: config.includeFiles,
       ignoreMatchers: ignoreMatchers,
       reportRoots: config.reportRoots,
+      forbiddenImports: config.forbiddenImports,
       ignoredDependencies: config.ignoredDependencies,
       failOnFindings: exitOnChange,
       format: argResults['format'] as String,
@@ -544,11 +566,7 @@ Future<void> main(List<String> args) async {
       final sorted = sortContent(filePath, rawContent);
       if (sorted != null && sorted.result.updated) {
         // The mark goes back, as files.rewrite puts it back (#54).
-        final bom = input.length >= 3 &&
-            input[0] == 0xEF &&
-            input[1] == 0xBB &&
-            input[2] == 0xBF;
-        output = utf8.encode(bom ? '\uFEFF${sorted.output}' : sorted.output);
+        output = utf8.encode('${files.byteOrderMark(input)}${sorted.output}');
       }
     }
     stdout.add(output);
@@ -599,6 +617,8 @@ Future<void> main(List<String> args) async {
   var checked = 0;
   var generated = 0;
   final success = '✔'.green();
+  // Printed after the summary, so the tree above stays in one piece.
+  final diffs = StringBuffer();
 
   for (final filePath in dartFiles.keys) {
     final file = dartFiles[filePath];
@@ -628,6 +648,13 @@ Future<void> main(List<String> args) async {
     duplicatesRemoved += sorted.result.duplicatesRemoved;
     if (!sorted.result.updated) continue;
 
+    if (showDiff) {
+      // `rewrite` keeps the byte order mark, so the file has it on both sides
+      // and a diff without it does not apply (#102).
+      final mark = files.byteOrderMark(file.readAsBytesSync());
+      diffs.write(unifiedDiff('$mark$rawContent', '$mark${sorted.output}',
+          files.toPosix(filePath.replaceFirst(currentPath, '')).substring(1)));
+    }
     if (!readOnly) {
       // A read-only file used to end the whole run in a stack trace, leaving
       // every file after it unsorted. It is one error line now, like a file
@@ -704,6 +731,10 @@ Future<void> main(List<String> args) async {
       failed++;
     } else if (sorted != original) {
       pubspecsUnsorted++;
+      if (showDiff) {
+        final mark = files.byteOrderMark(pubspecFile.readAsBytesSync());
+        diffs.write(unifiedDiff('$mark$original', '$mark$sorted', name));
+      }
       var written = true;
       if (!readOnly) {
         try {
@@ -722,6 +753,8 @@ Future<void> main(List<String> args) async {
       }
     }
   }
+
+  stdout.write(diffs);
 
   if (failed > 0) {
     stderr.writeln('\n🚨 $failed file(s) could not be read or written.');
@@ -936,6 +969,7 @@ int _report(
   required List<String> includeFiles,
   required List<RegExp> ignoreMatchers,
   required List<String> reportRoots,
+  required List<ForbiddenImport> forbiddenImports,
   required List<String> ignoredDependencies,
   required bool failOnFindings,
   required String format,
@@ -1001,8 +1035,14 @@ int _report(
   // exited by now, so this cannot throw.
   final scopeMatchers = files.filePatterns(currentPath, patterns);
   final List<RegExp> rootMatchers;
+  final rules = <(RegExp, RegExp)>[];
   try {
     rootMatchers = files.compilePatterns(reportRoots, 'report_roots entry');
+    for (final rule in forbiddenImports) {
+      final [from, to] = files
+          .compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
+      rules.add((from, to));
+    }
   } on FormatException catch (e) {
     stderr.writeln('Error: ${e.message}');
     return 1;
@@ -1082,6 +1122,9 @@ int _report(
   final cycles = graph.cycles();
   final groups = cycles.where((g) => g.any(inScope)).toList();
   final dead = graph.unreachable(roots: roots).where(inScope).toList();
+  // Narrowed by the importer: the import is written in that file.
+  final forbidden =
+      graph.forbidden(rules).where((edge) => inScope(edge.$1)).toList();
 
   // The same directives, read against pubspec.yaml. A directory with a
   // pubspec of its own — a sub-package, an example app — answers to that one.
@@ -1109,7 +1152,8 @@ int _report(
     audit.testOnly,
   );
 
-  final findings = groups.length + dead.length + dependencies.findings;
+  final findings =
+      groups.length + forbidden.length + dead.length + dependencies.findings;
 
   // A drawing is of the library — what the architecture is made of. Tests,
   // tools and examples still count as importers above; drawn, they would bury
@@ -1125,6 +1169,7 @@ int _report(
         unreachable: dead,
         featureDepth: featureDepth,
         dependencies: dependencies.toJson(),
+        forbidden: forbidden,
       )));
     case 'dot':
       stdout.write(toDot(
@@ -1133,6 +1178,7 @@ int _report(
         unreachable: dead.toSet(),
         featureDepth: featureDepth,
         cycles: cycles,
+        forbidden: forbidden.toSet(),
       ));
     case 'mermaid':
       final edges = drawnEdges(graph, drawn);
@@ -1148,12 +1194,14 @@ int _report(
         unreachable: dead.toSet(),
         featureDepth: featureDepth,
         cycles: cycles,
+        forbidden: forbidden.toSet(),
       ));
     default:
       _printReport(
         graph,
         files: directives.length,
         groups: groups,
+        forbidden: rules.isEmpty ? null : forbidden,
         dead: dead,
         dependencies: dependencies,
         scope: scope,
@@ -1176,6 +1224,7 @@ void _printReport(
   ImportGraph graph, {
   required int files,
   required List<List<String>> groups,
+  required List<(String, String)>? forbidden,
   required List<String> dead,
   required DependencyAudit dependencies,
   required List<String> scope,
@@ -1195,6 +1244,21 @@ void _printReport(
       final rest = group.length - walk.length;
       stdout.writeln('┃     ${walk.join(' → ')} → ${walk.first}'
           '${rest > 0 ? '  (+$rest more in this group)' : ''}');
+    }
+  }
+
+  // Null when no rule is configured: nothing was checked, so nothing is said.
+  if (forbidden != null) {
+    if (forbidden.isEmpty) {
+      stdout.writeln('┃  ${'✔'.green()} No import breaks a forbidden_imports '
+          'rule');
+    } else {
+      stdout.writeln('┃  ${'✖'.red()} ${forbidden.length} '
+          '${forbidden.length == 1 ? 'import breaks' : 'imports break'} a '
+          'forbidden_imports rule:');
+      for (final (from, to) in forbidden) {
+        stdout.writeln('┃     $from → $to');
+      }
     }
   }
 

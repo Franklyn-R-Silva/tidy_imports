@@ -249,6 +249,19 @@ class ImportGraph {
       });
   }
 
+  /// Every edge one of [rules] forbids, once each, in path order: the
+  /// importer's path matches the rule's first pattern and the target's path
+  /// its second. Paths are read with a leading slash (`/lib/a.dart`), as
+  /// `ignored_files` reads them, so a `forbidden_imports` rule is written the
+  /// same way.
+  List<(String, String)> forbidden(List<(RegExp, RegExp)> rules) => [
+        for (final from in edges.keys.toList()..sort())
+          for (final to in edges[from]!.toList()..sort())
+            if (rules
+                .any((r) => r.$1.hasMatch('/$from') && r.$2.hasMatch('/$to')))
+              (from, to),
+      ];
+
   /// Whether [file] sits under the `lib/` of any package in [packages].
   bool isLibraryFile(String file) => libraryRoot(file) != null;
 
