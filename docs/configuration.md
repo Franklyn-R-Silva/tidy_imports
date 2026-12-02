@@ -64,6 +64,7 @@ Run modes — these describe one invocation and have no config key:
 |---|---|
 | `--dry-run` | Say what would change; write nothing |
 | `--exit-if-changed` | Exit 1 if anything is unsorted — or, with `--report`, on any finding; with `--doctor`, on a conflict or a fight. Writes nothing |
+| `--diff` | With `--dry-run` or `--exit-if-changed`: print a unified diff of each file that would change, `pubspec.yaml` included under `--sort-pubspec` |
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
 | `--apply` | With `--doctor`: write the keys it suggests |
 | `--report` | [Read the import graph](import-graph.md). Writes nothing |

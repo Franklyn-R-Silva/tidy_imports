@@ -38,6 +38,9 @@ same steps.
 `--exit-if-changed` checks the **whole project in one pass** and names
 **every** file that needs sorting before exiting with code `1` — one CI run
 shows everything to fix, not just the first offender. It never writes files.
+Add `--diff` to print, after that list, a unified diff of each file — what a
+local run would change, line endings and a missing final newline included — so
+the log shows the fix without a checkout.
 Add `--strict-config` to fail on a misspelled option instead of warning.
 
 ### The import graph in the job summary

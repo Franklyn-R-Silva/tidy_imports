@@ -326,7 +326,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--no-separate-relative-imports` | Drop the blank line `dart format` 3.13+ writes (on by default) |
 | `--doctor` · `--apply` | Check the config against your lints · write the fixes |
 | `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT, JSON or SARIF · feature size |
-| `--dry-run` · `--exit-if-changed` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) |
+| `--dry-run` · `--exit-if-changed` · `--diff` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) · show the change as a diff |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 

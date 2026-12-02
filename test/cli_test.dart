@@ -142,6 +142,79 @@ void main() {}
     expect(libFile('a.dart').readAsStringSync(), unsorted);
   });
 
+  test('--diff prints what --dry-run and --exit-if-changed would change', () {
+    libFile('a.dart').writeAsStringSync(unsorted);
+    libFile('b.dart').writeAsStringSync(sorted);
+    File('${temp.path}/pubspec.yaml')
+        .writeAsStringSync('name: demo\ndependencies:\n  b: any\n  a: any\n');
+
+    for (final mode in ['--dry-run', '--exit-if-changed']) {
+      final result = run([mode, '--diff', '--sort-pubspec']);
+
+      expect(result.exitCode, mode == '--dry-run' ? 0 : 1);
+      expect(
+        result.stdout,
+        contains('--- a/lib/a.dart\n'
+            '+++ b/lib/a.dart\n'
+            '@@ -1,4 +1,7 @@\n'
+            "-import 'package:demo/z.dart';\n"
+            '+// Dart imports:\n'
+            " import 'dart:io';\n"
+            ' \n'
+            '+// Project imports:\n'
+            "+import 'package:demo/z.dart';\n"
+            '+\n'
+            ' void main() {}\n'),
+      );
+      expect(result.stdout, isNot(contains('b.dart\n')));
+      expect(
+        result.stdout,
+        contains('--- a/pubspec.yaml\n'
+            '+++ b/pubspec.yaml\n'
+            '@@ -1,4 +1,4 @@\n'
+            ' name: demo\n'
+            ' dependencies:\n'
+            '-  b: any\n'
+            '   a: any\n'
+            '+  b: any\n'),
+      );
+      expect(libFile('a.dart').readAsStringSync(), unsorted);
+    }
+  });
+
+  test('--diff shows CRLF, a missing final newline and the BOM (#102)', () {
+    final file = libFile('main.dart')
+      ..writeAsBytesSync([
+        0xEF, 0xBB, 0xBF, //
+        ...utf8.encode(unsorted.trimRight().replaceAll('\n', '\r\n')),
+      ]);
+
+    final diff = run(['--dry-run', '--diff']).stdout as String;
+
+    expect(diff, contains('-void main() {}\n\\ No newline at end of file\n'));
+    expect(diff, contains('+void main() {}\r\n'));
+    // The file opens with the mark before and after, so both sides carry it.
+    expect(diff, contains("-\uFEFFimport 'package:demo/z.dart';\r\n"));
+    expect(diff, contains('+\uFEFF// Dart imports:\r\n'));
+    expect(file.readAsBytesSync().take(3), [0xEF, 0xBB, 0xBF]);
+  });
+
+  test('--diff without --dry-run or --exit-if-changed is an error', () {
+    final file = libFile('main.dart')..writeAsStringSync(unsorted);
+
+    for (final args in [
+      ['--diff'],
+      ['--report', '--exit-if-changed', '--diff'],
+      ['--doctor', '--dry-run', '--diff'],
+    ]) {
+      final result = run(args);
+
+      expect(result.exitCode, 1, reason: '$args');
+      expect(result.stderr, startsWith('Error: --diff'), reason: '$args');
+    }
+    expect(file.readAsStringSync(), unsorted);
+  });
+
   test('a file named as an argument is the only file sorted (#47)', () {
     File('${temp.path}/packages/app/pubspec.yaml')
       ..createSync(recursive: true)

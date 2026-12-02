@@ -156,12 +156,8 @@ List<File> filesNamed(String currentPath, String dir, String name) => [
 /// bytes go back before the error does.
 void rewrite(File file, String text) {
   final before = file.readAsBytesSync();
-  final bom = before.length >= 3 &&
-      before[0] == 0xEF &&
-      before[1] == 0xBB &&
-      before[2] == 0xBF;
   try {
-    file.writeAsStringSync(bom ? '\uFEFF$text' : text);
+    file.writeAsStringSync('${byteOrderMark(before)}$text');
   } on FileSystemException {
     try {
       file.writeAsBytesSync(before);
@@ -171,6 +167,15 @@ void rewrite(File file, String text) {
     rethrow;
   }
 }
+
+/// `'\uFEFF'` when [bytes] open with a UTF-8 byte order mark, else `''`: the
+/// mark `readAsStringSync` drops and [rewrite] puts back.
+String byteOrderMark(List<int> bytes) => bytes.length >= 3 &&
+        bytes[0] == 0xEF &&
+        bytes[1] == 0xBB &&
+        bytes[2] == 0xBF
+    ? '\uFEFF'
+    : '';
 
 /// [path] with Windows separators rewritten as `/`.
 ///

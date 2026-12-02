@@ -90,6 +90,7 @@ lib/
   config.dart             # Config loading (pubspec.yaml / tidy_imports.yaml)
   config_edit.dart        # Line editor behind --doctor --apply
   pubspec_sort.dart       # pubspec.yaml dependency sorting
+  diff.dart               # Unified diff behind --diff
   graph.dart              # Import graph: cycles, dead files, metrics (--report)
   graph_export.dart       # Mermaid / DOT / JSON / SARIF rendering of the graph; GitHub annotations
   dependencies.dart       # pubspec.yaml audit: unused, dev-only and test-only dependencies
@@ -116,6 +117,7 @@ Where a test goes depends on what you touched:
 - `test/graph_test.dart` — the import graph and its exports
 - `test/dependencies_test.dart` — the dependency audit
 - `test/doctor_test.dart` — `--doctor` and `--apply`
+- `test/diff_test.dart` — the unified diff behind `--diff`
 - `test/cli_test.dart` — anything only the binary does: writing files, exit
   codes, flags, config discovery. It spawns the real binary on a temp project.
 

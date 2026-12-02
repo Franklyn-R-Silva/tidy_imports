@@ -68,6 +68,7 @@ void main() {
 |---|---|
 | `dartFiles(root, patterns, {extraDirectories, includeFiles})` | File discovery — `includeFiles` adds project-relative regex matches to the standard directories; no links followed, hidden and `build/` directories skipped. Throws `FormatException` on a bad pattern |
 | `compilePatterns(patterns, label)`, `toPosix(path)` | The pattern and path helpers the CLI uses |
+| `unifiedDiff(before, after, path)` | The diff behind `--diff`, shaped like `git diff`; empty when nothing changed |
 | `standardDirectories`, `reportDirectories` | Where the sorter and the report look |
 
 [`example/example.dart`](../example/example.dart) runs one demonstration per

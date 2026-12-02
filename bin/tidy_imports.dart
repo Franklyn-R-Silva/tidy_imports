@@ -13,6 +13,7 @@ import 'package:tidy_imports/args.dart' as local_args;
 import 'package:tidy_imports/config.dart';
 import 'package:tidy_imports/config_edit.dart';
 import 'package:tidy_imports/dependencies.dart';
+import 'package:tidy_imports/diff.dart';
 import 'package:tidy_imports/doctor.dart';
 import 'package:tidy_imports/files.dart' as files;
 import 'package:tidy_imports/graph.dart';
@@ -50,6 +51,7 @@ void main(List<String> args) {
     ..addFlag('version', abbr: 'v', negatable: false)
     ..addFlag('exit-if-changed', negatable: false)
     ..addFlag('dry-run', negatable: false)
+    ..addFlag('diff', negatable: false)
     ..addFlag('report', negatable: false)
     ..addOption(
       'format',
@@ -133,6 +135,25 @@ void main(List<String> args) {
   };
   if (misplaced != null) {
     stderr.writeln('Error: $misplaced');
+    exit(1);
+  }
+  // `--diff` shows what a read-only sort would have written, so like the
+  // options above it is an error anywhere else, never silently ignored.
+  final showDiff = argResults['diff'] == true;
+  if (showDiff &&
+      argResults['dry-run'] != true &&
+      argResults['exit-if-changed'] != true) {
+    stderr.writeln(
+      'Error: --diff shows what --dry-run or --exit-if-changed would change, '
+      'so it only works with one of them.',
+    );
+    exit(1);
+  }
+  if (showDiff && (doctor || argResults['report'] == true)) {
+    stderr.writeln(
+      'Error: --diff shows what the sort would change, and '
+      '--${doctor ? 'doctor' : 'report'} does not sort.',
+    );
     exit(1);
   }
 
@@ -518,6 +539,8 @@ void main(List<String> args) {
   var checked = 0;
   var generated = 0;
   final success = '✔'.green();
+  // Printed after the summary, so the tree above stays in one piece.
+  final diffs = StringBuffer();
 
   for (final filePath in dartFiles.keys) {
     final file = dartFiles[filePath];
@@ -566,6 +589,13 @@ void main(List<String> args) {
     final output = usesCrlf
         ? result.sortedFile.replaceAll('\n', '\r\n')
         : result.sortedFile;
+    if (showDiff) {
+      // `rewrite` keeps the byte order mark, so the file has it on both sides
+      // and a diff without it does not apply (#102).
+      final mark = files.byteOrderMark(file.readAsBytesSync());
+      diffs.write(unifiedDiff('$mark$rawContent', '$mark$output',
+          files.toPosix(filePath.replaceFirst(currentPath, '')).substring(1)));
+    }
     if (!readOnly) {
       // A read-only file used to end the whole run in a stack trace, leaving
       // every file after it unsorted. It is one error line now, like a file
@@ -652,6 +682,10 @@ void main(List<String> args) {
       failed++;
     } else if (sorted != original) {
       pubspecsUnsorted++;
+      if (showDiff) {
+        final mark = files.byteOrderMark(pubspecFile.readAsBytesSync());
+        diffs.write(unifiedDiff('$mark$original', '$mark$sorted', name));
+      }
       var written = true;
       if (!readOnly) {
         try {
@@ -674,6 +708,8 @@ void main(List<String> args) {
       }
     }
   }
+
+  stdout.write(diffs);
 
   if (failed > 0) {
     stderr.writeln('\n🚨 $failed file(s) could not be read or written.');
