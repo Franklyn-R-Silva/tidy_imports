@@ -20,7 +20,7 @@ import 'package:tidy_imports/graph_export.dart';
 import 'package:tidy_imports/pubspec_sort.dart' as pubspec_sort;
 import 'package:tidy_imports/sort.dart' as sort;
 
-void main(List<String> args) {
+Future<void> main(List<String> args) async {
   // Every flag that mirrors a config key is negatable, so `--no-x` can switch
   // off what the config file switched on. `--no-comments` and
   // `--no-blank-lines` keep working: they are the negated forms of the
@@ -50,6 +50,7 @@ void main(List<String> args) {
     ..addFlag('version', abbr: 'v', negatable: false)
     ..addFlag('exit-if-changed', negatable: false)
     ..addFlag('dry-run', negatable: false)
+    ..addOption('stdin', valueHelp: 'path')
     ..addFlag('report', negatable: false)
     ..addOption(
       'format',
@@ -107,6 +108,31 @@ void main(List<String> args) {
       stderr.writeln(
         'Error: --$option shapes what --report prints, so it only works with '
         '--report.',
+      );
+      exit(1);
+    }
+  }
+
+  // An editor's filter: one buffer in, the same file sorted out. A mode that
+  // answers with something else, or a pass that rewrites files on disk, is
+  // not one; --dry-run is what --stdin does anyway.
+  final stdinPath = argResults['stdin'] as String?;
+  if (stdinPath != null) {
+    final clash = [
+      if (argResults.rest.isNotEmpty) 'a file argument',
+      for (final flag in const [
+        'doctor',
+        'report',
+        'exit-if-changed',
+        'sort-pubspec',
+        'remove-unused',
+      ])
+        if (argResults[flag] == true) '--$flag',
+    ];
+    if (clash.isNotEmpty) {
+      stderr.writeln(
+        'Error: --stdin sorts one file from stdin to stdout, so it does not '
+        'take ${clash.first}.',
       );
       exit(1);
     }
@@ -329,11 +355,24 @@ void main(List<String> args) {
   // not a crash.
   final Map<String, File> dartFiles;
   try {
-    dartFiles = files.dartFiles(
-      currentPath,
-      argResults.rest,
-      includeFiles: config.includeFiles,
-    );
+    if (stdinPath == null) {
+      dartFiles = files.dartFiles(
+        currentPath,
+        argResults.rest,
+        includeFiles: config.includeFiles,
+      );
+    } else {
+      // The run's own file set, decided from the path: the buffer's file may
+      // not be saved yet. Everything below filters it as it filters a walk.
+      final relative =
+          files.projectRelative(currentPath, stdinPath, mustExist: false);
+      dartFiles = {
+        if (relative != null &&
+            files.walks(currentPath, relative,
+                includeFiles: config.includeFiles))
+          '$currentPath/$relative': File('$currentPath/$relative'),
+      };
+    }
   } on FormatException catch (e) {
     stderr.writeln('Error: ${e.message}');
     exit(1);
@@ -449,6 +488,73 @@ void main(List<String> args) {
     return ownIgnored[root]?.any((m) => m.hasMatch(relative)) ?? false;
   });
 
+  // One file's content as the run leaves it: null for a generated file — the
+  // generator orders its own output and `build_runner` writes it back (#71) —
+  // else the sort's result and the text to write when it changed. The sort
+  // loop and --stdin share it, so an editor gets what a run would write.
+  ({sort.ImportSortData result, String output})? sortContent(
+    String filePath,
+    String rawContent,
+  ) {
+    // Keep the file's line ending (CRLF on Windows): rewriting it to LF made
+    // a whole-file diff. The first line break decides, as it does for
+    // `dart format`: one stray CRLF line used to turn an LF file into CRLF
+    // (#52).
+    final firstBreak = rawContent.indexOf('\n');
+    final usesCrlf = firstBreak > 0 && rawContent[firstBreak - 1] == '\r';
+    final lines = const LineSplitter().convert(rawContent);
+    if (sort.isGenerated(lines)) return null;
+
+    final owner =
+        _owningPackage(currentPath, filePath, packageName, packageNames);
+    final sortWith = sorters[owner.root] ?? sortFile;
+    final result = sortWith(
+      lines,
+      owner.name,
+      _libRelativePath(owner.root, filePath),
+    );
+    final sorted = result.sortedFile;
+    return (
+      result: result,
+      output: usesCrlf ? sorted.replaceAll('\n', '\r\n') : sorted,
+    );
+  }
+
+  // The buffer goes out as the run would write its file, and stdout carries
+  // nothing else: warnings went to stderr above. A path the run leaves alone
+  // (not walked, ignored, generated) or a buffer already sorted is echoed byte
+  // for byte. Nothing is written to disk, and --remove-unused and
+  // --sort-pubspec from the config are skipped with the rest of the run.
+  if (stdinPath != null) {
+    final input = await stdin.expand((chunk) => chunk).toList();
+    List<int> output = input;
+    final filePath = dartFiles.keys.firstOrNull;
+    if (filePath != null) {
+      final String rawContent;
+      try {
+        // Drops a byte order mark, as readAsStringSync does.
+        rawContent = utf8.decode(input);
+      } on FormatException catch (e) {
+        // What the sort loop does with a file it cannot read: it stays as it
+        // is, and the run fails.
+        stderr.writeln('Error: could not read $stdinPath: ${e.message}');
+        stdout.add(input);
+        exit(1);
+      }
+      final sorted = sortContent(filePath, rawContent);
+      if (sorted != null && sorted.result.updated) {
+        // The mark goes back, as files.rewrite puts it back (#54).
+        final bom = input.length >= 3 &&
+            input[0] == 0xEF &&
+            input[1] == 0xBB &&
+            input[2] == 0xBF;
+        output = utf8.encode(bom ? '\uFEFF${sorted.output}' : sorted.output);
+      }
+    }
+    stdout.add(output);
+    exit(0);
+  }
+
   // A pattern with a typo, or an ignored_files entry that takes everything,
   // used to pass the gate having checked nothing (#64); --report already
   // refused that. Files named one by one, as a pre-commit hook hands them over,
@@ -498,8 +604,6 @@ void main(List<String> args) {
     final file = dartFiles[filePath];
     if (file == null) continue;
 
-    // Preserve the file's original line ending (CRLF on Windows) instead of
-    // silently rewriting to LF, which creates spurious diffs and git noise.
     final String rawContent;
     try {
       rawContent = file.readAsStringSync();
@@ -515,38 +619,21 @@ void main(List<String> args) {
       failed++;
       continue;
     }
-    // The first line break decides, as it does for `dart format`: one stray
-    // CRLF line used to turn a whole LF file into CRLF (#52).
-    final firstBreak = rawContent.indexOf('\n');
-    final usesCrlf = firstBreak > 0 && rawContent[firstBreak - 1] == '\r';
-    final lines = const LineSplitter().convert(rawContent);
-    // The generator orders its own output; `build_runner` writes it back (#71).
-    if (sort.isGenerated(lines)) {
+    final sorted = sortContent(filePath, rawContent);
+    if (sorted == null) {
       generated++;
       continue;
     }
     checked++;
+    duplicatesRemoved += sorted.result.duplicatesRemoved;
+    if (!sorted.result.updated) continue;
 
-    final owner =
-        _owningPackage(currentPath, filePath, packageName, packageNames);
-    final sortWith = sorters[owner.root] ?? sortFile;
-    final result = sortWith(
-      lines,
-      owner.name,
-      _libRelativePath(owner.root, filePath),
-    );
-    duplicatesRemoved += result.duplicatesRemoved;
-    if (!result.updated) continue;
-
-    final output = usesCrlf
-        ? result.sortedFile.replaceAll('\n', '\r\n')
-        : result.sortedFile;
     if (!readOnly) {
       // A read-only file used to end the whole run in a stack trace, leaving
       // every file after it unsorted. It is one error line now, like a file
       // that could not be read, and the run goes on.
       try {
-        files.rewrite(file, output);
+        files.rewrite(file, sorted.output);
       } on FileSystemException catch (e) {
         stderr.writeln(
           '${failed == 0 ? '\n' : ''}Error: could not write '

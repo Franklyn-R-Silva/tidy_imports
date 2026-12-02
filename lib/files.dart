@@ -115,11 +115,16 @@ List<RegExp> filePatterns(String currentPath, List<String> args) {
 
 /// [arg] as a normalised path relative to [currentPath], when it names an
 /// existing file inside it; null otherwise, and [filePatterns] reads it as a
-/// regular expression.
-String? projectRelative(String currentPath, String arg) {
+/// regular expression. With [mustExist] false the file need not exist: an
+/// editor hands `--stdin` the path of a buffer that may not be saved yet.
+String? projectRelative(
+  String currentPath,
+  String arg, {
+  bool mustExist = true,
+}) {
   final root = toPosix(currentPath);
   final file = File(File(arg).isAbsolute ? arg : '$root/$arg');
-  if (!file.existsSync()) return null;
+  if (mustExist && !file.existsSync()) return null;
   var path = toPosix(file.path);
   if (!path.startsWith('$root/')) return null;
   path = path.substring(root.length + 1);
@@ -135,6 +140,37 @@ String? projectRelative(String currentPath, String arg) {
     }
   }
   return segments.join('/');
+}
+
+/// Whether [dartFiles], given no pattern, finds the Dart file at [relative], a
+/// path from [currentPath] as [projectRelative] returns it.
+///
+/// Decided from the path, so a buffer not saved yet gets the answer its file
+/// will get (`--stdin`). The rules are the walk's: under a standard directory
+/// or matched by [includeFiles], with no hidden directory, no package
+/// `build/` and no link on the way.
+bool walks(
+  String currentPath,
+  String relative, {
+  List<String> includeFiles = const [],
+}) {
+  final segments = relative.split('/');
+  final scanned = standardDirectories.contains(segments.first) ||
+      compilePatterns(includeFiles, 'include_files entry')
+          .any((m) => m.hasMatch('/$relative'));
+  if (!scanned || !relative.endsWith('.dart')) return false;
+  var path = currentPath;
+  for (final (index, segment) in segments.indexed) {
+    final isDirectory = index < segments.length - 1;
+    if (isDirectory &&
+        (segment.startsWith('.') ||
+            segment == 'build' && File('$path/pubspec.yaml').existsSync())) {
+      return false;
+    }
+    path = '$path/$segment';
+    if (FileSystemEntity.isLinkSync(path)) return false;
+  }
+  return true;
 }
 
 /// Every file called [name] under `<currentPath>/<dir>`, found by the walk

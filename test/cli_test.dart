@@ -1907,6 +1907,190 @@ ignored_files:
     );
   });
 
+  group('--stdin (#80)', () {
+    /// The binary as an editor runs it: [input] on stdin, stdout as bytes.
+    Future<({int exitCode, List<int> stdout, String stderr})> filter(
+      String path,
+      List<int> input, [
+      List<String> args = const [],
+    ]) async {
+      final process = await Process.start(
+        Platform.resolvedExecutable,
+        ['run', cli, '--stdin=$path', ...args],
+        workingDirectory: temp.path,
+      );
+      final stdout = process.stdout.expand((chunk) => chunk).toList();
+      final stderr = process.stderr.transform(utf8.decoder).join();
+      process.stdin.add(input);
+      await process.stdin.close();
+      return (
+        exitCode: await process.exitCode,
+        stdout: await stdout,
+        stderr: await stderr,
+      );
+    }
+
+    File at(String path, [String content = unsorted]) =>
+        File('${temp.path}/$path')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(content);
+
+    test('sorts the buffer to stdout and writes nothing', () async {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\ntidy_imports:\n  emojiz: true\n');
+      final saved = libFile('main.dart')..writeAsStringSync('// saved\n');
+
+      for (final (path, args) in [
+        ('lib/main.dart', const <String>[]),
+        // Not saved yet, named the way an editor names it; --dry-run is moot.
+        ('${temp.path}/lib/new.dart', ['--dry-run']),
+      ]) {
+        final result = await filter(path, utf8.encode(unsorted), args);
+
+        expect(result.exitCode, 0, reason: result.stderr);
+        expect(utf8.decode(result.stdout), sorted, reason: path);
+        expect(result.stderr, contains('Warning:'),
+            reason: 'a config warning goes to stderr, never into the file');
+      }
+      expect(saved.readAsStringSync(), '// saved\n');
+      expect(libFile('new.dart').existsSync(), isFalse);
+    });
+
+    test('echoes a file the run leaves alone, byte for byte', () async {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('''
+name: demo
+tidy_imports:
+  ignored_files:
+    - \\.g\\.dart\$
+''');
+      at('packages/app/pubspec.yaml', 'name: app\n');
+      final input = utf8.encode(unsorted.replaceAll('\n', '\r\n').trim());
+
+      for (final path in [
+        'lib/model.g.dart',
+        'tool/build.dart',
+        'packages/app/build/out.dart',
+        '../elsewhere/main.dart',
+      ]) {
+        final result = await filter(path, input);
+
+        expect(result.exitCode, 0, reason: '$path: ${result.stderr}');
+        expect(result.stdout, input, reason: path);
+      }
+
+      final generated =
+          utf8.encode('// GENERATED CODE - DO NOT MODIFY BY HAND\n\n$unsorted');
+      expect((await filter('lib/gen.dart', generated)).stdout, generated);
+
+      // What the sort loop does with a file it cannot read: leave it, fail.
+      final notUtf8 = [...latin1.encode('// café\n'), ...utf8.encode(unsorted)];
+      final unreadable = await filter('lib/main.dart', notUtf8);
+      expect(unreadable.exitCode, 1);
+      expect(unreadable.stdout, notUtf8);
+      expect(unreadable.stderr, contains('could not read lib/main.dart'));
+    });
+
+    test('the path decides the package, lib/ and relative_imports', () async {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync(
+        'name: demo\ntidy_imports:\n  relative_imports: true\n',
+      );
+      at('packages/core/pubspec.yaml', 'name: core\n');
+      String buffer(String package) =>
+          "import 'package:$package/src/b.dart';\n\nvoid main() {}\n";
+
+      for (final (path, package, uri) in [
+        ('lib/src/a.dart', 'demo', "'b.dart'"),
+        ('packages/core/lib/a.dart', 'core', "'src/b.dart'"),
+        ('test/a_test.dart', 'demo', "'package:demo/src/b.dart'"),
+      ]) {
+        final result = await filter(path, utf8.encode(buffer(package)));
+
+        expect(result.exitCode, 0, reason: result.stderr);
+        expect(utf8.decode(result.stdout), contains('import $uri;'),
+            reason: path);
+      }
+    });
+
+    test('keeps a byte order mark, CRLF and the last line as a run does',
+        () async {
+      final input = [
+        0xEF, 0xBB, 0xBF, //
+        ...utf8.encode(unsorted.replaceAll('\n', '\r\n').trim()),
+      ];
+      final file = libFile('main.dart')..writeAsBytesSync(input);
+
+      final result = await filter('lib/main.dart', input);
+      expect(file.readAsBytesSync(), input);
+      expect(run().exitCode, 0);
+
+      expect(result.stdout, isNot(input));
+      expect(result.stdout, file.readAsBytesSync());
+      expect(
+          (await filter('lib/main.dart', result.stdout)).stdout, result.stdout);
+    });
+
+    test('a mode or a pass that is not a filter is an error', () {
+      libFile('a.dart').writeAsStringSync(unsorted);
+
+      for (final extra in [
+        'lib/a.dart',
+        '--report',
+        '--doctor',
+        '--exit-if-changed',
+        '--sort-pubspec',
+        '--remove-unused',
+      ]) {
+        final result = run(['--stdin=lib/a.dart', extra]);
+
+        expect(result.exitCode, 1, reason: extra);
+        expect(result.stderr, startsWith('Error: --stdin'), reason: extra);
+        expect(result.stdout, isEmpty, reason: extra);
+      }
+      expect(libFile('a.dart').readAsStringSync(), unsorted);
+    });
+
+    test('walks() agrees with the walk', () {
+      const include = [r'^/apps/', r'^/build/'];
+      at('packages/app/pubspec.yaml', 'name: app\n');
+      final paths = [
+        'lib/a.dart',
+        'lib/src/build/b.dart',
+        'lib/.cache/c.dart',
+        'lib/notes.txt',
+        'packages/app/lib/d.dart',
+        'packages/app/build/e.dart',
+        'packages/app/tool/f.dart',
+        'tool/g.dart',
+        'apps/h.dart',
+        'build/i.dart',
+      ];
+      for (final path in paths) {
+        at(path);
+      }
+      try {
+        Link('${temp.path}/lib/link.dart').createSync('a.dart');
+        paths.add('lib/link.dart');
+      } on FileSystemException {
+        // Windows only lets an elevated or developer-mode shell make a link.
+      }
+      final root = tidy.toPosix(temp.path);
+      final found = {
+        for (final key
+            in tidy.dartFiles(temp.path, [], includeFiles: include).keys)
+          tidy.toPosix(key).substring(root.length + 1),
+      };
+
+      for (final path in paths) {
+        expect(
+          tidy.walks(temp.path, path, includeFiles: include),
+          found.contains(path),
+          reason: path,
+        );
+      }
+      expect(tidy.walks(temp.path, 'lib/not/saved.dart'), isTrue);
+    });
+  });
+
   group('--sort-pubspec', () {
     File pubspec() => File('${temp.path}/pubspec.yaml');
 
