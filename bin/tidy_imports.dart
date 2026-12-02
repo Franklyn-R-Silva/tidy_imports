@@ -55,9 +55,9 @@ void main(List<String> args) {
     ..addFlag('report', negatable: false)
     ..addOption(
       'format',
-      allowed: const ['text', 'mermaid', 'dot', 'json'],
+      allowed: const ['text', 'mermaid', 'dot', 'json', 'sarif', 'github'],
       defaultsTo: 'text',
-      valueHelp: 'text|mermaid|dot|json',
+      valueHelp: 'text|mermaid|dot|json|sarif|github',
     )
     ..addOption('feature-depth', valueHelp: 'n')
     ..addFlag('doctor', negatable: false)
@@ -104,14 +104,38 @@ void main(List<String> args) {
     );
     exit(1);
   }
-  for (final option in const ['format', 'feature-depth']) {
-    if (argResults.wasParsed(option) && argResults['report'] != true) {
-      stderr.writeln(
-        'Error: --$option shapes what --report prints, so it only works with '
-        '--report.',
-      );
-      exit(1);
-    }
+  final report = argResults['report'] == true;
+  if (argResults.wasParsed('feature-depth') && !report) {
+    stderr.writeln(
+      'Error: --feature-depth shapes what --report prints, so it only works '
+      'with --report.',
+    );
+    exit(1);
+  }
+  // Each format belongs to a mode, and one asked of another is an error, never
+  // ignored: `github` marks the files the sort check finds unsorted, the rest
+  // render the report, `text` is the default of both. --doctor takes none.
+  final format = argResults['format'] as String;
+  final sortCheck =
+      argResults['exit-if-changed'] == true || argResults['dry-run'] == true;
+  final misplaced = switch (format) {
+    _ when !argResults.wasParsed('format') => null,
+    _ when doctor => '--format shapes what --report and the sort check print, '
+        'so it does not work with --doctor.',
+    'github' when report => '--format=github marks the files the sort check '
+        'finds unsorted, so it does not work with --report; --format=sarif '
+        'takes the report to GitHub.',
+    'github' when !sortCheck => '--format=github marks the files that need '
+        'sorting, so it only works with --exit-if-changed or --dry-run.',
+    'text' || 'github' => null,
+    _ => report
+        ? null
+        : '--format=$format shapes what --report prints, so it only works '
+            'with --report.',
+  };
+  if (misplaced != null) {
+    stderr.writeln('Error: $misplaced');
+    exit(1);
   }
   // `--diff` shows what a read-only sort would have written, so like the
   // options above it is an error anywhere else, never silently ignored.
@@ -401,7 +425,7 @@ void main(List<String> args) {
   // it runs on its own and writes nothing at all. It also discovers on its
   // own: the file set above is what the *sorter* touches, and using it as the
   // graph's node set deleted every edge leaving a filtered-out file.
-  if (argResults['report'] == true) {
+  if (report) {
     // Features are counted in folders, so anything but a whole number from 1
     // up is a user error, said the way a bad --group-by-folder-depth is.
     var featureDepth = config.featureDepth;
@@ -430,7 +454,7 @@ void main(List<String> args) {
       forbiddenImports: config.forbiddenImports,
       ignoredDependencies: config.ignoredDependencies,
       failOnFindings: exitOnChange,
-      format: argResults['format'] as String,
+      format: format,
       featureDepth: featureDepth,
     ));
   }
@@ -627,6 +651,16 @@ void main(List<String> args) {
   // The header above counted them; say where the difference went (#82).
   final leftAlone = generated == 0 ? '' : ', $generated generated left alone';
   stdout.writeln('┗━━ $success $summary$folded$leftAlone in ${elapsed}s');
+  // One workflow command per file, so GitHub marks it in the pull request. The
+  // path is absolute: the runner makes it relative to the checkout, so a
+  // package in a subfolder is marked where it is.
+  final github = format == 'github';
+  if (github) {
+    for (final path in sortedFiles) {
+      stdout.writeln(githubError(
+          path, 'Imports are not sorted. Run dart run tidy_imports.'));
+    }
+  }
 
   // Optionally sort pubspec.yaml dependency sections (issue import_sorter#89):
   // the root's, and each covered sub-package's under its own config when it
@@ -671,6 +705,10 @@ void main(List<String> args) {
           exitOnChange ? 'Needs sorting:' : (dryRun ? 'Would sort' : 'Sorted');
       if (written) {
         stdout.writeln('$success $pubspecVerb $name dependencies');
+        if (github) {
+          stdout.writeln(githubError(pubspecFile.path,
+              'Dependencies are not sorted. Run dart run tidy_imports.'));
+        }
       }
     }
   }
@@ -943,6 +981,10 @@ int _report(
       stdout.write(switch (format) {
         'json' => '${const JsonEncoder.withIndent('  ').convert(document)}\n',
         'dot' => toDot(empty, nodes: const [], cycles: const []),
+        'sarif' => '${const JsonEncoder.withIndent('  ').convert(
+            reportSarif(empty,
+                root: currentPath, cycles: const [], unreachable: const []),
+          )}\n',
         _ => toMermaid(empty, nodes: const [], cycles: const []),
       });
     }
@@ -1093,6 +1135,15 @@ int _report(
         featureDepth: featureDepth,
         dependencies: dependencies.toJson(),
         forbidden: forbidden,
+      )));
+    case 'sarif':
+      stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportSarif(
+        graph,
+        root: currentPath,
+        cycles: groups,
+        unreachable: dead,
+        forbidden: forbidden,
+        devOnly: dependencies.devOnly,
       )));
     case 'dot':
       stdout.write(toDot(

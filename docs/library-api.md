@@ -58,6 +58,8 @@ void main() {
 | `resolveUri(uri, from:, packageName:, packages:)` | One URI to a project-relative path, or `null` when it points outside |
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)` | The JSON document, as a map, with `reportSchemaVersion` |
+| `reportSarif(graph, cycles:, unreachable:, devOnly:)` | The findings as a SARIF 2.1.0 log, as a map, for GitHub code scanning |
+| `githubError(file, message)` | One GitHub Actions `::error` annotation on line 1 of `file`, escaped |
 | `auditDependencies(pubspec, directivesByFile:, …)` | Unused, dev-only and test-only dependencies, as a `DependencyAudit` |
 
 ## Files
