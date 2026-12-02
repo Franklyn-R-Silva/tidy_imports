@@ -175,7 +175,9 @@ library such as `mockito`, use a [custom tier](#custom-tiers).
 ## A note that belongs to an import
 
 `// ignore:` travels with its import whatever you configure — leaving it behind
-would switch the lint suppression off. A **plain** note above an import is a
+would switch the lint suppression off. So does an annotation, with any `//`
+note between it and the import: left behind, it would annotate whatever follows
+the block. A **plain** note above an import is a
 different question, and the answer is `--attach-comments`
 (or `attach_comments: true`):
 

@@ -313,13 +313,16 @@ ImportSortData sortImports(
       final inBlock = headerStripped || !noDirectives();
       final attaching = attachComments && inBlock;
       var start = index;
+      // A note between an annotation and its directive goes with both, the
+      // option on or off: stopping there left the annotation behind (#117).
+      var annotated = false;
       while (start < lines.length) {
         final current = lines[start];
         // `dart format` wraps a long annotation over several lines (#49).
         // A header of ours is never part of a note: taken along, it was
         // written once more above the import the note sat on (#115).
         final step = _isIgnorePragma(current) ||
-                (attaching &&
+                ((attaching || annotated) &&
                     _isAttachedComment(current) &&
                     !strippable.contains(current))
             ? 1
@@ -327,6 +330,7 @@ ImportSortData sortImports(
                 ? _annotationSpan(lines, start)
                 : 0;
         if (step == 0) break;
+        annotated = annotated || current.startsWith('@');
         start += step;
       }
 

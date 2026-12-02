@@ -2310,6 +2310,33 @@ void main() {}
       );
     });
 
+    test('a note between an annotation and its import moves with both (#117)',
+        () {
+      final result = twice([
+        "import 'b.dart';",
+        "@Deprecated('use b')",
+        '// kept until 3.0',
+        "import 'a.dart';",
+        '',
+        'void main() {}',
+      ]);
+
+      expect(
+        result.sortedFile,
+        '''
+// Project imports:
+@Deprecated('use b')
+// kept until 3.0
+import 'a.dart';
+import 'b.dart';
+
+void main() {}
+''',
+        reason: 'without --attach-comments the note stopped the scan, and the '
+            'annotation stayed behind and deprecated main()',
+      );
+    });
+
     test('an annotation that never closes does not swallow an import', () {
       // A raw string ending in a backslash hides a `(` from the count, and in
       // a file that does not compile yet a stray `)` below can close it.
