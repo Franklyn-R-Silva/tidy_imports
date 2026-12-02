@@ -171,8 +171,11 @@ Future<void> main(List<String> args) async {
         'exit-if-changed',
         'sort-pubspec',
         'remove-unused',
+        'diff',
       ])
         if (argResults[flag] == true) '--$flag',
+      // Its output is the file itself: nothing to diff, mark or render.
+      if (argResults.wasParsed('format')) '--format',
     ];
     if (clash.isNotEmpty) {
       stderr.writeln(

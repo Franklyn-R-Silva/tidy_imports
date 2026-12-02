@@ -2404,20 +2404,37 @@ tidy_imports:
       libFile('a.dart').writeAsStringSync(unsorted);
 
       for (final extra in [
-        'lib/a.dart',
-        '--report',
-        '--doctor',
-        '--exit-if-changed',
-        '--sort-pubspec',
-        '--remove-unused',
+        ['lib/a.dart'],
+        ['--report'],
+        ['--doctor'],
+        ['--exit-if-changed'],
+        ['--sort-pubspec'],
+        ['--remove-unused'],
+        // Legal with --dry-run, which --stdin accepts: still refused.
+        ['--dry-run', '--diff'],
+        ['--dry-run', '--format=github'],
       ]) {
-        final result = run(['--stdin=lib/a.dart', extra]);
+        final result = run(['--stdin=lib/a.dart', ...extra]);
 
-        expect(result.exitCode, 1, reason: extra);
-        expect(result.stderr, startsWith('Error: --stdin'), reason: extra);
-        expect(result.stdout, isEmpty, reason: extra);
+        expect(result.exitCode, 1, reason: '$extra');
+        expect(result.stderr, startsWith('Error: --stdin'), reason: '$extra');
+        expect(result.stdout, isEmpty, reason: '$extra');
       }
       expect(libFile('a.dart').readAsStringSync(), unsorted);
+    });
+
+    test('a workspace member outside packages/ is sorted, not echoed (#79)',
+        () async {
+      at('pubspec.yaml', 'name: demo\nworkspace:\n  - apps/mobile\n');
+      at('apps/mobile/pubspec.yaml', 'name: mobile\n');
+
+      final result =
+          await filter('apps/mobile/lib/a.dart', utf8.encode(unsorted));
+
+      expect(result.exitCode, 0, reason: result.stderr);
+      // Its own package, so `package:demo/` is another package's import.
+      expect(utf8.decode(result.stdout),
+          sorted.replaceFirst('// Project imports:', '// Package imports:'));
     });
 
     test('walks() agrees with the walk', () {
