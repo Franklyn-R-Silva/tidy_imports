@@ -105,9 +105,10 @@ files the same way; it is covered in [CI](ci.md#pre-commit).
 ## melos
 
 In a [melos](https://melos.invertase.dev) workspace, run the tool **once from
-the root**, not once per package: it walks `packages/` (and anything
-[`include_files`](configuration.md#the-configuration-block) adds, such as
-`apps/`) and sorts each file as the package of the nearest `pubspec.yaml` above
+the root**, not once per package: it walks `packages/` and every package the
+root pubspec's [`workspace:`](getting-started.md#monorepos-and-pub-workspaces)
+lists (and anything [`include_files`](configuration.md#the-configuration-block)
+adds) and sorts each file as the package of the nearest `pubspec.yaml` above
 it, with that package's [own config](configuration.md#in-a-monorepo) when it
 has one. [`--sort-pubspec`](cleanup.md#sorting-pubspecyaml) sorts the pubspec of
 each of those packages too. A run inside such a package and a run from the root

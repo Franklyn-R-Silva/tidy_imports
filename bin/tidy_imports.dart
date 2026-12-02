@@ -327,12 +327,14 @@ void main(List<String> args) {
 
   // File patterns are regular expressions; a malformed one is a user error,
   // not a crash.
+  final List<String> members;
   final Map<String, File> dartFiles;
   try {
+    members = _workspaceMembers(currentPath, pubspecYaml['workspace']);
     dartFiles = files.dartFiles(
       currentPath,
       argResults.rest,
-      includeFiles: config.includeFiles,
+      includeFiles: [...config.includeFiles, ..._under(members)],
     );
   } on FormatException catch (e) {
     stderr.writeln('Error: ${e.message}');
@@ -400,6 +402,7 @@ void main(List<String> args) {
       pubspecYaml,
       patterns: argResults.rest,
       includeFiles: config.includeFiles,
+      members: members,
       ignoreMatchers: ignoreMatchers,
       reportRoots: config.reportRoots,
       ignoredDependencies: config.ignoredDependencies,
@@ -847,6 +850,7 @@ int _report(
   YamlMap pubspec, {
   required List<String> patterns,
   required List<String> includeFiles,
+  required List<String> members,
   required List<RegExp> ignoreMatchers,
   required List<String> reportRoots,
   required List<String> ignoredDependencies,
@@ -861,7 +865,7 @@ int _report(
       currentPath,
       const [],
       extraDirectories: files.reportDirectories,
-      includeFiles: includeFiles,
+      includeFiles: [...includeFiles, ..._under(members)],
     );
   } on FileSystemException catch (e) {
     stderr.writeln(_unlistable(currentPath, e));
@@ -955,7 +959,7 @@ int _report(
     return 1;
   }
 
-  final packages = _subPackages(currentPath, scanned.keys);
+  final packages = _subPackages(currentPath, scanned.keys, members);
   final graph = ImportGraph.build(directives, packageName, packages: packages);
 
   // An entry point is unreferenced by definition. A package that is not an
@@ -1263,8 +1267,13 @@ void _printMetrics(
 /// A package `include_files` brings in (`apps/mobile/`) is found from the
 /// [scanned] files themselves, by the nearest pubspec above each one (#33).
 /// Files under the directories walked by default keep their old place: an
-/// `example/` app is an entry point, not a library to report dead files in.
-Map<String, String> _subPackages(String currentPath, Iterable<String> scanned) {
+/// `example/` app is an entry point, not a library to report dead files in —
+/// unless the root pubspec's `workspace:` lists it among the [members] (#79).
+Map<String, String> _subPackages(
+  String currentPath,
+  Iterable<String> scanned,
+  List<String> members,
+) {
   String relative(String dir) => files
       .toPosix(dir.replaceFirst(currentPath, ''))
       .replaceFirst(RegExp('^/'), '');
@@ -1278,6 +1287,10 @@ Map<String, String> _subPackages(String currentPath, Iterable<String> scanned) {
     final name = _pubspecName(entity.parent.path);
     if (name != null) found[relative(entity.parent.path)] = name;
   }
+  for (final dir in members) {
+    final name = _pubspecName('$currentPath/$dir');
+    if (name != null) found[dir] = name;
+  }
 
   final walked = {...files.standardDirectories, ...files.reportDirectories};
   final names = <String, String?>{};
@@ -1288,6 +1301,48 @@ Map<String, String> _subPackages(String currentPath, Iterable<String> scanned) {
   }
   return found;
 }
+
+/// The packages the root pubspec's `workspace:` lists (Dart 3.6+, #79), as
+/// project-relative directories: melos 7 and newer read the same list.
+///
+/// An entry is matched against the packages the sorter's own walk reaches,
+/// so a member behind a link, or above the project (`../shared`, which pub
+/// refuses too), is never one. An entry that names no package — missing, or
+/// with no pubspec — is left out without a word, as an `include_files` entry
+/// that matches nothing is; `dart pub get` already says that one.
+List<String> _workspaceMembers(String currentPath, Object? workspace) {
+  if (workspace is! List) return const [];
+  // shortcut: of the glob syntax pub reads since Dart 3.11 (`apps/*`), only
+  // `*` within one segment is: `**` reaches no deeper, and `?`, `[…]` and
+  // `{…}` are literal. Read entries with package:glob, as pub does, when a
+  // user's workspace needs more.
+  final entries = <RegExp>[];
+  for (final entry in workspace) {
+    if (entry is! String) continue;
+    final segments = [
+      for (final segment in entry.split('/'))
+        if (segment.isNotEmpty && segment != '.')
+          segment.split('*').map(RegExp.escape).join('[^/]*'),
+    ];
+    entries.add(RegExp('^${segments.join('/')}\$'));
+  }
+  if (entries.isEmpty) return const [];
+
+  final members = <String>[];
+  for (final pubspec in files.filesNamed(currentPath, '', 'pubspec.yaml')) {
+    final dir = files
+        .toPosix(pubspec.parent.path.replaceFirst(currentPath, ''))
+        .replaceFirst(RegExp('^/'), '');
+    if (entries.any((e) => e.hasMatch(dir))) members.add(dir);
+  }
+  return members;
+}
+
+/// [members] as `include_files` patterns: their files join the run through
+/// the walk `include_files` uses, so one under `packages/` or matched by an
+/// `include_files` entry too is still one file, sorted once.
+List<String> _under(List<String> members) =>
+    [for (final dir in members) '^/${RegExp.escape(dir)}/'];
 
 /// Says whether the configuration agrees with the lints in force, and with
 /// `dart format`, and — under [apply] — writes the keys that make it agree.

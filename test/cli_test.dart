@@ -430,6 +430,126 @@ tidy_imports:
     });
   });
 
+  group('workspace members (#79)', () {
+    File at(String path, [String content = unsorted]) =>
+        File('${temp.path}/$path')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(content);
+    // Sorted as a package of its own, `package:demo/` is another package.
+    final asPackage =
+        sorted.replaceFirst('// Project imports:', '// Package imports:');
+
+    test('a member outside packages/ is sorted once, as its own package', () {
+      const deps = 'dependencies:\n  b: any\n  a: any\n';
+      final mobile = at('apps/mobile/lib/a.dart');
+      final core = at('packages/core/lib/a.dart');
+      final pubspec = at('apps/mobile/pubspec.yaml', 'name: mobile\n$deps');
+      at('packages/core/pubspec.yaml', 'name: core\n');
+      libFile('main.dart').writeAsStringSync(unsorted);
+
+      // Also under packages/, and also matched by include_files: one file.
+      for (final include in ['', '  include_files: [^/apps/mobile/]\n']) {
+        at('pubspec.yaml', '''
+name: demo
+workspace:
+  - apps/mobile
+  - ./packages/core/
+tidy_imports:
+  sort_pubspec: true
+$include''');
+        for (final file in [mobile, core]) {
+          file.writeAsStringSync(unsorted);
+        }
+
+        final result = run();
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(result.stdout, contains('Sorting 3 dart files'));
+        expect(mobile.readAsStringSync(), asPackage);
+        expect(core.readAsStringSync(), asPackage);
+        expect(pubspec.readAsStringSync(),
+            'name: mobile\ndependencies:\n  a: any\n  b: any\n');
+      }
+    });
+
+    test('`*` is read; what names no package in the project is left out', () {
+      final outside = Directory.systemTemp.createTempSync('tidy_workspace_');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      File('${outside.path}/app/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: app\n');
+      final foreign = File('${outside.path}/app/lib/a.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(unsorted);
+      try {
+        Link('${temp.path}/linked').createSync(outside.path);
+      } on FileSystemException {
+        // Windows without developer mode: the entry is then simply missing.
+      }
+      final sibling = outside.path.split(Platform.pathSeparator).last;
+      at('pubspec.yaml', '''
+name: demo
+workspace:
+  - apps/*
+  - ../$sibling/app
+  - linked/app
+  - missing
+''');
+      at('apps/mobile/pubspec.yaml', 'name: mobile\n');
+      at('apps/web/pubspec.yaml', 'name: web\n');
+      final members = [at('apps/mobile/lib/a.dart'), at('apps/web/lib/a.dart')];
+      // A directory with no pubspec is no package, glob or not.
+      final loose = at('apps/notes/a.dart');
+
+      final result = run();
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stderr, isEmpty);
+      for (final file in members) {
+        expect(file.readAsStringSync(), asPackage, reason: file.path);
+      }
+      expect(loose.readAsStringSync(), unsorted);
+      expect(foreign.readAsStringSync(), unsorted);
+
+      final report = run(['--report', '--format=json']);
+      expect(report.exitCode, 0, reason: '${report.stderr}');
+      expect(
+        ((jsonDecode(report.stdout as String) as Map)['files'] as List)
+            .map((f) => f['path']),
+        unorderedEquals(['apps/mobile/lib/a.dart', 'apps/web/lib/a.dart']),
+      );
+    });
+
+    test('report resolves members, even one under a folder it reads', () {
+      at('pubspec.yaml',
+          'name: demo\nworkspace:\n  - apps/mobile\n  - example\n');
+      at('apps/mobile/pubspec.yaml', 'name: mobile\n');
+      at('apps/mobile/lib/main.dart',
+          "import 'package:mobile/src/a.dart';\nvoid main() {}\n");
+      at('apps/mobile/lib/src/a.dart', "import 'package:mobile/src/b.dart';\n");
+      at('apps/mobile/lib/src/b.dart', "import 'package:mobile/src/a.dart';\n");
+      at('apps/mobile/lib/src/dead.dart', 'class Dead {}\n');
+      // Not a member, an `example/` app would be an entry point whole.
+      at('example/pubspec.yaml', 'name: demo_example\n');
+      at('example/lib/main.dart',
+          "import 'package:demo_example/src/used.dart';\nvoid main() {}\n");
+      at('example/lib/src/used.dart', 'class Used {}\n');
+      at('example/lib/src/dead.dart', 'class Dead {}\n');
+
+      final result = run(['--report', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final report = jsonDecode(result.stdout as String) as Map;
+      expect(report['cycles'], [
+        ['apps/mobile/lib/src/a.dart', 'apps/mobile/lib/src/b.dart'],
+      ]);
+      expect(report['unreachable'], [
+        'apps/mobile/lib/src/dead.dart',
+        'example/lib/src/dead.dart',
+      ]);
+    });
+  });
+
   test('--test-imports splits project test doubles out', () {
     final file = libFile('main.dart')
       ..writeAsStringSync("import 'fake_repo.dart';\n"
