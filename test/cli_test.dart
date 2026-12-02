@@ -4,7 +4,7 @@ library;
 // Dart imports:
 import 'dart:convert';
 import 'dart:io';
-import 'dart:mirrors';
+import 'dart:mirrors'; // ignore: deprecated_member_use
 import 'dart:typed_data';
 
 // Package imports:
@@ -1821,6 +1821,8 @@ ignored_files:
   // bin/ reaches lib/ through direct imports, so a name the barrel leaves out
   // never fails a build: five drifted out of it unnoticed (#95).
   test('the barrel exports every public name in lib/ (#95)', () {
+    // shortcut: dart:mirrors is deprecated since Dart 3.14 but still runs in
+    // the VM; read lib/ with package:analyzer if a release removes it.
     final libraries = currentMirrorSystem().libraries;
     final barrel =
         libraries[Uri.parse('package:tidy_imports/tidy_imports.dart')]!;
