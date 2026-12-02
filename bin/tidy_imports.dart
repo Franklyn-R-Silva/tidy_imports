@@ -13,6 +13,7 @@ import 'package:tidy_imports/args.dart' as local_args;
 import 'package:tidy_imports/config.dart';
 import 'package:tidy_imports/config_edit.dart';
 import 'package:tidy_imports/dependencies.dart';
+import 'package:tidy_imports/diff.dart';
 import 'package:tidy_imports/doctor.dart';
 import 'package:tidy_imports/files.dart' as files;
 import 'package:tidy_imports/graph.dart';
@@ -50,12 +51,13 @@ void main(List<String> args) {
     ..addFlag('version', abbr: 'v', negatable: false)
     ..addFlag('exit-if-changed', negatable: false)
     ..addFlag('dry-run', negatable: false)
+    ..addFlag('diff', negatable: false)
     ..addFlag('report', negatable: false)
     ..addOption(
       'format',
-      allowed: const ['text', 'mermaid', 'dot', 'json'],
+      allowed: const ['text', 'mermaid', 'dot', 'json', 'sarif', 'github'],
       defaultsTo: 'text',
-      valueHelp: 'text|mermaid|dot|json',
+      valueHelp: 'text|mermaid|dot|json|sarif|github',
     )
     ..addOption('feature-depth', valueHelp: 'n')
     ..addFlag('doctor', negatable: false)
@@ -102,14 +104,57 @@ void main(List<String> args) {
     );
     exit(1);
   }
-  for (final option in const ['format', 'feature-depth']) {
-    if (argResults.wasParsed(option) && argResults['report'] != true) {
-      stderr.writeln(
-        'Error: --$option shapes what --report prints, so it only works with '
-        '--report.',
-      );
-      exit(1);
-    }
+  final report = argResults['report'] == true;
+  if (argResults.wasParsed('feature-depth') && !report) {
+    stderr.writeln(
+      'Error: --feature-depth shapes what --report prints, so it only works '
+      'with --report.',
+    );
+    exit(1);
+  }
+  // Each format belongs to a mode, and one asked of another is an error, never
+  // ignored: `github` marks the files the sort check finds unsorted, the rest
+  // render the report, `text` is the default of both. --doctor takes none.
+  final format = argResults['format'] as String;
+  final sortCheck =
+      argResults['exit-if-changed'] == true || argResults['dry-run'] == true;
+  final misplaced = switch (format) {
+    _ when !argResults.wasParsed('format') => null,
+    _ when doctor => '--format shapes what --report and the sort check print, '
+        'so it does not work with --doctor.',
+    'github' when report => '--format=github marks the files the sort check '
+        'finds unsorted, so it does not work with --report; --format=sarif '
+        'takes the report to GitHub.',
+    'github' when !sortCheck => '--format=github marks the files that need '
+        'sorting, so it only works with --exit-if-changed or --dry-run.',
+    'text' || 'github' => null,
+    _ => report
+        ? null
+        : '--format=$format shapes what --report prints, so it only works '
+            'with --report.',
+  };
+  if (misplaced != null) {
+    stderr.writeln('Error: $misplaced');
+    exit(1);
+  }
+  // `--diff` shows what a read-only sort would have written, so like the
+  // options above it is an error anywhere else, never silently ignored.
+  final showDiff = argResults['diff'] == true;
+  if (showDiff &&
+      argResults['dry-run'] != true &&
+      argResults['exit-if-changed'] != true) {
+    stderr.writeln(
+      'Error: --diff shows what --dry-run or --exit-if-changed would change, '
+      'so it only works with one of them.',
+    );
+    exit(1);
+  }
+  if (showDiff && (doctor || argResults['report'] == true)) {
+    stderr.writeln(
+      'Error: --diff shows what the sort would change, and '
+      '--${doctor ? 'doctor' : 'report'} does not sort.',
+    );
+    exit(1);
   }
 
   final currentPath = Directory.current.path;
@@ -327,12 +372,15 @@ void main(List<String> args) {
 
   // File patterns are regular expressions; a malformed one is a user error,
   // not a crash.
+  final List<String> members;
   final Map<String, File> dartFiles;
   try {
+    members = _workspaceMembers(currentPath, pubspecYaml['workspace']);
     dartFiles = files.dartFiles(
       currentPath,
       argResults.rest,
-      includeFiles: config.includeFiles,
+      includeFiles: [...config.includeFiles, ..._under(members)],
+      includeFrom: _includeFrom(config.includeFiles, members),
     );
   } on FormatException catch (e) {
     stderr.writeln('Error: ${e.message}');
@@ -377,7 +425,7 @@ void main(List<String> args) {
   // it runs on its own and writes nothing at all. It also discovers on its
   // own: the file set above is what the *sorter* touches, and using it as the
   // graph's node set deleted every edge leaving a filtered-out file.
-  if (argResults['report'] == true) {
+  if (report) {
     // Features are counted in folders, so anything but a whole number from 1
     // up is a user error, said the way a bad --group-by-folder-depth is.
     var featureDepth = config.featureDepth;
@@ -400,11 +448,13 @@ void main(List<String> args) {
       pubspecYaml,
       patterns: argResults.rest,
       includeFiles: config.includeFiles,
+      members: members,
       ignoreMatchers: ignoreMatchers,
       reportRoots: config.reportRoots,
+      forbiddenImports: config.forbiddenImports,
       ignoredDependencies: config.ignoredDependencies,
       failOnFindings: exitOnChange,
-      format: argResults['format'] as String,
+      format: format,
       featureDepth: featureDepth,
     ));
   }
@@ -493,6 +543,8 @@ void main(List<String> args) {
   var checked = 0;
   var generated = 0;
   final success = '✔'.green();
+  // Printed after the summary, so the tree above stays in one piece.
+  final diffs = StringBuffer();
 
   for (final filePath in dartFiles.keys) {
     final file = dartFiles[filePath];
@@ -541,6 +593,13 @@ void main(List<String> args) {
     final output = usesCrlf
         ? result.sortedFile.replaceAll('\n', '\r\n')
         : result.sortedFile;
+    if (showDiff) {
+      // `rewrite` keeps the byte order mark, so the file has it on both sides
+      // and a diff without it does not apply (#102).
+      final mark = files.byteOrderMark(file.readAsBytesSync());
+      diffs.write(unifiedDiff('$mark$rawContent', '$mark$output',
+          files.toPosix(filePath.replaceFirst(currentPath, '')).substring(1)));
+    }
     if (!readOnly) {
       // A read-only file used to end the whole run in a stack trace, leaving
       // every file after it unsorted. It is one error line now, like a file
@@ -592,6 +651,16 @@ void main(List<String> args) {
   // The header above counted them; say where the difference went (#82).
   final leftAlone = generated == 0 ? '' : ', $generated generated left alone';
   stdout.writeln('┗━━ $success $summary$folded$leftAlone in ${elapsed}s');
+  // One workflow command per file, so GitHub marks it in the pull request. The
+  // path is absolute: the runner makes it relative to the checkout, so a
+  // package in a subfolder is marked where it is.
+  final github = format == 'github';
+  if (github) {
+    for (final path in sortedFiles) {
+      stdout.writeln(githubError(
+          path, 'Imports are not sorted. Run dart run tidy_imports.'));
+    }
+  }
 
   // Optionally sort pubspec.yaml dependency sections (issue import_sorter#89):
   // the root's, and each covered sub-package's under its own config when it
@@ -617,6 +686,10 @@ void main(List<String> args) {
       failed++;
     } else if (sorted != original) {
       pubspecsUnsorted++;
+      if (showDiff) {
+        final mark = files.byteOrderMark(pubspecFile.readAsBytesSync());
+        diffs.write(unifiedDiff('$mark$original', '$mark$sorted', name));
+      }
       var written = true;
       if (!readOnly) {
         try {
@@ -632,9 +705,15 @@ void main(List<String> args) {
           exitOnChange ? 'Needs sorting:' : (dryRun ? 'Would sort' : 'Sorted');
       if (written) {
         stdout.writeln('$success $pubspecVerb $name dependencies');
+        if (github) {
+          stdout.writeln(githubError(pubspecFile.path,
+              'Dependencies are not sorted. Run dart run tidy_imports.'));
+        }
       }
     }
   }
+
+  stdout.write(diffs);
 
   if (failed > 0) {
     stderr.writeln('\n🚨 $failed file(s) could not be read or written.');
@@ -847,8 +926,10 @@ int _report(
   YamlMap pubspec, {
   required List<String> patterns,
   required List<String> includeFiles,
+  required List<String> members,
   required List<RegExp> ignoreMatchers,
   required List<String> reportRoots,
+  required List<ForbiddenImport> forbiddenImports,
   required List<String> ignoredDependencies,
   required bool failOnFindings,
   required String format,
@@ -861,7 +942,8 @@ int _report(
       currentPath,
       const [],
       extraDirectories: files.reportDirectories,
-      includeFiles: includeFiles,
+      includeFiles: [...includeFiles, ..._under(members)],
+      includeFrom: _includeFrom(includeFiles, members),
     );
   } on FileSystemException catch (e) {
     stderr.writeln(_unlistable(currentPath, e));
@@ -899,6 +981,10 @@ int _report(
       stdout.write(switch (format) {
         'json' => '${const JsonEncoder.withIndent('  ').convert(document)}\n',
         'dot' => toDot(empty, nodes: const [], cycles: const []),
+        'sarif' => '${const JsonEncoder.withIndent('  ').convert(
+            reportSarif(empty,
+                root: currentPath, cycles: const [], unreachable: const []),
+          )}\n',
         _ => toMermaid(empty, nodes: const [], cycles: const []),
       });
     }
@@ -914,8 +1000,14 @@ int _report(
   // exited by now, so this cannot throw.
   final scopeMatchers = files.filePatterns(currentPath, patterns);
   final List<RegExp> rootMatchers;
+  final rules = <(RegExp, RegExp)>[];
   try {
     rootMatchers = files.compilePatterns(reportRoots, 'report_roots entry');
+    for (final rule in forbiddenImports) {
+      final [from, to] = files
+          .compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
+      rules.add((from, to));
+    }
   } on FormatException catch (e) {
     stderr.writeln('Error: ${e.message}');
     return 1;
@@ -955,7 +1047,7 @@ int _report(
     return 1;
   }
 
-  final packages = _subPackages(currentPath, scanned.keys);
+  final packages = _subPackages(currentPath, scanned.keys, members);
   final graph = ImportGraph.build(directives, packageName, packages: packages);
 
   // An entry point is unreferenced by definition. A package that is not an
@@ -995,6 +1087,9 @@ int _report(
   final cycles = graph.cycles();
   final groups = cycles.where((g) => g.any(inScope)).toList();
   final dead = graph.unreachable(roots: roots).where(inScope).toList();
+  // Narrowed by the importer: the import is written in that file.
+  final forbidden =
+      graph.forbidden(rules).where((edge) => inScope(edge.$1)).toList();
 
   // The same directives, read against pubspec.yaml. A directory with a
   // pubspec of its own — a sub-package, an example app — answers to that one.
@@ -1022,7 +1117,8 @@ int _report(
     audit.testOnly,
   );
 
-  final findings = groups.length + dead.length + dependencies.findings;
+  final findings =
+      groups.length + forbidden.length + dead.length + dependencies.findings;
 
   // A drawing is of the library — what the architecture is made of. Tests,
   // tools and examples still count as importers above; drawn, they would bury
@@ -1038,6 +1134,16 @@ int _report(
         unreachable: dead,
         featureDepth: featureDepth,
         dependencies: dependencies.toJson(),
+        forbidden: forbidden,
+      )));
+    case 'sarif':
+      stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportSarif(
+        graph,
+        root: currentPath,
+        cycles: groups,
+        unreachable: dead,
+        forbidden: forbidden,
+        devOnly: dependencies.devOnly,
       )));
     case 'dot':
       stdout.write(toDot(
@@ -1046,6 +1152,7 @@ int _report(
         unreachable: dead.toSet(),
         featureDepth: featureDepth,
         cycles: cycles,
+        forbidden: forbidden.toSet(),
       ));
     case 'mermaid':
       final edges = drawnEdges(graph, drawn);
@@ -1061,12 +1168,14 @@ int _report(
         unreachable: dead.toSet(),
         featureDepth: featureDepth,
         cycles: cycles,
+        forbidden: forbidden.toSet(),
       ));
     default:
       _printReport(
         graph,
         files: directives.length,
         groups: groups,
+        forbidden: rules.isEmpty ? null : forbidden,
         dead: dead,
         dependencies: dependencies,
         scope: scope,
@@ -1089,6 +1198,7 @@ void _printReport(
   ImportGraph graph, {
   required int files,
   required List<List<String>> groups,
+  required List<(String, String)>? forbidden,
   required List<String> dead,
   required DependencyAudit dependencies,
   required List<String> scope,
@@ -1108,6 +1218,21 @@ void _printReport(
       final rest = group.length - walk.length;
       stdout.writeln('┃     ${walk.join(' → ')} → ${walk.first}'
           '${rest > 0 ? '  (+$rest more in this group)' : ''}');
+    }
+  }
+
+  // Null when no rule is configured: nothing was checked, so nothing is said.
+  if (forbidden != null) {
+    if (forbidden.isEmpty) {
+      stdout.writeln('┃  ${'✔'.green()} No import breaks a forbidden_imports '
+          'rule');
+    } else {
+      stdout.writeln('┃  ${'✖'.red()} ${forbidden.length} '
+          '${forbidden.length == 1 ? 'import breaks' : 'imports break'} a '
+          'forbidden_imports rule:');
+      for (final (from, to) in forbidden) {
+        stdout.writeln('┃     $from → $to');
+      }
     }
   }
 
@@ -1263,8 +1388,13 @@ void _printMetrics(
 /// A package `include_files` brings in (`apps/mobile/`) is found from the
 /// [scanned] files themselves, by the nearest pubspec above each one (#33).
 /// Files under the directories walked by default keep their old place: an
-/// `example/` app is an entry point, not a library to report dead files in.
-Map<String, String> _subPackages(String currentPath, Iterable<String> scanned) {
+/// `example/` app is an entry point, not a library to report dead files in —
+/// unless the root pubspec's `workspace:` lists it among the [members] (#79).
+Map<String, String> _subPackages(
+  String currentPath,
+  Iterable<String> scanned,
+  List<String> members,
+) {
   String relative(String dir) => files
       .toPosix(dir.replaceFirst(currentPath, ''))
       .replaceFirst(RegExp('^/'), '');
@@ -1278,6 +1408,10 @@ Map<String, String> _subPackages(String currentPath, Iterable<String> scanned) {
     final name = _pubspecName(entity.parent.path);
     if (name != null) found[relative(entity.parent.path)] = name;
   }
+  for (final dir in members) {
+    final name = _pubspecName('$currentPath/$dir');
+    if (name != null) found[dir] = name;
+  }
 
   final walked = {...files.standardDirectories, ...files.reportDirectories};
   final names = <String, String?>{};
@@ -1288,6 +1422,73 @@ Map<String, String> _subPackages(String currentPath, Iterable<String> scanned) {
   }
   return found;
 }
+
+/// The packages the root pubspec's `workspace:` lists (Dart 3.6+, #79), as
+/// project-relative directories: melos 7 and newer read the same list.
+///
+/// An entry is matched against the packages the sorter's own walk reaches in
+/// the top folder the entry starts in, so a member behind a link, or above
+/// the project (`../shared`, which pub refuses too), is never one; nor is the
+/// root (`.`). An entry that names no package — missing, or
+/// with no pubspec — is left out without a word, as an `include_files` entry
+/// that matches nothing is; `dart pub get` already says that one.
+List<String> _workspaceMembers(String currentPath, Object? workspace) {
+  if (workspace is! List) return const [];
+  // shortcut: of the glob syntax pub reads since Dart 3.11 (`apps/*`), only
+  // `*` within one segment is: `**` reaches no deeper, and `?`, `[…]` and
+  // `{…}` are literal. Read entries with package:glob, as pub does, when a
+  // user's workspace needs more.
+  final entries = <RegExp>[];
+  final tops = <RegExp>[];
+  for (final entry in workspace) {
+    if (entry is! String) continue;
+    final segments = [
+      for (final segment in entry.split('/'))
+        if (segment.isNotEmpty && segment != '.')
+          segment.split('*').map(RegExp.escape).join('[^/]*'),
+    ];
+    if (segments.isEmpty) continue;
+    entries.add(RegExp('^${segments.join('/')}\$'));
+    tops.add(RegExp('^${segments.first}\$'));
+  }
+
+  // Only the top folders an entry starts in are walked, skipped as the walk
+  // from the root skips them: the whole root holds folders no member is in,
+  // and one that cannot be listed (a Docker volume) failed every run (#103).
+  final members = <String>[];
+  if (entries.isEmpty) return members;
+  for (final top in Directory(currentPath).listSync(followLinks: false)) {
+    final name = files.toPosix(top.path).split('/').last;
+    if (top is! Directory ||
+        name.startsWith('.') ||
+        name == 'build' ||
+        !tops.any((t) => t.hasMatch(name))) {
+      continue;
+    }
+    for (final pubspec in files.filesNamed(currentPath, name, 'pubspec.yaml')) {
+      final dir = files
+          .toPosix(pubspec.parent.path.replaceFirst(currentPath, ''))
+          .replaceFirst(RegExp('^/'), '');
+      if (entries.any((e) => e.hasMatch(dir))) members.add(dir);
+    }
+  }
+  return members;
+}
+
+/// [members] as `include_files` patterns: their files join the run through
+/// the walk `include_files` uses, so one under `packages/` or matched by an
+/// `include_files` entry too is still one file, sorted once.
+List<String> _under(List<String> members) =>
+    [for (final dir in members) '^/${RegExp.escape(dir)}/'];
+
+/// Where the `include_files` walk starts: members alone need only their top
+/// folders, while an `include_files` entry may match anywhere, so it keeps the
+/// walk from the root. Walking every folder for members failed a run on one
+/// that cannot be listed, a Docker volume (#103).
+List<String> _includeFrom(List<String> includeFiles, List<String> members) =>
+    includeFiles.isNotEmpty
+        ? const ['']
+        : {for (final dir in members) dir.split('/').first}.toList();
 
 /// Says whether the configuration agrees with the lints in force, and with
 /// `dart format`, and — under [apply] — writes the keys that make it agree.

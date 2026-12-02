@@ -39,6 +39,7 @@ void main() {
 |---|---|
 | `TidyConfig.load(root, pubspecYaml)`, `.fromYaml(node)`, `.fromStandalone(node)` | The config reader. `TidyConfig.issues` is what was wrong with it, as finished sentences |
 | `CustomTier(name, pattern)` | One custom group |
+| `ForbiddenImport(from, to)` | One `forbidden_imports` rule, as written |
 | `setConfigKeys(source, values, standalone:)` | The line editor behind `--doctor --apply`: sets keys in a pubspec block or a standalone file, keeping comments and CRLF. `null` when the layout is not one it will edit |
 
 ## Lints
@@ -54,10 +55,12 @@ void main() {
 
 | Symbol | What it is |
 |---|---|
-| `ImportGraph.build(directivesByFile, packageName, {packages})` | The graph behind `--report`: `cycles()`, `cycleWalk()`, `unreachable()`, `unreferenced()`, `fanIn()`, `fanOut()`, `featureOf()`, `features()`, `coupling()` |
+| `ImportGraph.build(directivesByFile, packageName, {packages})` | The graph behind `--report`: `cycles()`, `cycleWalk()`, `unreachable()`, `unreferenced()`, `fanIn()`, `fanOut()`, `featureOf()`, `features()`, `coupling()`, `forbidden()` |
 | `resolveUri(uri, from:, packageName:, packages:)` | One URI to a project-relative path, or `null` when it points outside |
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)` | The JSON document, as a map, with `reportSchemaVersion` |
+| `reportSarif(graph, cycles:, unreachable:, devOnly:)` | The findings as a SARIF 2.1.0 log, as a map, for GitHub code scanning |
+| `githubError(file, message)` | One GitHub Actions `::error` annotation on line 1 of `file`, escaped |
 | `auditDependencies(pubspec, directivesByFile:, …)` | Unused, dev-only and test-only dependencies, as a `DependencyAudit` |
 | `isAppPackage(pubspec, files)` | Whether the package is an app (`publish_to: none` or a `lib/main.dart`) — what the audit and the dead-file roots decide from |
 
@@ -69,6 +72,7 @@ void main() {
 | `compilePatterns(patterns, label)`, `toPosix(path)` | The pattern and path helpers the CLI uses |
 | `filePatterns(root, args)`, `projectRelative(root, arg)` | Positional arguments as the CLI reads them: one naming an existing file matches that file alone, anything else is a regular expression |
 | `rewrite(file, text)` | Writes over a file, keeping its byte order mark; a write that fails puts the old bytes back before it throws |
+| `unifiedDiff(before, after, path)` | The diff behind `--diff`, shaped like `git diff`; empty when nothing changed |
 | `standardDirectories`, `reportDirectories` | Where the sorter and the report look |
 
 [`example/example.dart`](../example/example.dart) runs one demonstration per

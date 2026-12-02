@@ -49,8 +49,9 @@ is a dependency swap.
   `--relative-imports` for `prefer_relative_imports`, `--package-imports` for
   `always_use_package_imports`.
 - **A picture of your architecture** — [`--report`](#see-your-architecture)
-  finds import cycles, dead files and coupling between features, and draws it
-  all as Mermaid, DOT or JSON.
+  finds import cycles, dead files and coupling between features, checks the
+  boundaries you set in `forbidden_imports`, and draws it all as Mermaid, DOT
+  or JSON, or hands the findings to GitHub code scanning as SARIF.
 - **Your `pubspec.yaml`, checked against your imports** — dependencies nothing
   imports, dev dependencies your `lib/` quietly ships, and dependencies only
   your tests use.
@@ -269,7 +270,18 @@ flowchart LR
   class n6 dead
 ```
 
-`--format=dot` feeds Graphviz, and `--format=json` feeds your own tooling.
+`--format=dot` feeds Graphviz, `--format=json` your own tooling, and
+`--format=sarif` GitHub code scanning.
+A boundary such as "`domain/` does not import `data/`" is a rule, and every
+import that breaks it a finding:
+
+```yaml
+tidy_imports:
+  forbidden_imports:
+    - from: /domain/
+      to: /data/
+```
+
 `--report --exit-if-changed` fails CI on any finding.
 → [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md)
 
@@ -313,8 +325,8 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `-e`, `--emojis` · `--no-comments` · `--no-blank-lines` | Shape the labels and spacing |
 | `--no-separate-relative-imports` | Drop the blank line `dart format` 3.13+ writes (on by default) |
 | `--doctor` · `--apply` | Check the config against your lints · write the fixes |
-| `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT or JSON · feature size |
-| `--dry-run` · `--exit-if-changed` | Write nothing · fail when something would change |
+| `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT, JSON or SARIF · feature size |
+| `--dry-run` · `--exit-if-changed` · `--diff` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) · show the change as a diff |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 
@@ -340,7 +352,9 @@ jobs:
 
 Every check reads the whole project and names **every** problem before exiting
 `1`, so one run shows everything to fix. Every user error is one line on stderr,
-never a stack trace.
+never a stack trace. Add `--format=github` to the sort check and GitHub marks
+each unsorted file in the pull request; `--report --format=sarif` sends the
+findings to code scanning.
 
 ```yaml
 # .pre-commit-config.yaml
@@ -354,7 +368,7 @@ repos:
 The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 `tidy_imports` has to be in the project's `dev_dependencies`.
 
-→ [CI, exit codes, and the import graph in your job summary](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md)
+→ [CI, exit codes, pull request annotations, and the import graph in your job summary](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md)
 
 ## Documentation
 
@@ -365,7 +379,7 @@ The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 | [Shaping the output](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/output-shape.md) | Groups, custom tiers, exports, folders, test doubles |
 | [Agreeing with your lints](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/lint-agreement.md) | `--doctor`, `--flat`, relative and package imports, `dart format` |
 | [Cleaning up](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/cleanup.md) | Duplicates, unused imports, `pubspec.yaml` |
-| [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md) | Cycles, dead files, dependencies, coupling, Mermaid / DOT / JSON |
+| [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md) | Cycles, forbidden imports, dead files, dependencies, coupling, Mermaid / DOT / JSON |
 | [Tricky imports](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/tricky-imports.md) | Multi-line, conditional and commented directives |
 | [CI](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md) | GitHub Actions, exit codes, pre-commit |
 | [Editors, git hooks and melos](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/editors.md) | VS Code, Android Studio / IntelliJ, lefthook, melos |
@@ -442,8 +456,9 @@ Both rewrite only your own package's imports, and only under `lib/`.
 
 ### Does it work in a monorepo or a pub workspace?
 
-Packages under `packages/` are scanned on their own, a missing `pubspec.lock` is
-fine, and `include_files` adds folders kept anywhere else —
+Packages under `packages/` and those the root pubspec's `workspace:` lists are
+scanned on their own, a missing `pubspec.lock` is fine, and `include_files`
+adds folders kept anywhere else —
 [details](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#monorepos-and-pub-workspaces).
 Each file is sorted as the package of the nearest `pubspec.yaml` above it, so
 inside `packages/core/` a `package:core/…` import is a Project import. A

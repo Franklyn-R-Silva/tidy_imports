@@ -105,6 +105,117 @@ void main() {}
     expect(libFile('a.dart').readAsStringSync(), unsorted);
   });
 
+  test('--format=github marks each unsorted file for GitHub (#78)', () {
+    libFile('a.dart').writeAsStringSync(unsorted);
+    libFile('ok.dart').writeAsStringSync(sorted);
+
+    final result = run(['--exit-if-changed', '--format=github']);
+
+    expect(result.exitCode, 1);
+    final annotations = (result.stdout as String)
+        .split('\n')
+        .where((line) => line.startsWith('::'))
+        .toList();
+    expect(annotations, hasLength(1), reason: 'ok.dart is sorted');
+    expect(
+      annotations.single,
+      matches(RegExp(r'^::error file=.*lib[/\\]a\.dart,line=1::Imports are '
+          r'not sorted\. Run dart run tidy_imports\.$')),
+    );
+    expect(result.stdout, contains('Needs sorting: /lib/a.dart'),
+        reason: 'the log still names the file');
+  });
+
+  test('--format=github is refused where it has nothing to mark (#78)', () {
+    libFile('a.dart').writeAsStringSync(unsorted);
+
+    for (final (args, says) in [
+      (['--format=github'], '--exit-if-changed or --dry-run'),
+      (['--report', '--format=github'], '--format=sarif'),
+      (['--doctor', '--format=github'], '--doctor'),
+      (['--dry-run', '--format=sarif'], 'only works with --report'),
+    ]) {
+      final result = run(args);
+
+      expect(result.exitCode, 1, reason: '$args');
+      expect(result.stderr, contains(says), reason: '$args');
+    }
+    expect(libFile('a.dart').readAsStringSync(), unsorted);
+  });
+
+  test('--diff prints what --dry-run and --exit-if-changed would change', () {
+    libFile('a.dart').writeAsStringSync(unsorted);
+    libFile('b.dart').writeAsStringSync(sorted);
+    File('${temp.path}/pubspec.yaml')
+        .writeAsStringSync('name: demo\ndependencies:\n  b: any\n  a: any\n');
+
+    for (final mode in ['--dry-run', '--exit-if-changed']) {
+      final result = run([mode, '--diff', '--sort-pubspec']);
+
+      expect(result.exitCode, mode == '--dry-run' ? 0 : 1);
+      expect(
+        result.stdout,
+        contains('--- a/lib/a.dart\n'
+            '+++ b/lib/a.dart\n'
+            '@@ -1,4 +1,7 @@\n'
+            "-import 'package:demo/z.dart';\n"
+            '+// Dart imports:\n'
+            " import 'dart:io';\n"
+            ' \n'
+            '+// Project imports:\n'
+            "+import 'package:demo/z.dart';\n"
+            '+\n'
+            ' void main() {}\n'),
+      );
+      expect(result.stdout, isNot(contains('b.dart\n')));
+      expect(
+        result.stdout,
+        contains('--- a/pubspec.yaml\n'
+            '+++ b/pubspec.yaml\n'
+            '@@ -1,4 +1,4 @@\n'
+            ' name: demo\n'
+            ' dependencies:\n'
+            '-  b: any\n'
+            '   a: any\n'
+            '+  b: any\n'),
+      );
+      expect(libFile('a.dart').readAsStringSync(), unsorted);
+    }
+  });
+
+  test('--diff shows CRLF, a missing final newline and the BOM (#102)', () {
+    final file = libFile('main.dart')
+      ..writeAsBytesSync([
+        0xEF, 0xBB, 0xBF, //
+        ...utf8.encode(unsorted.trimRight().replaceAll('\n', '\r\n')),
+      ]);
+
+    final diff = run(['--dry-run', '--diff']).stdout as String;
+
+    expect(diff, contains('-void main() {}\n\\ No newline at end of file\n'));
+    expect(diff, contains('+void main() {}\r\n'));
+    // The file opens with the mark before and after, so both sides carry it.
+    expect(diff, contains("-\uFEFFimport 'package:demo/z.dart';\r\n"));
+    expect(diff, contains('+\uFEFF// Dart imports:\r\n'));
+    expect(file.readAsBytesSync().take(3), [0xEF, 0xBB, 0xBF]);
+  });
+
+  test('--diff without --dry-run or --exit-if-changed is an error', () {
+    final file = libFile('main.dart')..writeAsStringSync(unsorted);
+
+    for (final args in [
+      ['--diff'],
+      ['--report', '--exit-if-changed', '--diff'],
+      ['--doctor', '--dry-run', '--diff'],
+    ]) {
+      final result = run(args);
+
+      expect(result.exitCode, 1, reason: '$args');
+      expect(result.stderr, startsWith('Error: --diff'), reason: '$args');
+    }
+    expect(file.readAsStringSync(), unsorted);
+  });
+
   test('a file named as an argument is the only file sorted (#47)', () {
     File('${temp.path}/packages/app/pubspec.yaml')
       ..createSync(recursive: true)
@@ -428,6 +539,149 @@ tidy_imports:
       ]);
       expect(report['unreachable'], ['apps/mobile/lib/src/dead.dart']);
       expect(result.exitCode, 0, reason: '${result.stderr}');
+    });
+  });
+
+  group('workspace members (#79)', () {
+    File at(String path, [String content = unsorted]) =>
+        File('${temp.path}/$path')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(content);
+    // Sorted as a package of its own, `package:demo/` is another package.
+    final asPackage =
+        sorted.replaceFirst('// Project imports:', '// Package imports:');
+
+    test('a member outside packages/ is sorted once, as its own package', () {
+      const deps = 'dependencies:\n  b: any\n  a: any\n';
+      final mobile = at('apps/mobile/lib/a.dart');
+      final core = at('packages/core/lib/a.dart');
+      final pubspec = at('apps/mobile/pubspec.yaml', 'name: mobile\n$deps');
+      at('packages/core/pubspec.yaml', 'name: core\n');
+      libFile('main.dart').writeAsStringSync(unsorted);
+
+      // Also under packages/, and also matched by include_files: one file.
+      for (final include in ['', '  include_files: [^/apps/mobile/]\n']) {
+        at('pubspec.yaml', '''
+name: demo
+workspace:
+  - apps/mobile
+  - ./packages/core/
+tidy_imports:
+  sort_pubspec: true
+$include''');
+        for (final file in [mobile, core]) {
+          file.writeAsStringSync(unsorted);
+        }
+
+        final result = run();
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(result.stdout, contains('Sorting 3 dart files'));
+        expect(mobile.readAsStringSync(), asPackage);
+        expect(core.readAsStringSync(), asPackage);
+        expect(pubspec.readAsStringSync(),
+            'name: mobile\ndependencies:\n  a: any\n  b: any\n');
+      }
+    });
+
+    test('a folder no entry starts in is not walked (#103)', () {
+      final mobile = at('apps/mobile/lib/a.dart');
+      at('apps/mobile/pubspec.yaml', 'name: mobile\n');
+      at('pubspec.yaml', 'name: demo\nworkspace:\n  - apps/mobile\n  - .\n');
+      final locked = Directory('${temp.path}/db-data')..createSync();
+      Process.runSync('chmod', ['000', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+
+      for (final args in [
+        <String>[],
+        ['--report', '--format=json'],
+      ]) {
+        final result = run(args);
+
+        expect(result.exitCode, 0, reason: '$args ${result.stderr}');
+        expect(result.stderr, isNot(contains('could not list')));
+      }
+      expect(mobile.readAsStringSync(), asPackage);
+    },
+        // Windows has no chmod, and root lists a 000 directory anyway.
+        skip: Platform.isWindows ||
+            Process.runSync('id', ['-u']).stdout.toString().trim() == '0');
+
+    test('`*` is read; what names no package in the project is left out', () {
+      final outside = Directory.systemTemp.createTempSync('tidy_workspace_');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      File('${outside.path}/app/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: app\n');
+      final foreign = File('${outside.path}/app/lib/a.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(unsorted);
+      try {
+        Link('${temp.path}/linked').createSync(outside.path);
+      } on FileSystemException {
+        // Windows without developer mode: the entry is then simply missing.
+      }
+      final sibling = outside.path.split(Platform.pathSeparator).last;
+      at('pubspec.yaml', '''
+name: demo
+workspace:
+  - apps/*
+  - ../$sibling/app
+  - linked/app
+  - missing
+''');
+      at('apps/mobile/pubspec.yaml', 'name: mobile\n');
+      at('apps/web/pubspec.yaml', 'name: web\n');
+      final members = [at('apps/mobile/lib/a.dart'), at('apps/web/lib/a.dart')];
+      // A directory with no pubspec is no package, glob or not.
+      final loose = at('apps/notes/a.dart');
+
+      final result = run();
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stderr, isEmpty);
+      for (final file in members) {
+        expect(file.readAsStringSync(), asPackage, reason: file.path);
+      }
+      expect(loose.readAsStringSync(), unsorted);
+      expect(foreign.readAsStringSync(), unsorted);
+
+      final report = run(['--report', '--format=json']);
+      expect(report.exitCode, 0, reason: '${report.stderr}');
+      expect(
+        ((jsonDecode(report.stdout as String) as Map)['files'] as List)
+            .map((f) => f['path']),
+        unorderedEquals(['apps/mobile/lib/a.dart', 'apps/web/lib/a.dart']),
+      );
+    });
+
+    test('report resolves members, even one under a folder it reads', () {
+      at('pubspec.yaml',
+          'name: demo\nworkspace:\n  - apps/mobile\n  - example\n');
+      at('apps/mobile/pubspec.yaml', 'name: mobile\n');
+      at('apps/mobile/lib/main.dart',
+          "import 'package:mobile/src/a.dart';\nvoid main() {}\n");
+      at('apps/mobile/lib/src/a.dart', "import 'package:mobile/src/b.dart';\n");
+      at('apps/mobile/lib/src/b.dart', "import 'package:mobile/src/a.dart';\n");
+      at('apps/mobile/lib/src/dead.dart', 'class Dead {}\n');
+      // Not a member, an `example/` app would be an entry point whole.
+      at('example/pubspec.yaml', 'name: demo_example\n');
+      at('example/lib/main.dart',
+          "import 'package:demo_example/src/used.dart';\nvoid main() {}\n");
+      at('example/lib/src/used.dart', 'class Used {}\n');
+      at('example/lib/src/dead.dart', 'class Dead {}\n');
+
+      final result = run(['--report', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final report = jsonDecode(result.stdout as String) as Map;
+      expect(report['cycles'], [
+        ['apps/mobile/lib/src/a.dart', 'apps/mobile/lib/src/b.dart'],
+      ]);
+      expect(report['unreachable'], [
+        'apps/mobile/lib/src/dead.dart',
+        'example/lib/src/dead.dart',
+      ]);
     });
   });
 
@@ -1283,6 +1537,73 @@ tidy_imports:
       expect(run(['--report', '--exit-if-changed']).exitCode, 0);
     });
 
+    group('forbidden_imports', () {
+      void writeLayers({String to = '/data/'}) {
+        File('${temp.path}/pubspec.yaml').writeAsStringSync('''
+name: demo
+tidy_imports:
+  forbidden_imports:
+    - from: /domain/
+      to: $to
+''');
+        at('lib/domain/user.dart')
+            .writeAsStringSync("import '../data/user_dto.dart';\n");
+        at('lib/data/user_dto.dart').writeAsStringSync('class UserDto {}\n');
+      }
+
+      test('names a forbidden import, and fails --exit-if-changed on it', () {
+        writeLayers();
+
+        final result = run(['--report', '--exit-if-changed']);
+
+        expect(result.exitCode, 1, reason: '${result.stdout}');
+        expect(
+          result.stdout,
+          contains('1 import breaks a forbidden_imports rule:'),
+        );
+        expect(
+          result.stdout,
+          contains('lib/domain/user.dart → lib/data/user_dto.dart'),
+        );
+        expect(result.stdout, contains('1 finding'));
+      });
+
+      test('says so when every rule holds', () {
+        writeLayers(to: '/presentation/');
+
+        final result = run(['--report', '--exit-if-changed']);
+
+        expect(result.exitCode, 0, reason: '${result.stdout}');
+        expect(
+          result.stdout,
+          contains('No import breaks a forbidden_imports rule'),
+        );
+      });
+
+      test('is a JSON field and a red edge', () {
+        writeLayers();
+
+        final report = jsonDecode(out(['--report', '--format=json'])) as Map;
+        expect(report['forbidden'], [
+          {'from': 'lib/domain/user.dart', 'to': 'lib/data/user_dto.dart'},
+        ]);
+        expect(
+          out(['--report', '--format=mermaid']),
+          contains('linkStyle 0 stroke:#d33'),
+        );
+      });
+
+      test('an invalid pattern is an error line', () {
+        writeLayers(to: '"(data"');
+
+        final result = run(['--report']);
+
+        expect(result.exitCode, 1);
+        expect(result.stderr, contains('invalid forbidden_imports pattern'));
+        expect(result.stderr, isNot(contains('#0 ')), reason: 'no stack trace');
+      });
+    });
+
     test('names the most imported files and the features', () {
       at('lib/core/theme.dart').writeAsStringSync('class Theme {}\n');
       at('lib/auth/login.dart')
@@ -1346,6 +1667,32 @@ tidy_imports:
       expect(report['schemaVersion'], 1);
       expect(report['unreachable'], contains('lib/dead.dart'));
       expect(report['cycles'] as List, hasLength(1));
+    });
+
+    test('--format=sarif is a SARIF log, and keeps the exit code (#78)', () {
+      writeProject();
+
+      final result = run(['--report', '--format=sarif', '--exit-if-changed']);
+
+      expect(result.exitCode, 1, reason: 'the cycle and the dead file');
+      final log = jsonDecode(result.stdout as String) as Map;
+      expect(log['version'], '2.1.0');
+      final results = ((log['runs'] as List).single as Map)['results'] as List;
+      expect(
+        [for (final r in results.cast<Map>()) r['ruleId']],
+        // dead.dart, and model.dart with the part it carries.
+        ['import-cycle', ...List.filled(3, 'unreachable-file')],
+      );
+    });
+
+    test('--format=sarif with nothing to scan is still a log (#78)', () {
+      Directory('${temp.path}/lib').deleteSync(recursive: true);
+
+      final result = run(['--report', '--format=sarif']);
+
+      expect(result.exitCode, 0);
+      final log = jsonDecode(result.stdout as String) as Map;
+      expect(((log['runs'] as List).single as Map)['results'], isEmpty);
     });
 
     test('--feature-depth splits features one folder deeper', () {

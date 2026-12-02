@@ -30,6 +30,9 @@ const reportDirectories = ['example', 'tool', 'web', 'benchmark', 'hook'];
 /// paths including the leading slash (such as `/apps/mobile/lib/main.dart`).
 /// An empty list keeps the standard walk. Links, hidden directories and package
 /// build output stay excluded even when an inclusion pattern matches them.
+/// The walk for them starts in the [includeFrom] folders, the root by default:
+/// a caller that knows where its patterns lead walks less, and a folder
+/// elsewhere that cannot be listed does not fail the run (#103).
 ///
 /// Positional [args] are treated as regular expressions matched against the
 /// same project-relative path (#65): matched against the absolute path, a
@@ -41,6 +44,7 @@ Map<String, File> dartFiles(
   List<String> args, {
   List<String> extraDirectories = const [],
   List<String> includeFiles = const [],
+  List<String> includeFrom = const [''],
 }) {
   final includeMatchers = compilePatterns(includeFiles, 'include_files entry');
   final dartFiles = <String, File>{};
@@ -65,7 +69,9 @@ Map<String, File> dartFiles(
   // Inclusions add files outside the standard directories (issue #24).
   // Reuse the existing walk so hidden directories and build output stay out.
   if (includeMatchers.isNotEmpty) {
-    for (final entity in _readDir(currentPath, '')) {
+    for (final entity in [
+      for (final dir in includeFrom) ..._readDir(currentPath, dir),
+    ]) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (includeMatchers.any((m) => m.hasMatch(relative(entity.path)))) {
         dartFiles[entity.path] = entity;
@@ -156,12 +162,8 @@ List<File> filesNamed(String currentPath, String dir, String name) => [
 /// bytes go back before the error does.
 void rewrite(File file, String text) {
   final before = file.readAsBytesSync();
-  final bom = before.length >= 3 &&
-      before[0] == 0xEF &&
-      before[1] == 0xBB &&
-      before[2] == 0xBF;
   try {
-    file.writeAsStringSync(bom ? '\uFEFF$text' : text);
+    file.writeAsStringSync('${byteOrderMark(before)}$text');
   } on FileSystemException {
     try {
       file.writeAsBytesSync(before);
@@ -171,6 +173,15 @@ void rewrite(File file, String text) {
     rethrow;
   }
 }
+
+/// `'\uFEFF'` when [bytes] open with a UTF-8 byte order mark, else `''`: the
+/// mark `readAsStringSync` drops and [rewrite] puts back.
+String byteOrderMark(List<int> bytes) => bytes.length >= 3 &&
+        bytes[0] == 0xEF &&
+        bytes[1] == 0xBB &&
+        bytes[2] == 0xBF
+    ? '\uFEFF'
+    : '';
 
 /// [path] with Windows separators rewritten as `/`.
 ///

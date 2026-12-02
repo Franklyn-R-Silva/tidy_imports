@@ -548,6 +548,57 @@ void main() {
     });
   });
 
+  group('forbidden', () {
+    final graph = ImportGraph.build(
+      {
+        'lib/features/auth/login.dart': [
+          '../home/home.dart',
+          'session.dart',
+          '../../core/api.dart',
+        ],
+        'lib/features/auth/session.dart': [],
+        'lib/features/home/home.dart': ['../auth/login.dart'],
+        'lib/core/api.dart': [],
+        'test/login_test.dart': ['package:app/features/home/home.dart'],
+      },
+      'app',
+    );
+
+    test('lists every edge from a `from` file to a `to` file', () {
+      expect(
+        graph.forbidden([
+          (RegExp('^/lib/features/auth/'), RegExp('^/lib/features/(?!auth/)')),
+        ]),
+        [('lib/features/auth/login.dart', 'lib/features/home/home.dart')],
+      );
+    });
+
+    test('reads the path with a leading slash, as ignored_files does', () {
+      expect(
+        graph.forbidden([(RegExp('^/test/'), RegExp('^/lib/'))]),
+        [('test/login_test.dart', 'lib/features/home/home.dart')],
+      );
+    });
+
+    test('lists an edge two rules forbid once, in path order', () {
+      expect(
+        graph.forbidden([
+          (RegExp('/features/'), RegExp('/home/')),
+          (RegExp('/features/'), RegExp('/features/')),
+        ]),
+        [
+          ('lib/features/auth/login.dart', 'lib/features/auth/session.dart'),
+          ('lib/features/auth/login.dart', 'lib/features/home/home.dart'),
+          ('lib/features/home/home.dart', 'lib/features/auth/login.dart'),
+        ],
+      );
+    });
+
+    test('forbids nothing without a rule', () {
+      expect(graph.forbidden(const []), isEmpty);
+    });
+  });
+
   group('exports', () {
     final graph = ImportGraph.build(
       {
@@ -620,6 +671,22 @@ void main() {
       expect(dot.trimRight(), endsWith('}'));
     });
 
+    test('a forbidden edge is red in Mermaid and DOT', () {
+      const forbidden = {('lib/b/y.dart', 'lib/b/z.dart')};
+
+      expect(
+        toMermaid(graph, nodes: nodes, forbidden: forbidden),
+        contains('  linkStyle 0,1,2 stroke:#d33,stroke-width:2px\n'),
+        reason: 'the cycle x <-> y, and y -> z',
+      );
+      expect(
+        toDot(graph, nodes: nodes, forbidden: forbidden),
+        contains(
+          '"lib/b/y.dart" -> "lib/b/z.dart" [color="#dd3333", penwidth=2];',
+        ),
+      );
+    });
+
     test('DOT escapes quotes and backslashes', () {
       const odd = ImportGraph({r'lib/a"b\c.dart': {}});
 
@@ -680,6 +747,119 @@ void main() {
 
       expect(report['files'] as List, hasLength(1));
       expect(report['unreachable'], isEmpty);
+    });
+
+    test('SARIF carries a result per finding, each on a rule (#78)', () {
+      final log = jsonDecode(
+        jsonEncode(
+          reportSarif(
+            graph,
+            root: '/repo/app',
+            cycles: graph.cycles(),
+            unreachable: ['lib/dead.dart'],
+            forbidden: [('lib/b/y.dart', 'lib/b/z.dart')],
+            devOnly: {
+              'mocktail': ['lib/a/x.dart', 'lib/b/z.dart'],
+            },
+          ),
+        ),
+      ) as Map<String, Object?>;
+
+      expect(log['version'], '2.1.0');
+      expect(log[r'$schema'], contains('sarif-2.1.0'));
+      final run = (log['runs'] as List).single as Map<String, Object?>;
+      final driver = (run['tool'] as Map)['driver'] as Map<String, Object?>;
+      expect(driver['name'], 'tidy_imports');
+      final rules = (driver['rules'] as List).cast<Map<String, Object?>>();
+      for (final rule in rules) {
+        // What code scanning refuses a rule without.
+        expect(rule.keys,
+            containsAll(['id', 'shortDescription', 'fullDescription', 'help']));
+      }
+
+      final results = (run['results'] as List).cast<Map<String, Object?>>();
+      String uri(Map<String, Object?> result) =>
+          ((((result['locations'] as List).single as Map)['physicalLocation']
+              as Map)['artifactLocation'] as Map)['uri'] as String;
+      // Absolute, so upload-sarif places a package in a subfolder right.
+      String at(String file) => '${Uri.file('/repo/app/$file')}';
+      expect(
+        [for (final r in results) '${r['ruleId']} ${uri(r)}'],
+        [
+          'import-cycle ${at('lib/a/x.dart')}',
+          'unreachable-file ${at('lib/dead.dart')}',
+          'forbidden-import ${at('lib/b/y.dart')}',
+          'dev-only-import ${at('lib/a/x.dart')}',
+          'dev-only-import ${at('lib/b/z.dart')}',
+        ],
+      );
+      expect(
+        (results.first['message'] as Map)['text'],
+        'These files import each other: '
+        'lib/a/x.dart → lib/b/y.dart → lib/a/x.dart.',
+      );
+      expect((results.last['message'] as Map)['text'], startsWith('mocktail '));
+      final ids = {for (final rule in rules) rule['id']};
+      expect(results.map((r) => r['ruleId']), everyElement(isIn(ids)));
+    });
+
+    test('SARIF writes a path as a file URI, escaped', () {
+      const odd = ImportGraph({'lib/my file#1.dart': {}});
+
+      final log = reportSarif(
+        odd,
+        root: '/repo',
+        cycles: const [],
+        unreachable: ['lib/my file#1.dart'],
+      );
+
+      expect(
+        jsonEncode(log),
+        contains(
+            '"artifactLocation":{"uri":"${Uri.file('/repo/lib/my file#1.dart')}"}'),
+      );
+    });
+
+    test('a GitHub annotation escapes what would end its fields (#78)', () {
+      expect(
+        githubError('lib/a.dart', 'Imports are not sorted.'),
+        '::error file=lib/a.dart,line=1::Imports are not sorted.',
+      );
+      expect(
+        githubError('C:\\p,q\\100%.dart', 'two\r\nlines: 5%, done'),
+        '::error file=C%3A\\p%2Cq\\100%25.dart,line=1::'
+        'two%0D%0Alines: 5%25, done',
+      );
+    });
+
+    test('JSON lists forbidden imports, and an empty list without any', () {
+      Object? forbiddenOf(Map<String, Object?> report) =>
+          (jsonDecode(jsonEncode(report)) as Map)['forbidden'];
+
+      expect(
+        forbiddenOf(reportJson(
+          graph,
+          packageName: 'app',
+          files: nodes,
+          cycles: const [],
+          unreachable: const [],
+          forbidden: [('lib/b/y.dart', 'lib/b/z.dart')],
+        )),
+        [
+          {'from': 'lib/b/y.dart', 'to': 'lib/b/z.dart'},
+        ],
+      );
+      expect(
+        forbiddenOf(reportJson(
+          graph,
+          packageName: 'app',
+          files: nodes,
+          cycles: const [],
+          unreachable: const [],
+        )),
+        isEmpty,
+        reason: 'the key is always there, so a consumer need not test for it',
+      );
     });
   });
 }

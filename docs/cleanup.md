@@ -53,7 +53,8 @@ It needs the Dart SDK on `PATH` and a project that resolves — run `dart pub ge
 first — and it costs a full analyzer pass, which is the other reason it is
 opt-in. Under `--dry-run` and `--exit-if-changed` nothing is written: `dart fix`
 runs in its own dry-run mode, and `--exit-if-changed` fails when it finds an
-unused import, just as it does for a file that needs sorting.
+unused import, just as it does for a file that needs sorting. `--diff` shows
+the sort, not these: `dart fix` lists the files and the fixes it would make.
 
 `dart fix` takes a single directory, so `--remove-unused` always covers the
 whole project: file patterns and `ignored_files` narrow the sort, not this. A
@@ -70,7 +71,8 @@ dart run tidy_imports --sort-pubspec
 ```
 
 In a monorepo the pubspec of each package whose Dart files the run covers —
-under `packages/`, or brought in by `include_files` — is sorted too, so a run
+under `packages/`, listed in the root pubspec's `workspace:`, or brought in by
+`include_files` — is sorted too, so a run
 from the root and a run inside the package (the way melos runs it) agree. A
 package with [a config of its own](configuration.md#in-a-monorepo) follows its
 own `sort_pubspec`; the others follow the root's. A package the run leaves out,
