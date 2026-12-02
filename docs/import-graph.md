@@ -203,6 +203,7 @@ the file. `--exit-if-changed` keeps its exit code in every format.
 | `mermaid` | A README, an issue, a pull request — GitHub draws it inline | Files under `lib/`, boxed by feature |
 | `dot` | `dot -Tsvg`, for a graph too big for Mermaid | The same drawing, features as clusters |
 | `json` | Tooling, dashboards, your own checks | Everything, with a `schemaVersion` |
+| `sarif` | GitHub code scanning, or any SARIF viewer | The findings, one result each |
 
 ### Mermaid
 
@@ -310,6 +311,19 @@ dart run tidy_imports --report --format=json > imports.json
 `schemaVersion` changes only when a field changes meaning or goes away; a new
 field is not a new version.
 
+### SARIF
+
+```sh
+dart run tidy_imports --report --format=sarif > tidy_imports.sarif
+```
+
+A [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
+log of the [findings](#findings), each result under one of four rules:
+`import-cycle` (an error), `forbidden-import` (an error, on the importing
+file), `unreachable-file` (a warning) and `dev-only-import` (an error). Unused and test-only dependencies are warnings
+and stay out of it. [CI](ci.md#findings-in-code-scanning) uploads it to GitHub
+code scanning.
+
 > **Windows PowerShell 5.1** writes `>` redirects as UTF-16. Use
 > `| Out-File -Encoding utf8 imports.json`, or PowerShell 7, or Git Bash.
 
@@ -350,7 +364,7 @@ Exits 1 on any finding — never on a warning — with a line on stderr saying w
 forbidden import or a dev-only import introduced by a pull request fails the
 build instead of settling in. A run that finds no Dart files at all also exits 1 here: a gate
 that inspected nothing must not pass. See [CI](ci.md) for putting the Mermaid
-graph in the job summary.
+graph in the job summary, and the findings in code scanning.
 
 ## What it cannot see
 

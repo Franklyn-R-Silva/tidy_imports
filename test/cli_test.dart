@@ -104,6 +104,44 @@ void main() {}
     expect(libFile('a.dart').readAsStringSync(), unsorted);
   });
 
+  test('--format=github marks each unsorted file for GitHub (#78)', () {
+    libFile('a.dart').writeAsStringSync(unsorted);
+    libFile('ok.dart').writeAsStringSync(sorted);
+
+    final result = run(['--exit-if-changed', '--format=github']);
+
+    expect(result.exitCode, 1);
+    final annotations = (result.stdout as String)
+        .split('\n')
+        .where((line) => line.startsWith('::'))
+        .toList();
+    expect(annotations, hasLength(1), reason: 'ok.dart is sorted');
+    expect(
+      annotations.single,
+      matches(RegExp(r'^::error file=.*lib[/\\]a\.dart,line=1::Imports are '
+          r'not sorted\. Run dart run tidy_imports\.$')),
+    );
+    expect(result.stdout, contains('Needs sorting: /lib/a.dart'),
+        reason: 'the log still names the file');
+  });
+
+  test('--format=github is refused where it has nothing to mark (#78)', () {
+    libFile('a.dart').writeAsStringSync(unsorted);
+
+    for (final (args, says) in [
+      (['--format=github'], '--exit-if-changed or --dry-run'),
+      (['--report', '--format=github'], '--format=sarif'),
+      (['--doctor', '--format=github'], '--doctor'),
+      (['--dry-run', '--format=sarif'], 'only works with --report'),
+    ]) {
+      final result = run(args);
+
+      expect(result.exitCode, 1, reason: '$args');
+      expect(result.stderr, contains(says), reason: '$args');
+    }
+    expect(libFile('a.dart').readAsStringSync(), unsorted);
+  });
+
   test('--diff prints what --dry-run and --exit-if-changed would change', () {
     libFile('a.dart').writeAsStringSync(unsorted);
     libFile('b.dart').writeAsStringSync(sorted);
@@ -1628,6 +1666,32 @@ tidy_imports:
       expect(report['schemaVersion'], 1);
       expect(report['unreachable'], contains('lib/dead.dart'));
       expect(report['cycles'] as List, hasLength(1));
+    });
+
+    test('--format=sarif is a SARIF log, and keeps the exit code (#78)', () {
+      writeProject();
+
+      final result = run(['--report', '--format=sarif', '--exit-if-changed']);
+
+      expect(result.exitCode, 1, reason: 'the cycle and the dead file');
+      final log = jsonDecode(result.stdout as String) as Map;
+      expect(log['version'], '2.1.0');
+      final results = ((log['runs'] as List).single as Map)['results'] as List;
+      expect(
+        [for (final r in results.cast<Map>()) r['ruleId']],
+        // dead.dart, and model.dart with the part it carries.
+        ['import-cycle', ...List.filled(3, 'unreachable-file')],
+      );
+    });
+
+    test('--format=sarif with nothing to scan is still a log (#78)', () {
+      Directory('${temp.path}/lib').deleteSync(recursive: true);
+
+      final result = run(['--report', '--format=sarif']);
+
+      expect(result.exitCode, 0);
+      final log = jsonDecode(result.stdout as String) as Map;
+      expect(((log['runs'] as List).single as Map)['results'], isEmpty);
     });
 
     test('--feature-depth splits features one folder deeper', () {
