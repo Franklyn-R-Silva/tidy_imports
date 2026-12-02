@@ -58,5 +58,6 @@ export 'files.dart'
         reportDirectories,
         rewrite,
         standardDirectories,
-        toPosix;
+        toPosix,
+        walks;
 export 'pubspec_sort.dart' show sortPubspec;

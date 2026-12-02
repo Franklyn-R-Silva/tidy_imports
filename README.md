@@ -327,6 +327,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--doctor` · `--apply` | Check the config against your lints · write the fixes |
 | `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT, JSON or SARIF · feature size |
 | `--dry-run` · `--exit-if-changed` · `--diff` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) · show the change as a diff |
+| `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 
