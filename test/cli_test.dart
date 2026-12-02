@@ -1394,6 +1394,27 @@ tidy_imports:
               'so y.dart is not dead');
     });
 
+    test('--exit-if-changed fails when nothing is left in scope (#111)', () {
+      libFile('main.dart').writeAsStringSync('void main() {}\n');
+      at('tool/gen.dart').writeAsStringSync('void main() {}\n');
+
+      final typo = run(['--report', '--exit-if-changed', 'lib/fetaures/']);
+      expect(typo.exitCode, 1, reason: '${typo.stdout}');
+      expect(typo.stderr, contains('no file in scope'));
+
+      File('${temp.path}/pubspec.yaml').writeAsStringSync(
+        'name: demo\ntidy_imports:\n  ignored_files:\n    - .\n',
+      );
+      expect(run(['--report', '--exit-if-changed']).exitCode, 1);
+
+      // A file named on its own that the report leaves out is an answer, as
+      // it is for the sort (#91).
+      expect(
+        run(['--report', '--exit-if-changed', 'tool/gen.dart']).exitCode,
+        0,
+      );
+    });
+
     test('an importer under example/ keeps a lib/ file alive', () {
       File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n');
       libFile('demo.dart').writeAsStringSync('class Demo {}\n');
