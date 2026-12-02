@@ -280,8 +280,9 @@ dart run tidy_imports --report --format=sarif > tidy_imports.sarif
 A [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
 log of the [findings](#findings), each result under one of three rules:
 `import-cycle` (an error), `unreachable-file` (a warning) and
-`dev-only-import` (an error). Warnings stay out. [CI](ci.md#findings-in-code-scanning)
-uploads it to GitHub code scanning.
+`dev-only-import` (an error). Unused and test-only dependencies are warnings
+and stay out of it. [CI](ci.md#findings-in-code-scanning) uploads it to GitHub
+code scanning.
 
 > **Windows PowerShell 5.1** writes `>` redirects as UTF-16. Use
 > `| Out-File -Encoding utf8 imports.json`, or PowerShell 7, or Git Bash.
