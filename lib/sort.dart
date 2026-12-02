@@ -292,8 +292,12 @@ ImportSortData sortImports(
       while (start < lines.length) {
         final current = lines[start];
         // `dart format` wraps a long annotation over several lines (#49).
+        // A header of ours is never part of a note: taken along, it was
+        // written once more above the import the note sat on (#115).
         final step = _isIgnorePragma(current) ||
-                (attaching && _isAttachedComment(current))
+                (attaching &&
+                    _isAttachedComment(current) &&
+                    !strippable.contains(current))
             ? 1
             : inBlock && current.startsWith('@')
                 ? _annotationSpan(lines, start)

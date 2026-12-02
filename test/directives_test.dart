@@ -633,6 +633,41 @@ void main() {}
       );
     });
 
+    test('a note above a group header does not take the header along (#115)',
+        () {
+      final lines = [
+        "import 'dart:io';",
+        '',
+        '// TODO: drop b.dart',
+        '// Project imports:',
+        "import 'b.dart';",
+        "import 'a.dart';",
+        '',
+        'void main() {}',
+      ];
+
+      final result =
+          sortImports(lines, 'demo', false, false, false, attachComments: true);
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'a.dart';
+import 'b.dart';
+
+// TODO: drop b.dart
+
+void main() {}
+''',
+        reason: 'the header was attached to b.dart as part of the note and '
+            'written a second time in the middle of the group',
+      );
+    });
+
     test('re-running an attached file makes no change', () {
       const sorted = '''
 // Dart imports:

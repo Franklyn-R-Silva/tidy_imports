@@ -190,13 +190,14 @@ import 'package:dio/dio.dart';            import 'package:http/http.dart';
 Without it the note is not part of the directive, so rebuilding the block
 leaves it below the sorted imports, where it now explains whatever follows it.
 
-Three comments are never attached, in either mode:
+Four comments are never attached, in either mode:
 
 | Comment | Where it stays | Why |
 |---|---|---|
 | The note above the **first** directive | On top | It is the file's header — a licence, an authorship note |
 | `// ignore_for_file:` | On top | It applies to the whole file |
 | `///` doc comments | Where they are | They document a declaration, never a directive |
+| A note above a group header (`// Project imports:`) | Below the block | It sits above the group, not above an import |
 
 Under `--flat` or `--no-comments` no header sits above the block. So when the
 import that sorts first has a note or an annotation above it, those lines go
