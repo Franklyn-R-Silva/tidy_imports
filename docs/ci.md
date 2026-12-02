@@ -2,15 +2,37 @@
 
 ## GitHub Actions
 
+A whole workflow, ready to drop into `.github/workflows/imports.yml`:
+
 ```yaml
-- name: Imports are sorted
-  run: dart run tidy_imports --exit-if-changed
+name: imports
+on: [push, pull_request]
 
-- name: The configuration agrees with the lints
-  run: dart run tidy_imports --doctor --exit-if-changed
+jobs:
+  imports:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
 
-- name: No import cycles, dead files or dev-only imports
-  run: dart run tidy_imports --report --exit-if-changed
+      - name: Imports are sorted
+        run: dart run tidy_imports --exit-if-changed
+
+      - name: The configuration agrees with the lints
+        run: dart run tidy_imports --doctor --exit-if-changed
+
+      - name: No import cycles, dead files or dev-only imports
+        run: dart run tidy_imports --report --exit-if-changed
+```
+
+In a Flutter app, swap the Dart setup for Flutter's: `dart pub get` cannot
+resolve `sdk: flutter` without the Flutter SDK. The `dart` it ships runs the
+same steps.
+
+```yaml
+      - uses: subosito/flutter-action@v2
+      - run: flutter pub get
 ```
 
 `--exit-if-changed` checks the **whole project in one pass** and names
@@ -67,8 +89,9 @@ repos:
 The README carries the current tag, kept in step with each release.
 
 The hook runs `dart run tidy_imports` on the staged Dart files, never in
-parallel, from the repository root, which has to hold `pubspec.yaml`. When it
-sorts a file, pre-commit fails the commit; stage the result and commit again.
+parallel, from the repository root, which has to hold a `pubspec.yaml` with
+`tidy_imports` in its `dev_dependencies`. When it sorts a file, pre-commit
+fails the commit; stage the result and commit again.
 `flutter-import-sorter` is the same hook under its old name, kept so existing
 configs still work.
 
