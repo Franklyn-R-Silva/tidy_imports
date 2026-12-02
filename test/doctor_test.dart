@@ -158,6 +158,28 @@ linter:
       expect(lints.has('directives_ordering'), isFalse);
     });
 
+    test('analyzer errors: false or IGNORE switches a rule off too (#107)', () {
+      for (final value in ['false', 'IGNORE']) {
+        final lints = lintsOf({
+          '/p/analysis_options.yaml': '''
+analyzer:
+  errors:
+    directives_ordering: $value
+linter:
+  rules:
+    - directives_ordering
+''',
+        });
+
+        expect(
+          lints.has('directives_ordering'),
+          isFalse,
+          reason: 'the analyzer lowercases the value and reads `false` as '
+              '`ignore`, so `$value` leaves the lint silent',
+        );
+      }
+    });
+
     test('an include that does not resolve is a problem, not a crash', () {
       final lints = lintsOf({
         '/p/analysis_options.yaml': '''
