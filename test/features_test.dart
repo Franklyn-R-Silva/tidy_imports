@@ -573,6 +573,29 @@ dependencies:
       );
     });
 
+    test('a quoted name sorts by the name, not the quote (#112)', () {
+      const sorted = 'name: demo\n'
+          'dependencies:\n'
+          '  meta: any\n'
+          '  "path": any\n'
+          "  'yaml': any\n";
+
+      expect(
+        sortPubspec(sorted),
+        sorted,
+        reason: 'the sort_pub_dependencies lint reads the name inside the '
+            'quotes, and moving it to the top is the order it reports',
+      );
+      expect(
+        sortPubspec('name: demo\n'
+            'dependencies:\n'
+            "  'yaml': any\n"
+            '  "path": any\n'
+            '  meta: any\n'),
+        sorted,
+      );
+    });
+
     test('a comment after the section header does not hide the section', () {
       const input = 'name: demo\n'
           'dependencies: # runtime\n'
