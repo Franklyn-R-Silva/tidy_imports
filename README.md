@@ -1,12 +1,4 @@
-```txt
-
-████████╗██╗██████╗░██╗░░░██╗  ██╗███╗░░░███╗██████╗░░█████╗░██████╗░████████╗░██████╗
-╚══██╔══╝██║██╔══██╗╚██╗░██╔╝  ██║████╗░████║██╔══██╗██╔══██╗██╔══██╗╚══██╔══╝██╔════╝
-░░░██║░░░██║██║░░██║░╚████╔╝░  ██║██╔████╔██║██████╔╝██║░░██║██████╔╝░░░██║░░░╚█████╗░
-░░░██║░░░██║██║░░██║░░╚██╔╝░░  ██║██║╚██╔╝██║██╔═══╝░██║░░██║██╔══██╗░░░██║░░░░╚═══██╗
-░░░██║░░░██║██████╔╝░░░██║░░░  ██║██║░╚═╝░██║██║░░░░░╚█████╔╝██║░░██║░░░██║░░░██████╔╝
-░░░╚═╝░░░╚═╝╚═════╝░░░░╚═╝░░░  ╚═╝╚═╝░░░░░╚═╝╚═╝░░░░░░╚════╝░╚═╝░░╚═╝░░░╚═╝░░░╚═════╝░
-```
+# tidy_imports
 
 [![pub version](https://img.shields.io/pub/v/tidy_imports)](https://pub.dev/packages/tidy_imports)
 [![pub points](https://img.shields.io/pub/points/tidy_imports?label=pub%20points&color=brightgreen)](https://pub.dev/packages/tidy_imports/score)
@@ -16,16 +8,24 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17138/badge)](https://www.bestpractices.dev/projects/17138)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A Dart CLI tool that automatically organizes your import statements — sorted
-alphabetically and grouped by origin (Dart, Flutter, package, project).
+**Sort and group the imports of every Dart and Flutter file with one command,
+in the order `dart format` and your lints expect, and fail CI or a commit when
+they drift.**
 
-Spiritual successor to [import_sorter](https://github.com/fluttercommunity/import_sorter),
-rebuilt for Dart 3+ with bug fixes, new flags, custom import tiers, `pubspec.yaml`
-sorting, and monorepo support.
+```sh
+dart pub add dev:tidy_imports      # or: flutter pub add dev:tidy_imports
+dart run tidy_imports
+```
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/screenshots/demo.gif" alt="tidy_imports turning a jumbled import list into labelled, sorted groups" width="720">
+  <img src="https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/screenshots/before_after.png" alt="A jumbled Dart import list next to the same list sorted by tidy_imports into labelled Dart, Flutter, package and project groups" width="720">
 </p>
+
+Spiritual successor to [import_sorter](https://github.com/fluttercommunity/import_sorter),
+rebuilt for Dart 3+ with the same default output, plus bug fixes, new flags,
+custom import tiers, `pubspec.yaml` sorting and monorepo support —
+[switching](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/migrating-from-import_sorter.md)
+is a dependency swap.
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
@@ -113,6 +113,15 @@ import 'widgets/user_card.dart';
 
 Only the directives move. Nothing below them is touched, and nothing is deleted
 unless you ask.
+
+<details>
+<summary>Watch a run in the terminal</summary>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/screenshots/demo.gif" alt="Running dart run tidy_imports in a terminal: the import block of a Flutter file is sorted and grouped in place" width="720">
+</p>
+
+</details>
 
 Then `dart run tidy_imports --doctor` checks the setup against
 [your lints](#agree-with-your-lints) (`--apply` writes what it suggests), and
@@ -314,10 +323,19 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 ## CI
 
 ```yaml
-# .github/workflows/ci.yml
-- run: dart run tidy_imports --exit-if-changed           # imports are sorted
-- run: dart run tidy_imports --doctor --exit-if-changed  # config agrees with the lints
-- run: dart run tidy_imports --report --exit-if-changed  # no cycles, dead files, dev-only imports
+# .github/workflows/imports.yml
+name: imports
+on: [push, pull_request]
+jobs:
+  imports:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1   # Flutter app: subosito/flutter-action@v2
+      - run: dart pub get                # Flutter app: flutter pub get
+      - run: dart run tidy_imports --exit-if-changed           # imports are sorted
+      - run: dart run tidy_imports --doctor --exit-if-changed  # config agrees with the lints
+      - run: dart run tidy_imports --report --exit-if-changed  # no cycles, dead files, dev-only imports
 ```
 
 Every check reads the whole project and names **every** problem before exiting
@@ -332,6 +350,9 @@ repos:
     hooks:
       - id: dart-import-sorter      # sorts the staged Dart files
 ```
+
+The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
+`tidy_imports` has to be in the project's `dev_dependencies`.
 
 → [CI, exit codes, and the import graph in your job summary](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md)
 

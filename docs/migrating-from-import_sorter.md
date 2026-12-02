@@ -46,13 +46,13 @@ tools undo each other on every run. See
 |---|---|---|
 | Dart SDK | `>=2.12.0` | `>=3.0.0` |
 | Command | `dart pub global run import_sorter:main` | `tidy_imports` |
-| Argument parsing | Raw string matching — breaks with flags | `package:args`, every option negatable |
+| Argument parsing | Raw string matching | `package:args`, every option negatable |
 | `pubspec.lock` in a monorepo | Crashes with `PathNotFoundException` | Carries on |
 | `packages/` folder | Not scanned | Scanned |
 | Links and `.dart_tool/` under `packages/` | — | Never followed, never sorted |
 | `--exit-if-changed` in CI | Aborts on the first unsorted file | Reports every unsorted file |
-| pre-commit hook | `language: script` (broken) | `language: system`, the staged files |
-| `dart format` 3.13+ import sections | Fights the formatter | Agrees with it, by default |
+| pre-commit hook | Entry `pub run import_sorter`, which needs a `bin/import_sorter.dart` that 4.6.0 does not ship ([#83](https://github.com/fluttercommunity/import_sorter/issues/83)) | `dart run tidy_imports` on the staged files |
+| `dart format` 3.13+ import sections | No blank line between `package:` and relative imports, which the formatter adds back | Writes the same blank line, by default |
 | `directives_ordering` | Requested in #58 / #28 | `--flat` |
 | `prefer_relative_imports` | Requested in #59 | `--relative-imports` |
 | `always_use_package_imports` | — | `--package-imports` |
