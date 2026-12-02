@@ -1282,6 +1282,73 @@ tidy_imports:
       expect(run(['--report', '--exit-if-changed']).exitCode, 0);
     });
 
+    group('forbidden_imports', () {
+      void writeLayers({String to = '/data/'}) {
+        File('${temp.path}/pubspec.yaml').writeAsStringSync('''
+name: demo
+tidy_imports:
+  forbidden_imports:
+    - from: /domain/
+      to: $to
+''');
+        at('lib/domain/user.dart')
+            .writeAsStringSync("import '../data/user_dto.dart';\n");
+        at('lib/data/user_dto.dart').writeAsStringSync('class UserDto {}\n');
+      }
+
+      test('names a forbidden import, and fails --exit-if-changed on it', () {
+        writeLayers();
+
+        final result = run(['--report', '--exit-if-changed']);
+
+        expect(result.exitCode, 1, reason: '${result.stdout}');
+        expect(
+          result.stdout,
+          contains('1 import breaks a forbidden_imports rule:'),
+        );
+        expect(
+          result.stdout,
+          contains('lib/domain/user.dart → lib/data/user_dto.dart'),
+        );
+        expect(result.stdout, contains('1 finding'));
+      });
+
+      test('says so when every rule holds', () {
+        writeLayers(to: '/presentation/');
+
+        final result = run(['--report', '--exit-if-changed']);
+
+        expect(result.exitCode, 0, reason: '${result.stdout}');
+        expect(
+          result.stdout,
+          contains('No import breaks a forbidden_imports rule'),
+        );
+      });
+
+      test('is a JSON field and a red edge', () {
+        writeLayers();
+
+        final report = jsonDecode(out(['--report', '--format=json'])) as Map;
+        expect(report['forbidden'], [
+          {'from': 'lib/domain/user.dart', 'to': 'lib/data/user_dto.dart'},
+        ]);
+        expect(
+          out(['--report', '--format=mermaid']),
+          contains('linkStyle 0 stroke:#d33'),
+        );
+      });
+
+      test('an invalid pattern is an error line', () {
+        writeLayers(to: '"(data"');
+
+        final result = run(['--report']);
+
+        expect(result.exitCode, 1);
+        expect(result.stderr, contains('invalid forbidden_imports pattern'));
+        expect(result.stderr, isNot(contains('#0 ')), reason: 'no stack trace');
+      });
+    });
+
     test('names the most imported files and the features', () {
       at('lib/core/theme.dart').writeAsStringSync('class Theme {}\n');
       at('lib/auth/login.dart')

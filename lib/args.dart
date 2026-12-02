@@ -94,6 +94,7 @@ Run modes
                                  into tidy_imports.yaml or the pubspec block.
       --report                   Read the project's own import graph and say
                                  what it found: files that import each other,
+                                 imports a forbidden_imports rule forbids,
                                  files under lib/ no entry point reaches,
                                  dependencies nothing imports, dev-only
                                  packages imported from lib/, bin/ or hook/,

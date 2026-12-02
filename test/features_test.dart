@@ -1099,6 +1099,54 @@ tiers:
       expect(config.issues.first, contains('`Mine`'));
     });
 
+    test('reads forbidden_imports rules', () {
+      final config = TidyConfig.fromYaml(
+        loadYaml('''
+forbidden_imports:
+  - from: /domain/
+    to: /data/
+'''),
+      );
+
+      expect(config.issues, isEmpty);
+      final rule = config.forbiddenImports.single;
+      expect(rule.from, '/domain/');
+      expect(rule.to, '/data/');
+    });
+
+    test('a forbidden_imports entry missing `to` is skipped, with an issue',
+        () {
+      final config = TidyConfig.fromYaml(
+        loadYaml('''
+forbidden_imports:
+  - from: /domain/
+  - nope
+  - from: ^/lib/
+    to: ^/test/
+'''),
+      );
+
+      expect(config.forbiddenImports.single.to, '^/test/');
+      expect(config.issues, hasLength(2));
+      expect(
+        config.issues.first,
+        allOf(contains('forbidden_imports'), contains('position 1')),
+      );
+    });
+
+    test('a forbidden_imports rule with a back-reference is skipped', () {
+      final config = TidyConfig.fromYaml(
+        loadYaml(r'''
+forbidden_imports:
+  - from: ^/lib/features/(\w+)/
+    to: ^/lib/features/(?!\1/)
+'''),
+      );
+
+      expect(config.forbiddenImports, isEmpty);
+      expect(config.issues.single, contains('one rule per feature'));
+    });
+
     test('a config file that is not a map at all reports', () {
       final config = TidyConfig.fromStandalone(loadYaml('hello'));
 
@@ -1128,6 +1176,9 @@ report_roots:
 ignored_dependencies:
   - flutter_native_splash
 feature_depth: 2
+forbidden_imports:
+  - from: /domain/
+    to: /data/
 tiers:
   - name: "Company imports:"
     pattern: "package:acme_"
