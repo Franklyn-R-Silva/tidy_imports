@@ -31,6 +31,7 @@ void main() {
 | `sortPubspec(String)` | The dependency sort, string in and string out |
 | `directiveUris(lines)` | Every `import`, `export` and `part` URI — skipping anything inside a string or a `/* */` block |
 | `declaresMain(lines)` | Whether the file declares a top-level `main()` |
+| `isGenerated(lines)` | Whether the file opens with build_runner's or mockito's generated-code header — the files the CLI leaves alone |
 
 ## Configuration
 
@@ -58,6 +59,7 @@ void main() {
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)` | The JSON document, as a map, with `reportSchemaVersion` |
 | `auditDependencies(pubspec, directivesByFile:, …)` | Unused, dev-only and test-only dependencies, as a `DependencyAudit` |
+| `isAppPackage(pubspec, files)` | Whether the package is an app (`publish_to: none` or a `lib/main.dart`) — what the audit and the dead-file roots decide from |
 
 ## Files
 
@@ -65,6 +67,8 @@ void main() {
 |---|---|
 | `dartFiles(root, patterns, {extraDirectories, includeFiles})` | File discovery — `includeFiles` adds project-relative regex matches to the standard directories; no links followed, hidden and `build/` directories skipped. Throws `FormatException` on a bad pattern |
 | `compilePatterns(patterns, label)`, `toPosix(path)` | The pattern and path helpers the CLI uses |
+| `filePatterns(root, args)`, `projectRelative(root, arg)` | Positional arguments as the CLI reads them: one naming an existing file matches that file alone, anything else is a regular expression |
+| `rewrite(file, text)` | Writes over a file, keeping its byte order mark; a write that fails puts the old bytes back before it throws |
 | `standardDirectories`, `reportDirectories` | Where the sorter and the report look |
 
 [`example/example.dart`](../example/example.dart) runs one demonstration per

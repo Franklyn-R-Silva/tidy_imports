@@ -21,7 +21,7 @@ library;
 export 'config.dart' show TidyConfig, CustomTier;
 export 'config_edit.dart' show setConfigKeys;
 export 'dependencies.dart'
-    show DependencyAudit, auditDependencies, usedWithoutImport;
+    show DependencyAudit, auditDependencies, isAppPackage, usedWithoutImport;
 export 'doctor.dart'
     show
         DoctorFinding,
@@ -43,13 +43,16 @@ export 'graph_export.dart'
         toDot,
         toMermaid;
 export 'sort.dart'
-    show declaresMain, directiveUris, sortImports, ImportSortData;
+    show ImportSortData, declaresMain, directiveUris, isGenerated, sortImports;
 export 'files.dart'
     show
         compilePatterns,
         dartFiles,
+        filePatterns,
         filesNamed,
+        projectRelative,
         reportDirectories,
+        rewrite,
         standardDirectories,
         toPosix;
 export 'pubspec_sort.dart' show sortPubspec;
