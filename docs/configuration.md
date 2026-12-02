@@ -55,6 +55,7 @@ follows the root's. Flags you type still win over both.
 | — | `ignored_files` | `[]` | Regexes on the project-relative path: files never sorted nor reported |
 | — | `report_roots` | `[]` | [Extra entry points](import-graph.md#what-counts-as-an-entry-point) for `--report` |
 | `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report` |
+| — | `forbidden_imports` | `[]` | [Imports `--report` treats as findings](import-graph.md#imports-a-rule-forbids): `from` and `to` regexes on the project-relative path |
 | — | `ignored_dependencies` | `[]` | [Dependencies `--report` never flags](import-graph.md#checking-imports-against-pubspecyaml) |
 
 Run modes — these describe one invocation and have no config key:
@@ -104,6 +105,9 @@ tidy_imports:
   report_roots:
     - /lib/app/bootstrap\.dart
   feature_depth: 1
+  forbidden_imports:
+    - from: /domain/         # no file under domain/
+      to: /data/             # imports one under data/
   ignored_dependencies:
     - flutter_native_splash
   tiers:
@@ -111,8 +115,9 @@ tidy_imports:
       pattern: "package:acme_"
 ```
 
-`include_files`, `ignored_files` and `report_roots` are regular expressions
-matched against the path relative to the project root, leading slash included:
+`include_files`, `ignored_files`, `report_roots` and the `from` and `to` of a
+`forbidden_imports` rule are regular expressions matched against the path
+relative to the project root, leading slash included:
 `/lib/src/foo.dart` — the same path positional patterns see. Write forward
 slashes on every platform. A sub-package's own `ignored_files` read the path
 from its root, [see above](#in-a-monorepo). A `tiers` entry with a blank

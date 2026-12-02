@@ -18,7 +18,7 @@
 /// full documentation and configuration options.
 library;
 
-export 'config.dart' show TidyConfig, CustomTier;
+export 'config.dart' show TidyConfig, CustomTier, ForbiddenImport;
 export 'config_edit.dart' show setConfigKeys;
 export 'dependencies.dart'
     show DependencyAudit, auditDependencies, usedWithoutImport;
