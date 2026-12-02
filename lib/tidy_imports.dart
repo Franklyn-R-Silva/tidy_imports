@@ -36,9 +36,11 @@ export 'graph.dart' show Coupling, FeatureMetrics, ImportGraph, resolveUri;
 export 'graph_export.dart'
     show
         drawnEdges,
+        githubError,
         mermaidEdgeLimit,
         ranked,
         reportJson,
+        reportSarif,
         reportSchemaVersion,
         toDot,
         toMermaid;

@@ -103,11 +103,16 @@ Run modes
                                  nothing.
                                  Patterns and ignored_files narrow what is
                                  printed, never what is read.
-      --format=<text|mermaid|dot|json>
+      --format=<text|mermaid|dot|json|sarif|github>
                                  With --report: print a Mermaid diagram (GitHub
                                  draws it in a README or a pull request),
-                                 Graphviz DOT, or JSON instead of text. Only
-                                 the artifact goes to stdout.
+                                 Graphviz DOT, JSON, or SARIF for GitHub code
+                                 scanning instead of text. Only the artifact
+                                 goes to stdout.
+                                 With --exit-if-changed or --dry-run: github
+                                 adds a GitHub Actions annotation for each file
+                                 that needs sorting, so the pull request marks
+                                 it.
       --feature-depth=<n>        With --report: how many folders under lib/
                                  make a feature (lib/src/ is looked through).
                                  Default 1; lib/features/<name>/ wants 2.
@@ -142,6 +147,7 @@ Examples
   dart run tidy_imports --sort-exports --group-by-folder-depth=1
   dart run tidy_imports --report          # cycles, dead files, coupling
   dart run tidy_imports --report --format=mermaid > imports.mmd
+  dart run tidy_imports --exit-if-changed --format=github  # in GitHub Actions
   dart run tidy_imports --doctor          # which options your lints want
   dart run tidy_imports --doctor --apply  # ...and write them to the config
   dart run tidy_imports --flat            # satisfy directives_ordering

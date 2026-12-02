@@ -681,5 +681,81 @@ void main() {
       expect(report['files'] as List, hasLength(1));
       expect(report['unreachable'], isEmpty);
     });
+
+    test('SARIF carries a result per finding, each on a rule (#78)', () {
+      final log = jsonDecode(
+        jsonEncode(
+          reportSarif(
+            graph,
+            cycles: graph.cycles(),
+            unreachable: ['lib/dead.dart'],
+            devOnly: {
+              'mocktail': ['lib/a/x.dart', 'lib/b/z.dart'],
+            },
+          ),
+        ),
+      ) as Map<String, Object?>;
+
+      expect(log['version'], '2.1.0');
+      expect(log[r'$schema'], contains('sarif-2.1.0'));
+      final run = (log['runs'] as List).single as Map<String, Object?>;
+      final driver = (run['tool'] as Map)['driver'] as Map<String, Object?>;
+      expect(driver['name'], 'tidy_imports');
+      final rules = (driver['rules'] as List).cast<Map<String, Object?>>();
+      for (final rule in rules) {
+        // What code scanning refuses a rule without.
+        expect(rule.keys,
+            containsAll(['id', 'shortDescription', 'fullDescription', 'help']));
+      }
+
+      final results = (run['results'] as List).cast<Map<String, Object?>>();
+      String uri(Map<String, Object?> result) =>
+          ((((result['locations'] as List).single as Map)['physicalLocation']
+              as Map)['artifactLocation'] as Map)['uri'] as String;
+      expect(
+        [for (final r in results) '${r['ruleId']} ${uri(r)}'],
+        [
+          'import-cycle lib/a/x.dart',
+          'unreachable-file lib/dead.dart',
+          'dev-only-import lib/a/x.dart',
+          'dev-only-import lib/b/z.dart',
+        ],
+      );
+      expect(
+        (results.first['message'] as Map)['text'],
+        'These files import each other: '
+        'lib/a/x.dart → lib/b/y.dart → lib/a/x.dart.',
+      );
+      expect((results.last['message'] as Map)['text'], startsWith('mocktail '));
+      final ids = {for (final rule in rules) rule['id']};
+      expect(results.map((r) => r['ruleId']), everyElement(isIn(ids)));
+    });
+
+    test('SARIF writes a path as a URI, escaped', () {
+      const odd = ImportGraph({'lib/my file#1.dart': {}});
+
+      final log = reportSarif(
+        odd,
+        cycles: const [],
+        unreachable: ['lib/my file#1.dart'],
+      );
+
+      expect(
+        jsonEncode(log),
+        contains('"artifactLocation":{"uri":"lib/my%20file%231.dart"}'),
+      );
+    });
+
+    test('a GitHub annotation escapes what would end its fields (#78)', () {
+      expect(
+        githubError('lib/a.dart', 'Imports are not sorted.'),
+        '::error file=lib/a.dart,line=1::Imports are not sorted.',
+      );
+      expect(
+        githubError('C:\\p,q\\100%.dart', 'two\r\nlines: 5%, done'),
+        '::error file=C%3A\\p%2Cq\\100%25.dart,line=1::'
+        'two%0D%0Alines: 5%25, done',
+      );
+    });
   });
 }

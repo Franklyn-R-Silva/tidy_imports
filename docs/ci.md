@@ -61,6 +61,69 @@ The diagram goes to stdout and every warning to stderr, so nothing but Mermaid
 lands between the fences. For a large project, pass a pattern
 (`"lib/features/checkout/"`) to draw the part the pull request touched.
 
+### Unsorted files marked in the pull request
+
+```yaml
+      - name: Imports are sorted
+        run: dart run tidy_imports --exit-if-changed --format=github
+```
+
+`--format=github` keeps the usual output and adds one
+[workflow command](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands)
+per file that needs sorting, so GitHub shows it as an annotation on that file
+instead of leaving it in the job log:
+
+```
+::error file=/home/runner/work/app/app/lib/main.dart,line=1::Imports are not sorted. Run dart run tidy_imports.
+```
+
+- The path is absolute. The runner reads it relative to the checkout, so a
+  package in a subfolder (`working-directory: packages/core`) is marked where
+  it is. A `%`, `:`, `,` or line break in it is escaped.
+- A `pubspec.yaml` that `--sort-pubspec` would reorder is marked the same way.
+- GitHub keeps 10 error annotations per step; the log still names every file.
+- With `--dry-run` instead, the files are marked and the step passes.
+
+Anywhere else, `--format=github` is an error: a run that writes has nothing
+left to mark, and `--report` and `--doctor` have formats of their own.
+
+### Findings in code scanning
+
+`--report --format=sarif` writes cycles, dead files and dev-only imports as a
+[SARIF 2.1.0](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning)
+log. Uploaded, each one becomes an alert under *Security → Code scanning*, and
+in the pull request that brings it in:
+
+```yaml
+jobs:
+  import-graph:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload the SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+      - run: dart pub get
+      - run: dart run tidy_imports --report --format=sarif > tidy_imports.sarif
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: tidy_imports.sarif
+```
+
+- The actions are pinned to a commit SHA: this job's token can write to code
+  scanning, and a tag can be moved to other code. Dependabot can keep SHA
+  pins up to date.
+- The step exits 0 whatever it finds, so the upload always runs. To fail the
+  job as well, add `--report --exit-if-changed` as a step after the upload.
+- A cycle is reported on the first file of its walk, a dead file on itself, a
+  dev-only import on each file that imports the package — all on line 1.
+  Unused and test-only dependencies are warnings, and stay out of the log.
+- Paths are relative to the project, and code scanning reads them from the
+  repository root: run the step where the root `pubspec.yaml` is.
+- A private repository needs GitHub Code Security for code scanning, and
+  `actions: read` beside `security-events: write`.
+
 ## Exit codes
 
 | Code | When |

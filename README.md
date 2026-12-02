@@ -269,7 +269,8 @@ flowchart LR
   class n6 dead
 ```
 
-`--format=dot` feeds Graphviz, and `--format=json` feeds your own tooling.
+`--format=dot` feeds Graphviz, `--format=json` your own tooling, and
+`--format=sarif` GitHub code scanning.
 `--report --exit-if-changed` fails CI on any finding.
 → [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md)
 
@@ -313,8 +314,8 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `-e`, `--emojis` · `--no-comments` · `--no-blank-lines` | Shape the labels and spacing |
 | `--no-separate-relative-imports` | Drop the blank line `dart format` 3.13+ writes (on by default) |
 | `--doctor` · `--apply` | Check the config against your lints · write the fixes |
-| `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT or JSON · feature size |
-| `--dry-run` · `--exit-if-changed` | Write nothing · fail when something would change |
+| `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT, JSON or SARIF · feature size |
+| `--dry-run` · `--exit-if-changed` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 
@@ -340,7 +341,9 @@ jobs:
 
 Every check reads the whole project and names **every** problem before exiting
 `1`, so one run shows everything to fix. Every user error is one line on stderr,
-never a stack trace.
+never a stack trace. Add `--format=github` to the sort check and GitHub marks
+each unsorted file in the pull request; `--report --format=sarif` sends the
+findings to code scanning.
 
 ```yaml
 # .pre-commit-config.yaml
@@ -354,7 +357,7 @@ repos:
 The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 `tidy_imports` has to be in the project's `dev_dependencies`.
 
-→ [CI, exit codes, and the import graph in your job summary](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md)
+→ [CI, exit codes, pull request annotations, and the import graph in your job summary](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md)
 
 ## Documentation
 
