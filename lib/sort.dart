@@ -103,8 +103,10 @@ ImportSortData sortImports(
   String groupComment(String name, String emoji, String noun) =>
       '//${emojis ? ' $emoji ' : ' '}$name $noun:';
 
+  // `dart format` trims trailing whitespace, and a header it has trimmed has
+  // to read back as ours or every run stacks another one (#108).
   String tierComment(CustomTier tier) =>
-      '//${emojis ? ' 🧩 ' : ' '}${tier.name}';
+      '//${emojis ? ' 🧩 ' : ' '}${tier.name}'.trimRight();
 
   // Every header we have ever emitted, so a re-run strips it instead of
   // stacking a second one on top.
@@ -118,8 +120,8 @@ ImportSortData sortImports(
   }
   for (final tier in customTiers) {
     strippable
-      ..add('// ${tier.name}')
-      ..add('// 🧩 ${tier.name}');
+      ..add('// ${tier.name}'.trimRight())
+      ..add('// 🧩 ${tier.name}'.trimRight());
   }
 
   final beforeLines = <String>[];
@@ -260,7 +262,9 @@ ImportSortData sortImports(
     // and moving it would change what the file means.
     if (scanner.startsInCode) {
       // A header we wrote on an earlier run: drop it, the emitter re-adds it.
-      if (strippable.contains(line) && directiveFollows(index + 1)) {
+      // Trimmed, so one written with trailing whitespace before #108 is too.
+      if (strippable.contains(line.trimRight()) &&
+          directiveFollows(index + 1)) {
         headerStripped = true;
         scanner.consume(line);
         index++;
