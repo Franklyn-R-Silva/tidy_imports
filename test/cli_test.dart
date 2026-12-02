@@ -472,6 +472,29 @@ $include''');
       }
     });
 
+    test('a folder no entry starts in is not walked (#103)', () {
+      final mobile = at('apps/mobile/lib/a.dart');
+      at('apps/mobile/pubspec.yaml', 'name: mobile\n');
+      at('pubspec.yaml', 'name: demo\nworkspace:\n  - apps/mobile\n  - .\n');
+      final locked = Directory('${temp.path}/db-data')..createSync();
+      Process.runSync('chmod', ['000', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+
+      for (final args in [
+        <String>[],
+        ['--report', '--format=json'],
+      ]) {
+        final result = run(args);
+
+        expect(result.exitCode, 0, reason: '$args ${result.stderr}');
+        expect(result.stderr, isNot(contains('could not list')));
+      }
+      expect(mobile.readAsStringSync(), asPackage);
+    },
+        // Windows has no chmod, and root lists a 000 directory anyway.
+        skip: Platform.isWindows ||
+            Process.runSync('id', ['-u']).stdout.toString().trim() == '0');
+
     test('`*` is read; what names no package in the project is left out', () {
       final outside = Directory.systemTemp.createTempSync('tidy_workspace_');
       addTearDown(() => outside.deleteSync(recursive: true));

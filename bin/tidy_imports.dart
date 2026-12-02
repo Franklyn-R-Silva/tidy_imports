@@ -335,6 +335,7 @@ void main(List<String> args) {
       currentPath,
       argResults.rest,
       includeFiles: [...config.includeFiles, ..._under(members)],
+      includeFrom: _includeFrom(config.includeFiles, members),
     );
   } on FormatException catch (e) {
     stderr.writeln('Error: ${e.message}');
@@ -866,6 +867,7 @@ int _report(
       const [],
       extraDirectories: files.reportDirectories,
       includeFiles: [...includeFiles, ..._under(members)],
+      includeFrom: _includeFrom(includeFiles, members),
     );
   } on FileSystemException catch (e) {
     stderr.writeln(_unlistable(currentPath, e));
@@ -1305,9 +1307,10 @@ Map<String, String> _subPackages(
 /// The packages the root pubspec's `workspace:` lists (Dart 3.6+, #79), as
 /// project-relative directories: melos 7 and newer read the same list.
 ///
-/// An entry is matched against the packages the sorter's own walk reaches,
-/// so a member behind a link, or above the project (`../shared`, which pub
-/// refuses too), is never one. An entry that names no package — missing, or
+/// An entry is matched against the packages the sorter's own walk reaches in
+/// the top folder the entry starts in, so a member behind a link, or above
+/// the project (`../shared`, which pub refuses too), is never one; nor is the
+/// root (`.`). An entry that names no package — missing, or
 /// with no pubspec — is left out without a word, as an `include_files` entry
 /// that matches nothing is; `dart pub get` already says that one.
 List<String> _workspaceMembers(String currentPath, Object? workspace) {
@@ -1317,6 +1320,7 @@ List<String> _workspaceMembers(String currentPath, Object? workspace) {
   // `{…}` are literal. Read entries with package:glob, as pub does, when a
   // user's workspace needs more.
   final entries = <RegExp>[];
+  final tops = <RegExp>[];
   for (final entry in workspace) {
     if (entry is! String) continue;
     final segments = [
@@ -1324,16 +1328,30 @@ List<String> _workspaceMembers(String currentPath, Object? workspace) {
         if (segment.isNotEmpty && segment != '.')
           segment.split('*').map(RegExp.escape).join('[^/]*'),
     ];
+    if (segments.isEmpty) continue;
     entries.add(RegExp('^${segments.join('/')}\$'));
+    tops.add(RegExp('^${segments.first}\$'));
   }
-  if (entries.isEmpty) return const [];
 
+  // Only the top folders an entry starts in are walked, skipped as the walk
+  // from the root skips them: the whole root holds folders no member is in,
+  // and one that cannot be listed (a Docker volume) failed every run (#103).
   final members = <String>[];
-  for (final pubspec in files.filesNamed(currentPath, '', 'pubspec.yaml')) {
-    final dir = files
-        .toPosix(pubspec.parent.path.replaceFirst(currentPath, ''))
-        .replaceFirst(RegExp('^/'), '');
-    if (entries.any((e) => e.hasMatch(dir))) members.add(dir);
+  if (entries.isEmpty) return members;
+  for (final top in Directory(currentPath).listSync(followLinks: false)) {
+    final name = files.toPosix(top.path).split('/').last;
+    if (top is! Directory ||
+        name.startsWith('.') ||
+        name == 'build' ||
+        !tops.any((t) => t.hasMatch(name))) {
+      continue;
+    }
+    for (final pubspec in files.filesNamed(currentPath, name, 'pubspec.yaml')) {
+      final dir = files
+          .toPosix(pubspec.parent.path.replaceFirst(currentPath, ''))
+          .replaceFirst(RegExp('^/'), '');
+      if (entries.any((e) => e.hasMatch(dir))) members.add(dir);
+    }
   }
   return members;
 }
@@ -1343,6 +1361,15 @@ List<String> _workspaceMembers(String currentPath, Object? workspace) {
 /// `include_files` entry too is still one file, sorted once.
 List<String> _under(List<String> members) =>
     [for (final dir in members) '^/${RegExp.escape(dir)}/'];
+
+/// Where the `include_files` walk starts: members alone need only their top
+/// folders, while an `include_files` entry may match anywhere, so it keeps the
+/// walk from the root. Walking every folder for members failed a run on one
+/// that cannot be listed, a Docker volume (#103).
+List<String> _includeFrom(List<String> includeFiles, List<String> members) =>
+    includeFiles.isNotEmpty
+        ? const ['']
+        : {for (final dir in members) dir.split('/').first}.toList();
 
 /// Says whether the configuration agrees with the lints in force, and with
 /// `dart format`, and — under [apply] — writes the keys that make it agree.
