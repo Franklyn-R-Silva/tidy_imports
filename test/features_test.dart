@@ -1211,6 +1211,42 @@ forbidden_imports:
       expect(config.issues.single, contains('one rule per feature'));
     });
 
+    test(
+        'a named back-reference is skipped too, and the schema refuses both '
+        '(#110)', () {
+      final config = TidyConfig.fromYaml(
+        loadYaml(r'''
+forbidden_imports:
+  - from: ^/lib/features/(?<f>\w+)/
+    to: ^/lib/features/(?!\k<f>/)
+'''),
+      );
+
+      expect(
+        config.forbiddenImports,
+        isEmpty,
+        reason: r'`to` cannot see the group `from` named, and Dart reads `\k` '
+            'there as a plain `k`, so the rule flagged imports inside the '
+            'feature it meant to allow',
+      );
+      expect(config.issues.single, contains('one rule per feature'));
+
+      final schema = jsonDecode(
+        File('tidy_imports.schema.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final rule =
+          ((schema['properties'] as Map<String, dynamic>)['forbidden_imports']
+              as Map<String, dynamic>)['items'] as Map<String, dynamic>;
+      for (final key in ['from', 'to']) {
+        final not = ((rule['properties'] as Map<String, dynamic>)[key]
+            as Map<String, dynamic>)['not'] as Map<String, dynamic>?;
+        final refused = RegExp(not?['pattern'] as String? ?? r'$^');
+        expect(refused.hasMatch(r'(?!\1/)'), isTrue, reason: key);
+        expect(refused.hasMatch(r'(?!\k<f>/)'), isTrue, reason: key);
+        expect(refused.hasMatch(r'^/lib/(\w+)/\.dart$'), isFalse, reason: key);
+      }
+    });
+
     test('a config file that is not a map at all reports', () {
       final config = TidyConfig.fromStandalone(loadYaml('hello'));
 

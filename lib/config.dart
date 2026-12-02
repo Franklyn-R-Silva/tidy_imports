@@ -562,11 +562,12 @@ List<ForbiddenImport> _readForbiddenImports(
     if (from is String && to is String) {
       // `\1` cannot see what `from` matched: Dart reads it as an octal escape,
       // and the rule flagged imports inside the feature it meant to allow.
-      if (RegExp(r'\\[1-9]').hasMatch('$from$to')) {
+      // `\k<name>` is the same mistake, read as a plain `k` (#110).
+      if (RegExp(r'\\(?:[1-9]|k<)').hasMatch('$from$to')) {
         issues.add(
           'a `forbidden_imports` rule cannot refer back to what `from` '
-          'matched (`\\1`): write one rule per feature. Skipping the entry '
-          'at position ${index + 1}.',
+          'matched (`\\1`, `\\k<name>`): write one rule per feature. Skipping '
+          'the entry at position ${index + 1}.',
         );
         continue;
       }
