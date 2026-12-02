@@ -38,6 +38,7 @@ void main() {
 |---|---|
 | `TidyConfig.load(root, pubspecYaml)`, `.fromYaml(node)`, `.fromStandalone(node)` | The config reader. `TidyConfig.issues` is what was wrong with it, as finished sentences |
 | `CustomTier(name, pattern)` | One custom group |
+| `ForbiddenImport(from, to)` | One `forbidden_imports` rule, as written |
 | `setConfigKeys(source, values, standalone:)` | The line editor behind `--doctor --apply`: sets keys in a pubspec block or a standalone file, keeping comments and CRLF. `null` when the layout is not one it will edit |
 
 ## Lints
@@ -53,7 +54,7 @@ void main() {
 
 | Symbol | What it is |
 |---|---|
-| `ImportGraph.build(directivesByFile, packageName, {packages})` | The graph behind `--report`: `cycles()`, `cycleWalk()`, `unreachable()`, `unreferenced()`, `fanIn()`, `fanOut()`, `featureOf()`, `features()`, `coupling()` |
+| `ImportGraph.build(directivesByFile, packageName, {packages})` | The graph behind `--report`: `cycles()`, `cycleWalk()`, `unreachable()`, `unreferenced()`, `fanIn()`, `fanOut()`, `featureOf()`, `features()`, `coupling()`, `forbidden()` |
 | `resolveUri(uri, from:, packageName:, packages:)` | One URI to a project-relative path, or `null` when it points outside |
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)` | The JSON document, as a map, with `reportSchemaVersion` |

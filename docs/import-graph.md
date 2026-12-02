@@ -38,7 +38,8 @@ dart run tidy_imports --report
 ┗━━ • 4 findings, 1 warning
 ```
 
-Cycles, dead files and dev-only imports are **findings** — they fail
+Cycles, [forbidden imports](#imports-a-rule-forbids), dead files and dev-only
+imports are **findings** — they fail
 `--exit-if-changed`. An unused or a test-only dependency is a **warning**: said,
 never failed on, since a font or a plugin is used without an import and a
 test-only one costs consumers a download, not a build. The rest is information.
@@ -55,6 +56,40 @@ rest is counted (`+2 more in this group`).
 entry point can get to through any chain of `import`, `export` or `part`. That
 sees through a dead barrel to the files it exports, and through a pair of dead
 files that only import each other.
+
+### Imports a rule forbids
+
+A boundary your team keeps in code review — "`domain/` does not import
+`data/`", "a feature does not import another feature", "`lib/` does not import
+test helpers" — can be a rule instead:
+
+```yaml
+tidy_imports:
+  forbidden_imports:
+    - from: /domain/
+      to: /data/
+    - from: ^/lib/features/auth/
+      to: ^/lib/features/(?!auth/)
+    - from: ^/lib/
+      to: ^/test/
+```
+
+Every import whose file matches `from` and whose target matches `to` is a
+finding:
+
+```
+┃  ✖ 1 import breaks a forbidden_imports rule:
+┃     lib/domain/user.dart → lib/data/user_dto.dart
+```
+
+Both are regular expressions on the project-relative path with a leading
+slash (`/lib/domain/user.dart`), the path
+[`ignored_files`](configuration.md#the-configuration-block) sees. `import`,
+`export` and `part` all count, as everywhere in the graph, and only project
+files are in it: a rule cannot forbid a package. A rule cannot refer back to
+what `from` matched, so "no feature imports another" is one rule per feature,
+as the `auth` one above. A malformed pattern stops the run with an error, and
+an entry without both keys is skipped with a warning.
 
 ### Checking imports against `pubspec.yaml`
 
@@ -173,7 +208,8 @@ dart run tidy_imports --report --format=mermaid --feature-depth=2
 ```
 
 Paste the output into a ` ```mermaid ` block and GitHub renders it. Edges inside
-an import cycle are red, unreachable files are dashed:
+an import cycle or [forbidden by a rule](#imports-a-rule-forbids) are red,
+unreachable files are dashed:
 
 ```mermaid
 flowchart LR
@@ -253,6 +289,7 @@ dart run tidy_imports --report --format=json > imports.json
   ],
   "cycles": [["lib/core/api_client.dart", "lib/core/session.dart"]],
   "unreachable": ["lib/features/home/legacy_banner.dart"],
+  "forbidden": [{ "from": "lib/features/home/home_page.dart", "to": "lib/features/auth/login_page.dart" }],
   "metrics": {
     "mostImported":  [{ "path": "lib/core/theme.dart", "count": 4 }],
     "mostImporting": [{ "path": "lib/features/home/home_page.dart", "count": 3 }],
@@ -296,7 +333,7 @@ What a pattern narrows, precisely:
 
 | Narrowed to the files in scope | Always the whole package |
 |---|---|
-| Dead files, dev-only imports, most imported / imports the most, the drawn nodes, JSON `files` | Each cycle that touches the scope, listed whole — a cycle cut down to the files in scope is not a cycle any more |
+| Dead files, dev-only imports, forbidden imports (by the importing file), most imported / imports the most, the drawn nodes, JSON `files` | Each cycle that touches the scope, listed whole — a cycle cut down to the files in scope is not a cycle any more |
 | | Feature metrics and coupling — a feature's coupling is to everything outside it |
 | | Unused and test-only dependencies — they belong to the package, not to a file |
 
@@ -306,9 +343,9 @@ What a pattern narrows, precisely:
 dart run tidy_imports --report --exit-if-changed
 ```
 
-Exits 1 on any finding — never on a warning — with a line on stderr saying why, so a cycle or a
-dev-only import introduced by a pull request fails the build instead of
-settling in. A run that finds no Dart files at all also exits 1 here: a gate
+Exits 1 on any finding — never on a warning — with a line on stderr saying why, so a cycle, a
+forbidden import or a dev-only import introduced by a pull request fails the
+build instead of settling in. A run that finds no Dart files at all also exits 1 here: a gate
 that inspected nothing must not pass. See [CI](ci.md) for putting the Mermaid
 graph in the job summary.
 
