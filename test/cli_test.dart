@@ -1956,6 +1956,30 @@ ignored_files:
       expect(libFile('new.dart').existsSync(), isFalse);
     });
 
+    test('a path through a link above the project is still in it (#104)',
+        () async {
+      final outer = Directory.systemTemp.createTempSync('tidy_imports_alias_');
+      addTearDown(() => outer.deleteSync(recursive: true));
+      final alias = '${outer.path}/project';
+      try {
+        Link(alias).createSync(temp.path);
+      } on FileSystemException {
+        markTestSkipped('Windows only lets a developer-mode shell make a link');
+        return;
+      }
+      libFile('main.dart').writeAsStringSync(unsorted);
+
+      final result =
+          await filter('$alias/lib/main.dart', utf8.encode(unsorted));
+
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(utf8.decode(result.stdout), sorted);
+      // A file argument named that way is the same file, not a pattern.
+      final check = run(['--exit-if-changed', '$alias/lib/main.dart']);
+      expect(check.exitCode, 1);
+      expect(check.stdout, contains('Needs sorting'));
+    });
+
     test('echoes a file the run leaves alone, byte for byte', () async {
       File('${temp.path}/pubspec.yaml').writeAsStringSync('''
 name: demo

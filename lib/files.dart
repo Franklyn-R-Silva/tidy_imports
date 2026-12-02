@@ -126,7 +126,20 @@ String? projectRelative(
   final file = File(File(arg).isAbsolute ? arg : '$root/$arg');
   if (mustExist && !file.existsSync()) return null;
   var path = toPosix(file.path);
-  if (!path.startsWith('$root/')) return null;
+  if (!path.startsWith('$root/')) {
+    // An editor names the file through a link above the project while the
+    // current directory is the resolved one, or the other way round (#104):
+    // find the folder on the way that is the project, and keep what is below
+    // it as written, so a link inside the project is still seen.
+    final project = Directory(currentPath).resolveSymbolicLinksSync();
+    for (var dir = file.parent; dir.path != dir.parent.path; dir = dir.parent) {
+      if (dir.existsSync() && dir.resolveSymbolicLinksSync() == project) {
+        path = '$root${path.substring(toPosix(dir.path).length)}';
+        break;
+      }
+    }
+    if (!path.startsWith('$root/')) return null;
+  }
   path = path.substring(root.length + 1);
   final segments = <String>[];
   for (final segment in path.split('/')) {
