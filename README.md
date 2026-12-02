@@ -51,7 +51,7 @@ is a dependency swap.
 - **A picture of your architecture** — [`--report`](#see-your-architecture)
   finds import cycles, dead files and coupling between features, checks the
   boundaries you set in `forbidden_imports`, and draws it all as Mermaid, DOT
-  or JSON.
+  or JSON, or hands the findings to GitHub code scanning as SARIF.
 - **Your `pubspec.yaml`, checked against your imports** — dependencies nothing
   imports, dev dependencies your `lib/` quietly ships, and dependencies only
   your tests use.
