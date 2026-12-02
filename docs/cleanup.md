@@ -53,7 +53,8 @@ It needs the Dart SDK on `PATH` and a project that resolves — run `dart pub ge
 first — and it costs a full analyzer pass, which is the other reason it is
 opt-in. Under `--dry-run` and `--exit-if-changed` nothing is written: `dart fix`
 runs in its own dry-run mode, and `--exit-if-changed` fails when it finds an
-unused import, just as it does for a file that needs sorting.
+unused import, just as it does for a file that needs sorting. `--diff` shows
+the sort, not these: `dart fix` lists the files and the fixes it would make.
 
 `dart fix` takes a single directory, so `--remove-unused` always covers the
 whole project: file patterns and `ignored_files` narrow the sort, not this. A

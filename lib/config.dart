@@ -27,6 +27,7 @@ const _knownKeys = {
   'ignored_dependencies',
   'report_roots',
   'feature_depth',
+  'forbidden_imports',
   'tiers',
   'sort_exports',
   'remove_duplicates',
@@ -96,6 +97,21 @@ class CustomTier {
   const CustomTier(this.name, this.pattern);
 }
 
+/// A `forbidden_imports` rule for `--report`: a file whose path matches [from]
+/// must not import, export or `part` a file whose path matches [to].
+///
+/// Both are regular expressions on the project-relative path with a leading
+/// slash (`/lib/domain/user.dart`), the path `ignored_files` sees.
+class ForbiddenImport {
+  /// The importing files the rule applies to.
+  final String from;
+
+  /// The files they must not import.
+  final String to;
+
+  const ForbiddenImport(this.from, this.to);
+}
+
 /// Resolved configuration for a tidy_imports run.
 ///
 /// Configuration is read from `tidy_imports.yaml` at the project root if it
@@ -144,6 +160,10 @@ class TidyConfig {
   /// metrics — `lib/src/` looked through. 1 splits `lib/auth` from
   /// `lib/core`; the common `lib/features/<name>/` layout wants 2.
   final int featureDepth;
+
+  /// Imports `--report` lists as findings: architecture boundaries such as
+  /// "`domain/` does not import `data/`".
+  final List<ForbiddenImport> forbiddenImports;
 
   /// Whether `export` directives are sorted into their own block. Opt-in: on
   /// by default it would rewrite the barrel file of every existing project.
@@ -218,6 +238,7 @@ class TidyConfig {
     this.reportRoots = const [],
     this.ignoredDependencies = const [],
     this.featureDepth = 1,
+    this.forbiddenImports = const [],
     this.attachComments = false,
     this.issues = const [],
   });
@@ -367,6 +388,7 @@ class TidyConfig {
       reportRoots: _readStrings(config, 'report_roots', issues),
       ignoredDependencies: _readStrings(config, 'ignored_dependencies', issues),
       featureDepth: _readFeatureDepth(config, issues),
+      forbiddenImports: _readForbiddenImports(config, issues),
       groupProjectByFolderDepth: _readFolderDepth(config, issues),
       issues: issues,
     );
@@ -517,4 +539,44 @@ List<CustomTier> _readTiers(final YamlMap config, final List<String> issues) {
     );
   }
   return tiers;
+}
+
+/// Reads `forbidden_imports`, where each entry needs a `from` and a `to`. An
+/// entry missing either is skipped with an issue, the way a tier is.
+List<ForbiddenImport> _readForbiddenImports(
+  final YamlMap config,
+  final List<String> issues,
+) {
+  final value = _readTyped<YamlList>(
+    config,
+    'forbidden_imports',
+    'a list of entries with `from` and `to`',
+    issues,
+  );
+  if (value == null) return const [];
+
+  final rules = <ForbiddenImport>[];
+  for (final (index, entry) in value.indexed) {
+    final from = entry is YamlMap ? entry['from'] : null;
+    final to = entry is YamlMap ? entry['to'] : null;
+    if (from is String && to is String) {
+      // `\1` cannot see what `from` matched: Dart reads it as an octal escape,
+      // and the rule flagged imports inside the feature it meant to allow.
+      if (RegExp(r'\\[1-9]').hasMatch('$from$to')) {
+        issues.add(
+          'a `forbidden_imports` rule cannot refer back to what `from` '
+          'matched (`\\1`): write one rule per feature. Skipping the entry '
+          'at position ${index + 1}.',
+        );
+        continue;
+      }
+      rules.add(ForbiddenImport(from, to));
+      continue;
+    }
+    issues.add(
+      'each `forbidden_imports` entry needs `from` and `to`, both regular '
+      'expressions. Skipping the entry at position ${index + 1}.',
+    );
+  }
+  return rules;
 }
