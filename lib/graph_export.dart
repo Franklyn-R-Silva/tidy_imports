@@ -15,9 +15,10 @@ const mermaidEdgeLimit = 500;
 ///
 /// Only [nodes] are drawn, and only the edges between two of them. Files are
 /// boxed by the feature [ImportGraph.featureOf] puts them in at
-/// [featureDepth]; an edge inside an import cycle is red, and a file in
-/// [unreachable] is dashed. Ids are `n0…` in path order, so the same graph
-/// always prints the same text and a diff of two reports means something.
+/// [featureDepth]; an edge inside an import cycle or in [forbidden] is red,
+/// and a file in [unreachable] is dashed. Ids are `n0…` in path order, so the
+/// same graph always prints the same text and a diff of two reports means
+/// something.
 ///
 /// [cycles] is what [ImportGraph.cycles] returns; pass it when it is already
 /// at hand, or it is worked out again.
@@ -27,6 +28,7 @@ String toMermaid(
   Set<String> unreachable = const {},
   int featureDepth = 1,
   List<List<String>>? cycles,
+  Set<(String, String)> forbidden = const {},
 }) {
   final layout = _Layout(graph, nodes, featureDepth, cycles ?? graph.cycles());
   final out = StringBuffer('flowchart LR\n');
@@ -49,14 +51,14 @@ String toMermaid(
     out.writeln('  end');
   }
 
-  final cyclic = <int>[];
+  final red = <int>[];
   for (final (index, edge) in layout.edges.indexed) {
     out.writeln('  ${layout.id[edge.$1]} --> ${layout.id[edge.$2]}');
-    if (layout.inCycle(edge)) cyclic.add(index);
+    if (layout.inCycle(edge) || forbidden.contains(edge)) red.add(index);
   }
 
-  if (cyclic.isNotEmpty) {
-    out.writeln('  linkStyle ${cyclic.join(',')} stroke:#d33,stroke-width:2px');
+  if (red.isNotEmpty) {
+    out.writeln('  linkStyle ${red.join(',')} stroke:#d33,stroke-width:2px');
   }
   final dead = layout.files.where(unreachable.contains).toList();
   if (dead.isNotEmpty) {
@@ -80,6 +82,7 @@ String toDot(
   Set<String> unreachable = const {},
   int featureDepth = 1,
   List<List<String>>? cycles,
+  Set<(String, String)> forbidden = const {},
 }) {
   final layout = _Layout(graph, nodes, featureDepth, cycles ?? graph.cycles());
   final out = StringBuffer()
@@ -113,7 +116,9 @@ String toDot(
   }
 
   for (final edge in layout.edges) {
-    final style = layout.inCycle(edge) ? ' [color="#dd3333", penwidth=2]' : '';
+    final style = layout.inCycle(edge) || forbidden.contains(edge)
+        ? ' [color="#dd3333", penwidth=2]'
+        : '';
     out.writeln('  ${_dot(edge.$1)} -> ${_dot(edge.$2)}$style;');
   }
   out.writeln('}');
@@ -129,6 +134,7 @@ String toDot(
 /// a feature's coupling is to everything outside it. The graph itself is
 /// always read whole: fan-in counts an importer that is out of scope, since
 /// the import is real either way. [top] caps the two ranked lists.
+/// [forbidden] is what [ImportGraph.forbidden] found, as the caller scoped it.
 Map<String, Object?> reportJson(
   ImportGraph graph, {
   required String packageName,
@@ -138,6 +144,7 @@ Map<String, Object?> reportJson(
   int featureDepth = 1,
   int top = 10,
   Map<String, Object?>? dependencies,
+  Iterable<(String, String)> forbidden = const [],
 }) {
   final scope = files.toSet();
   final fanIn = graph.fanIn();
@@ -176,6 +183,9 @@ Map<String, Object?> reportJson(
       for (final file in dead.toList()..sort())
         if (scope.contains(file)) file,
     ],
+    'forbidden': [
+      for (final (from, to) in forbidden) {'from': from, 'to': to},
+    ],
     'metrics': {
       'mostImported': top10(fanIn),
       'mostImporting': top10(fanOut),
@@ -198,25 +208,30 @@ Map<String, Object?> reportJson(
   };
 }
 
-/// What fails `--report --exit-if-changed` — import cycles, files no entry
-/// point reaches, dev-only imports — as a SARIF 2.1.0 log, for
+/// What fails `--report --exit-if-changed` — import cycles, imports a
+/// `forbidden_imports` rule forbids, files no entry point reaches, dev-only
+/// imports — as a SARIF 2.1.0 log, for
 /// `github/codeql-action/upload-sarif`: code scanning lists each result and
 /// marks it in a pull request.
 ///
 /// It takes what the text report prints: [cycles] are the groups that touch
-/// the scope, [unreachable] the dead files in scope, [devOnly] package -> the
-/// in-scope files that import it. A result sits on line 1 of one file — the
-/// first of the cycle's walk, the dead file, each importing file — named by
+/// the scope, [forbidden] the (importer, target) edges a rule forbids,
+/// [unreachable] the dead files in scope, [devOnly] package -> the in-scope
+/// files that import it. A result sits on line 1 of one file — the first of
+/// the cycle's walk, the importer, the dead file, each importing file — named
+/// by
 /// an absolute `file:` URI under [root], the project's directory:
 /// `upload-sarif` makes it relative to the checkout, so a package in a
 /// subfolder of the repository is placed right, where a project-relative path
-/// would be read from the repository root. Unused and test-only dependencies are warnings, so they are left out
-/// here as they are left out of the exit code.
+/// would be read from the repository root. Unused and test-only dependencies
+/// are warnings, so they are left out here as they are left out of the exit
+/// code.
 Map<String, Object?> reportSarif(
   ImportGraph graph, {
   required String root,
   required List<List<String>> cycles,
   required Iterable<String> unreachable,
+  Iterable<(String, String)> forbidden = const [],
   Map<String, List<String>> devOnly = const {},
 }) {
   Map<String, Object?> result(String rule, String file, String message) => {
@@ -267,6 +282,12 @@ Map<String, Object?> reportSarif(
               'No entry point reaches this file. build_runner, reflection '
                   'and dynamic loading are invisible to the import graph — '
                   'read before deleting.',
+            ),
+          for (final (from, to) in forbidden)
+            result(
+              'forbidden-import',
+              from,
+              'This file imports $to, which a forbidden_imports rule forbids.',
             ),
           for (final entry in devOnly.entries)
             for (final file in entry.value)
@@ -320,6 +341,23 @@ const _sarifRules = [
     },
     'helpUri': _findings,
     'defaultConfiguration': {'level': 'warning'},
+  },
+  {
+    'id': 'forbidden-import',
+    'name': 'ForbiddenImport',
+    'shortDescription': {'text': 'An import a forbidden_imports rule forbids'},
+    'fullDescription': {
+      'text': 'The importing file matches the `from` of a forbidden_imports '
+          'rule and the imported file its `to`: a boundary such as "domain/ '
+          'does not import data/" is broken.',
+    },
+    'help': {
+      'text': 'Move what the import needs to a place the rule allows, or '
+          'invert the dependency.',
+    },
+    'helpUri':
+        'https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#imports-a-rule-forbids',
+    'defaultConfiguration': {'level': 'error'},
   },
   {
     'id': 'dev-only-import',

@@ -133,6 +133,26 @@
       "default": 1,
       "description": "Folders under lib/ that make a feature in --report (lib/src/ is looked through). lib/features/<name>/ wants 2."
     },
+    "forbidden_imports": {
+      "type": "array",
+      "default": [],
+      "description": "Architecture rules for --report: an import from a file matching `from` to one matching `to` is a finding.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to"],
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Regex on the importing file's project-relative path. For example \"/domain/\"."
+          },
+          "to": {
+            "type": "string",
+            "description": "Regex on the imported file's project-relative path. For example \"/data/\"."
+          }
+        }
+      }
+    },
     "ignored_dependencies": {
       "type": "array",
       "items": { "type": "string" },

@@ -426,6 +426,7 @@ void main(List<String> args) {
       includeFiles: config.includeFiles,
       ignoreMatchers: ignoreMatchers,
       reportRoots: config.reportRoots,
+      forbiddenImports: config.forbiddenImports,
       ignoredDependencies: config.ignoredDependencies,
       failOnFindings: exitOnChange,
       format: format,
@@ -887,6 +888,7 @@ int _report(
   required List<String> includeFiles,
   required List<RegExp> ignoreMatchers,
   required List<String> reportRoots,
+  required List<ForbiddenImport> forbiddenImports,
   required List<String> ignoredDependencies,
   required bool failOnFindings,
   required String format,
@@ -956,8 +958,14 @@ int _report(
   // exited by now, so this cannot throw.
   final scopeMatchers = files.filePatterns(currentPath, patterns);
   final List<RegExp> rootMatchers;
+  final rules = <(RegExp, RegExp)>[];
   try {
     rootMatchers = files.compilePatterns(reportRoots, 'report_roots entry');
+    for (final rule in forbiddenImports) {
+      final [from, to] = files
+          .compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
+      rules.add((from, to));
+    }
   } on FormatException catch (e) {
     stderr.writeln('Error: ${e.message}');
     return 1;
@@ -1037,6 +1045,9 @@ int _report(
   final cycles = graph.cycles();
   final groups = cycles.where((g) => g.any(inScope)).toList();
   final dead = graph.unreachable(roots: roots).where(inScope).toList();
+  // Narrowed by the importer: the import is written in that file.
+  final forbidden =
+      graph.forbidden(rules).where((edge) => inScope(edge.$1)).toList();
 
   // The same directives, read against pubspec.yaml. A directory with a
   // pubspec of its own — a sub-package, an example app — answers to that one.
@@ -1064,7 +1075,8 @@ int _report(
     audit.testOnly,
   );
 
-  final findings = groups.length + dead.length + dependencies.findings;
+  final findings =
+      groups.length + forbidden.length + dead.length + dependencies.findings;
 
   // A drawing is of the library — what the architecture is made of. Tests,
   // tools and examples still count as importers above; drawn, they would bury
@@ -1080,6 +1092,7 @@ int _report(
         unreachable: dead,
         featureDepth: featureDepth,
         dependencies: dependencies.toJson(),
+        forbidden: forbidden,
       )));
     case 'sarif':
       stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportSarif(
@@ -1087,6 +1100,7 @@ int _report(
         root: currentPath,
         cycles: groups,
         unreachable: dead,
+        forbidden: forbidden,
         devOnly: dependencies.devOnly,
       )));
     case 'dot':
@@ -1096,6 +1110,7 @@ int _report(
         unreachable: dead.toSet(),
         featureDepth: featureDepth,
         cycles: cycles,
+        forbidden: forbidden.toSet(),
       ));
     case 'mermaid':
       final edges = drawnEdges(graph, drawn);
@@ -1111,12 +1126,14 @@ int _report(
         unreachable: dead.toSet(),
         featureDepth: featureDepth,
         cycles: cycles,
+        forbidden: forbidden.toSet(),
       ));
     default:
       _printReport(
         graph,
         files: directives.length,
         groups: groups,
+        forbidden: rules.isEmpty ? null : forbidden,
         dead: dead,
         dependencies: dependencies,
         scope: scope,
@@ -1139,6 +1156,7 @@ void _printReport(
   ImportGraph graph, {
   required int files,
   required List<List<String>> groups,
+  required List<(String, String)>? forbidden,
   required List<String> dead,
   required DependencyAudit dependencies,
   required List<String> scope,
@@ -1158,6 +1176,21 @@ void _printReport(
       final rest = group.length - walk.length;
       stdout.writeln('┃     ${walk.join(' → ')} → ${walk.first}'
           '${rest > 0 ? '  (+$rest more in this group)' : ''}');
+    }
+  }
+
+  // Null when no rule is configured: nothing was checked, so nothing is said.
+  if (forbidden != null) {
+    if (forbidden.isEmpty) {
+      stdout.writeln('┃  ${'✔'.green()} No import breaks a forbidden_imports '
+          'rule');
+    } else {
+      stdout.writeln('┃  ${'✖'.red()} ${forbidden.length} '
+          '${forbidden.length == 1 ? 'import breaks' : 'imports break'} a '
+          'forbidden_imports rule:');
+      for (final (from, to) in forbidden) {
+        stdout.writeln('┃     $from → $to');
+      }
     }
   }
 

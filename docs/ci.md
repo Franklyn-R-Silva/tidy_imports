@@ -89,7 +89,8 @@ left to mark, and `--report` and `--doctor` have formats of their own.
 
 ### Findings in code scanning
 
-`--report --format=sarif` writes cycles, dead files and dev-only imports as a
+`--report --format=sarif` writes cycles, forbidden imports, dead files and
+dev-only imports as a
 [SARIF 2.1.0](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning)
 log. Uploaded, each one becomes an alert under *Security → Code scanning*, and
 in the pull request that brings it in:
@@ -116,8 +117,9 @@ jobs:
   pins up to date.
 - The step exits 0 whatever it finds, so the upload always runs. To fail the
   job as well, add `--report --exit-if-changed` as a step after the upload.
-- A cycle is reported on the first file of its walk, a dead file on itself, a
-  dev-only import on each file that imports the package — all on line 1.
+- A cycle is reported on the first file of its walk, a forbidden import on
+  the importing file, a dead file on itself, a dev-only import on each file
+  that imports the package — all on line 1.
   Unused and test-only dependencies are warnings, and stay out of the log.
 - Paths are absolute `file:` URIs, and `upload-sarif` makes them relative to
   the checkout (its `checkout_path`), so a package in a subfolder — a

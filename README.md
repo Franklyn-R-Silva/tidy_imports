@@ -49,8 +49,9 @@ is a dependency swap.
   `--relative-imports` for `prefer_relative_imports`, `--package-imports` for
   `always_use_package_imports`.
 - **A picture of your architecture** — [`--report`](#see-your-architecture)
-  finds import cycles, dead files and coupling between features, and draws it
-  all as Mermaid, DOT or JSON.
+  finds import cycles, dead files and coupling between features, checks the
+  boundaries you set in `forbidden_imports`, and draws it all as Mermaid, DOT
+  or JSON.
 - **Your `pubspec.yaml`, checked against your imports** — dependencies nothing
   imports, dev dependencies your `lib/` quietly ships, and dependencies only
   your tests use.
@@ -271,6 +272,16 @@ flowchart LR
 
 `--format=dot` feeds Graphviz, `--format=json` your own tooling, and
 `--format=sarif` GitHub code scanning.
+A boundary such as "`domain/` does not import `data/`" is a rule, and every
+import that breaks it a finding:
+
+```yaml
+tidy_imports:
+  forbidden_imports:
+    - from: /domain/
+      to: /data/
+```
+
 `--report --exit-if-changed` fails CI on any finding.
 → [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md)
 
@@ -368,7 +379,7 @@ The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 | [Shaping the output](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/output-shape.md) | Groups, custom tiers, exports, folders, test doubles |
 | [Agreeing with your lints](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/lint-agreement.md) | `--doctor`, `--flat`, relative and package imports, `dart format` |
 | [Cleaning up](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/cleanup.md) | Duplicates, unused imports, `pubspec.yaml` |
-| [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md) | Cycles, dead files, dependencies, coupling, Mermaid / DOT / JSON |
+| [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md) | Cycles, forbidden imports, dead files, dependencies, coupling, Mermaid / DOT / JSON |
 | [Tricky imports](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/tricky-imports.md) | Multi-line, conditional and commented directives |
 | [CI](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md) | GitHub Actions, exit codes, pre-commit |
 | [Editors, git hooks and melos](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/editors.md) | VS Code, Android Studio / IntelliJ, lefthook, melos |

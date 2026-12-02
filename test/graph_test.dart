@@ -548,6 +548,57 @@ void main() {
     });
   });
 
+  group('forbidden', () {
+    final graph = ImportGraph.build(
+      {
+        'lib/features/auth/login.dart': [
+          '../home/home.dart',
+          'session.dart',
+          '../../core/api.dart',
+        ],
+        'lib/features/auth/session.dart': [],
+        'lib/features/home/home.dart': ['../auth/login.dart'],
+        'lib/core/api.dart': [],
+        'test/login_test.dart': ['package:app/features/home/home.dart'],
+      },
+      'app',
+    );
+
+    test('lists every edge from a `from` file to a `to` file', () {
+      expect(
+        graph.forbidden([
+          (RegExp('^/lib/features/auth/'), RegExp('^/lib/features/(?!auth/)')),
+        ]),
+        [('lib/features/auth/login.dart', 'lib/features/home/home.dart')],
+      );
+    });
+
+    test('reads the path with a leading slash, as ignored_files does', () {
+      expect(
+        graph.forbidden([(RegExp('^/test/'), RegExp('^/lib/'))]),
+        [('test/login_test.dart', 'lib/features/home/home.dart')],
+      );
+    });
+
+    test('lists an edge two rules forbid once, in path order', () {
+      expect(
+        graph.forbidden([
+          (RegExp('/features/'), RegExp('/home/')),
+          (RegExp('/features/'), RegExp('/features/')),
+        ]),
+        [
+          ('lib/features/auth/login.dart', 'lib/features/auth/session.dart'),
+          ('lib/features/auth/login.dart', 'lib/features/home/home.dart'),
+          ('lib/features/home/home.dart', 'lib/features/auth/login.dart'),
+        ],
+      );
+    });
+
+    test('forbids nothing without a rule', () {
+      expect(graph.forbidden(const []), isEmpty);
+    });
+  });
+
   group('exports', () {
     final graph = ImportGraph.build(
       {
@@ -620,6 +671,22 @@ void main() {
       expect(dot.trimRight(), endsWith('}'));
     });
 
+    test('a forbidden edge is red in Mermaid and DOT', () {
+      const forbidden = {('lib/b/y.dart', 'lib/b/z.dart')};
+
+      expect(
+        toMermaid(graph, nodes: nodes, forbidden: forbidden),
+        contains('  linkStyle 0,1,2 stroke:#d33,stroke-width:2px\n'),
+        reason: 'the cycle x <-> y, and y -> z',
+      );
+      expect(
+        toDot(graph, nodes: nodes, forbidden: forbidden),
+        contains(
+          '"lib/b/y.dart" -> "lib/b/z.dart" [color="#dd3333", penwidth=2];',
+        ),
+      );
+    });
+
     test('DOT escapes quotes and backslashes', () {
       const odd = ImportGraph({r'lib/a"b\c.dart': {}});
 
@@ -690,6 +757,7 @@ void main() {
             root: '/repo/app',
             cycles: graph.cycles(),
             unreachable: ['lib/dead.dart'],
+            forbidden: [('lib/b/y.dart', 'lib/b/z.dart')],
             devOnly: {
               'mocktail': ['lib/a/x.dart', 'lib/b/z.dart'],
             },
@@ -720,6 +788,7 @@ void main() {
         [
           'import-cycle ${at('lib/a/x.dart')}',
           'unreachable-file ${at('lib/dead.dart')}',
+          'forbidden-import ${at('lib/b/y.dart')}',
           'dev-only-import ${at('lib/a/x.dart')}',
           'dev-only-import ${at('lib/b/z.dart')}',
         ],
@@ -760,6 +829,36 @@ void main() {
         githubError('C:\\p,q\\100%.dart', 'two\r\nlines: 5%, done'),
         '::error file=C%3A\\p%2Cq\\100%25.dart,line=1::'
         'two%0D%0Alines: 5%25, done',
+      );
+    });
+
+    test('JSON lists forbidden imports, and an empty list without any', () {
+      Object? forbiddenOf(Map<String, Object?> report) =>
+          (jsonDecode(jsonEncode(report)) as Map)['forbidden'];
+
+      expect(
+        forbiddenOf(reportJson(
+          graph,
+          packageName: 'app',
+          files: nodes,
+          cycles: const [],
+          unreachable: const [],
+          forbidden: [('lib/b/y.dart', 'lib/b/z.dart')],
+        )),
+        [
+          {'from': 'lib/b/y.dart', 'to': 'lib/b/z.dart'},
+        ],
+      );
+      expect(
+        forbiddenOf(reportJson(
+          graph,
+          packageName: 'app',
+          files: nodes,
+          cycles: const [],
+          unreachable: const [],
+        )),
+        isEmpty,
+        reason: 'the key is always there, so a consumer need not test for it',
       );
     });
   });
