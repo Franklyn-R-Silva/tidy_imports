@@ -116,6 +116,9 @@ Run modes
       --exit-if-changed          Exit 1 if anything is unsorted — or, with
                                  --report, on any finding; with --doctor, on
                                  a conflict or a fight. For CI.
+      --diff                     With --dry-run or --exit-if-changed: print
+                                 a unified diff of each file that would
+                                 change, as `git diff` would after a run.
       --ignore-config            Ignore tidy_imports.yaml and the pubspec block.
       --strict-config            Exit 1 on a configuration problem instead of
                                  warning about it. Either way it is reported:

@@ -22,6 +22,7 @@ export 'config.dart' show TidyConfig, CustomTier, ForbiddenImport;
 export 'config_edit.dart' show setConfigKeys;
 export 'dependencies.dart'
     show DependencyAudit, auditDependencies, usedWithoutImport;
+export 'diff.dart' show unifiedDiff;
 export 'doctor.dart'
     show
         DoctorFinding,
@@ -46,6 +47,7 @@ export 'sort.dart'
     show declaresMain, directiveUris, sortImports, ImportSortData;
 export 'files.dart'
     show
+        byteOrderMark,
         compilePatterns,
         dartFiles,
         filesNamed,
