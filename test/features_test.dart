@@ -79,6 +79,29 @@ void main() {}
 
       expect(result.updated, isFalse);
     });
+
+    test('a note below the block named like a tier is not a header (#116)', () {
+      const file = '''
+// Firebase
+import 'package:firebase_core/firebase_core.dart';
+
+// Firebase
+final app = Firebase.app();
+''';
+
+      final result = sortImports(
+        file.split('\n'),
+        'demo',
+        false,
+        false,
+        false,
+        customTiers: const [CustomTier('Firebase', 'package:firebase')],
+      );
+
+      expect(result.updated, isFalse,
+          reason: 'only a `… imports:` label below the block is an emptied '
+              "group's; the second `// Firebase` is the code's own note");
+    });
   });
 
   group('group project imports by folder (#69)', () {

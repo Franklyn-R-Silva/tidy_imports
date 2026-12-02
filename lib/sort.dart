@@ -151,13 +151,17 @@ ImportSortData sortImports(
   // corrupted the block permanently.
   //
   // An annotation travels with the directive below it (see the loop), so a
-  // header above `@Deprecated(…) import …` is ours as well.
+  // header above `@Deprecated(…) import …` is ours as well. So is one with a
+  // blank line or a `///` under it: deleting a group's only import leaves its
+  // header above the blank line that closed the group, and stopping there
+  // kept it as text while a second copy was written (#116).
   bool directiveFollows(int index) {
     var i = index;
     while (i < lines.length) {
-      final step = _isIgnorePragma(lines[i]) || _isAttachedComment(lines[i])
+      final line = lines[i];
+      final step = line.trim().isEmpty || line.trimLeft().startsWith('//')
           ? 1
-          : lines[i].startsWith('@')
+          : line.startsWith('@')
               ? _annotationSpan(lines, i)
               : 0;
       if (step == 0) break;
@@ -171,6 +175,25 @@ ImportSortData sortImports(
       exports.isEmpty &&
       flatImports.isEmpty &&
       flatExports.isEmpty;
+
+  // The header at [index], ours, with nothing under it but the code: the last
+  // group lost its last import (#116). Only right below the block, past blank
+  // lines, and not above an export, a block that without [sortExports] is not
+  // ours. Only a `… imports:` label too: a tier named `Firebase` must not take
+  // a `// Firebase` note off the code below the block.
+  bool groupEmptied(int index) {
+    final header = lines[index];
+    if (!header.endsWith(' imports:') && !header.endsWith(' exports:') ||
+        noDirectives() ||
+        afterLines.any((line) => line.trim().isNotEmpty)) {
+      return false;
+    }
+    var i = index + 1;
+    while (i < lines.length && lines[i].trim().isEmpty) {
+      i++;
+    }
+    return i == lines.length || !_opensExport.hasMatch(lines[i]);
+  }
 
   void classify(_Directive directive, {required bool isExport}) {
     if (flat) {
@@ -260,7 +283,8 @@ ImportSortData sortImports(
     // and moving it would change what the file means.
     if (scanner.startsInCode) {
       // A header we wrote on an earlier run: drop it, the emitter re-adds it.
-      if (strippable.contains(line) && directiveFollows(index + 1)) {
+      if (strippable.contains(line) &&
+          (directiveFollows(index + 1) || groupEmptied(index))) {
         headerStripped = true;
         scanner.consume(line);
         index++;
