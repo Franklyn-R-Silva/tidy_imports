@@ -1134,6 +1134,19 @@ forbidden_imports:
       );
     });
 
+    test('a forbidden_imports rule with a back-reference is skipped', () {
+      final config = TidyConfig.fromYaml(
+        loadYaml(r'''
+forbidden_imports:
+  - from: ^/lib/features/(\w+)/
+    to: ^/lib/features/(?!\1/)
+'''),
+      );
+
+      expect(config.forbiddenImports, isEmpty);
+      expect(config.issues.single, contains('one rule per feature'));
+    });
+
     test('a config file that is not a map at all reports', () {
       final config = TidyConfig.fromStandalone(loadYaml('hello'));
 
