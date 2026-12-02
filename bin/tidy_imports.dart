@@ -938,7 +938,8 @@ int _report(
         'json' => '${const JsonEncoder.withIndent('  ').convert(document)}\n',
         'dot' => toDot(empty, nodes: const [], cycles: const []),
         'sarif' => '${const JsonEncoder.withIndent('  ').convert(
-            reportSarif(empty, cycles: const [], unreachable: const []),
+            reportSarif(empty,
+                root: currentPath, cycles: const [], unreachable: const []),
           )}\n',
         _ => toMermaid(empty, nodes: const [], cycles: const []),
       });
@@ -1083,6 +1084,7 @@ int _report(
     case 'sarif':
       stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportSarif(
         graph,
+        root: currentPath,
         cycles: groups,
         unreachable: dead,
         devOnly: dependencies.devOnly,

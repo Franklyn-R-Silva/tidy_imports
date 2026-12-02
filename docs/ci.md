@@ -119,8 +119,9 @@ jobs:
 - A cycle is reported on the first file of its walk, a dead file on itself, a
   dev-only import on each file that imports the package — all on line 1.
   Unused and test-only dependencies are warnings, and stay out of the log.
-- Paths are relative to the project, and code scanning reads them from the
-  repository root: run the step where the root `pubspec.yaml` is.
+- Paths are absolute `file:` URIs, and `upload-sarif` makes them relative to
+  the checkout (its `checkout_path`), so a package in a subfolder — a
+  `working-directory:` step, melos — is marked on the right file.
 - A private repository needs GitHub Code Security for code scanning, and
   `actions: read` beside `security-events: write`.
 

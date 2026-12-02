@@ -207,11 +207,14 @@ Map<String, Object?> reportJson(
 /// the scope, [unreachable] the dead files in scope, [devOnly] package -> the
 /// in-scope files that import it. A result sits on line 1 of one file — the
 /// first of the cycle's walk, the dead file, each importing file — named by
-/// its project-relative path, which code scanning reads from the repository
-/// root. Unused and test-only dependencies are warnings, so they are left out
+/// an absolute `file:` URI under [root], the project's directory:
+/// `upload-sarif` makes it relative to the checkout, so a package in a
+/// subfolder of the repository is placed right, where a project-relative path
+/// would be read from the repository root. Unused and test-only dependencies are warnings, so they are left out
 /// here as they are left out of the exit code.
 Map<String, Object?> reportSarif(
   ImportGraph graph, {
+  required String root,
   required List<List<String>> cycles,
   required Iterable<String> unreachable,
   Map<String, List<String>> devOnly = const {},
@@ -223,7 +226,7 @@ Map<String, Object?> reportSarif(
           {
             'physicalLocation': {
               // A URI, not a path: a space or a `#` in a file name is escaped.
-              'artifactLocation': {'uri': '${Uri(path: file)}'},
+              'artifactLocation': {'uri': '${Uri.file('$root/$file')}'},
               'region': {'startLine': 1},
             },
           },

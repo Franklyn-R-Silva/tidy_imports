@@ -687,6 +687,7 @@ void main() {
         jsonEncode(
           reportSarif(
             graph,
+            root: '/repo/app',
             cycles: graph.cycles(),
             unreachable: ['lib/dead.dart'],
             devOnly: {
@@ -712,13 +713,15 @@ void main() {
       String uri(Map<String, Object?> result) =>
           ((((result['locations'] as List).single as Map)['physicalLocation']
               as Map)['artifactLocation'] as Map)['uri'] as String;
+      // Absolute, so upload-sarif places a package in a subfolder right.
+      String at(String file) => '${Uri.file('/repo/app/$file')}';
       expect(
         [for (final r in results) '${r['ruleId']} ${uri(r)}'],
         [
-          'import-cycle lib/a/x.dart',
-          'unreachable-file lib/dead.dart',
-          'dev-only-import lib/a/x.dart',
-          'dev-only-import lib/b/z.dart',
+          'import-cycle ${at('lib/a/x.dart')}',
+          'unreachable-file ${at('lib/dead.dart')}',
+          'dev-only-import ${at('lib/a/x.dart')}',
+          'dev-only-import ${at('lib/b/z.dart')}',
         ],
       );
       expect(
@@ -731,18 +734,20 @@ void main() {
       expect(results.map((r) => r['ruleId']), everyElement(isIn(ids)));
     });
 
-    test('SARIF writes a path as a URI, escaped', () {
+    test('SARIF writes a path as a file URI, escaped', () {
       const odd = ImportGraph({'lib/my file#1.dart': {}});
 
       final log = reportSarif(
         odd,
+        root: '/repo',
         cycles: const [],
         unreachable: ['lib/my file#1.dart'],
       );
 
       expect(
         jsonEncode(log),
-        contains('"artifactLocation":{"uri":"lib/my%20file%231.dart"}'),
+        contains(
+            '"artifactLocation":{"uri":"${Uri.file('/repo/lib/my file#1.dart')}"}'),
       );
     });
 
