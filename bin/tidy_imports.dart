@@ -21,7 +21,7 @@ import 'package:tidy_imports/graph_export.dart';
 import 'package:tidy_imports/pubspec_sort.dart' as pubspec_sort;
 import 'package:tidy_imports/sort.dart' as sort;
 
-void main(List<String> args) {
+Future<void> main(List<String> args) async {
   // Every flag that mirrors a config key is negatable, so `--no-x` can switch
   // off what the config file switched on. `--no-comments` and
   // `--no-blank-lines` keep working: they are the negated forms of the
@@ -52,12 +52,13 @@ void main(List<String> args) {
     ..addFlag('exit-if-changed', negatable: false)
     ..addFlag('dry-run', negatable: false)
     ..addFlag('diff', negatable: false)
+    ..addOption('stdin', valueHelp: 'path')
     ..addFlag('report', negatable: false)
     ..addOption(
       'format',
-      allowed: const ['text', 'mermaid', 'dot', 'json'],
+      allowed: const ['text', 'mermaid', 'dot', 'json', 'sarif', 'github'],
       defaultsTo: 'text',
-      valueHelp: 'text|mermaid|dot|json',
+      valueHelp: 'text|mermaid|dot|json|sarif|github',
     )
     ..addOption('feature-depth', valueHelp: 'n')
     ..addFlag('doctor', negatable: false)
@@ -104,14 +105,38 @@ void main(List<String> args) {
     );
     exit(1);
   }
-  for (final option in const ['format', 'feature-depth']) {
-    if (argResults.wasParsed(option) && argResults['report'] != true) {
-      stderr.writeln(
-        'Error: --$option shapes what --report prints, so it only works with '
-        '--report.',
-      );
-      exit(1);
-    }
+  final report = argResults['report'] == true;
+  if (argResults.wasParsed('feature-depth') && !report) {
+    stderr.writeln(
+      'Error: --feature-depth shapes what --report prints, so it only works '
+      'with --report.',
+    );
+    exit(1);
+  }
+  // Each format belongs to a mode, and one asked of another is an error, never
+  // ignored: `github` marks the files the sort check finds unsorted, the rest
+  // render the report, `text` is the default of both. --doctor takes none.
+  final format = argResults['format'] as String;
+  final sortCheck =
+      argResults['exit-if-changed'] == true || argResults['dry-run'] == true;
+  final misplaced = switch (format) {
+    _ when !argResults.wasParsed('format') => null,
+    _ when doctor => '--format shapes what --report and the sort check print, '
+        'so it does not work with --doctor.',
+    'github' when report => '--format=github marks the files the sort check '
+        'finds unsorted, so it does not work with --report; --format=sarif '
+        'takes the report to GitHub.',
+    'github' when !sortCheck => '--format=github marks the files that need '
+        'sorting, so it only works with --exit-if-changed or --dry-run.',
+    'text' || 'github' => null,
+    _ => report
+        ? null
+        : '--format=$format shapes what --report prints, so it only works '
+            'with --report.',
+  };
+  if (misplaced != null) {
+    stderr.writeln('Error: $misplaced');
+    exit(1);
   }
   // `--diff` shows what a read-only sort would have written, so like the
   // options above it is an error anywhere else, never silently ignored.
@@ -131,6 +156,34 @@ void main(List<String> args) {
       '--${doctor ? 'doctor' : 'report'} does not sort.',
     );
     exit(1);
+  }
+
+  // An editor's filter: one buffer in, the same file sorted out. A mode that
+  // answers with something else, or a pass that rewrites files on disk, is
+  // not one; --dry-run is what --stdin does anyway.
+  final stdinPath = argResults['stdin'] as String?;
+  if (stdinPath != null) {
+    final clash = [
+      if (argResults.rest.isNotEmpty) 'a file argument',
+      for (final flag in const [
+        'doctor',
+        'report',
+        'exit-if-changed',
+        'sort-pubspec',
+        'remove-unused',
+        'diff',
+      ])
+        if (argResults[flag] == true) '--$flag',
+      // Its output is the file itself: nothing to diff, mark or render.
+      if (argResults.wasParsed('format')) '--format',
+    ];
+    if (clash.isNotEmpty) {
+      stderr.writeln(
+        'Error: --stdin sorts one file from stdin to stdout, so it does not '
+        'take ${clash.first}.',
+      );
+      exit(1);
+    }
   }
 
   final currentPath = Directory.current.path;
@@ -352,12 +405,26 @@ void main(List<String> args) {
   final Map<String, File> dartFiles;
   try {
     members = _workspaceMembers(currentPath, pubspecYaml['workspace']);
-    dartFiles = files.dartFiles(
-      currentPath,
-      argResults.rest,
-      includeFiles: [...config.includeFiles, ..._under(members)],
-      includeFrom: _includeFrom(config.includeFiles, members),
-    );
+    // Workspace members are include_files patterns (#79), for --stdin too.
+    final include = [...config.includeFiles, ..._under(members)];
+    if (stdinPath == null) {
+      dartFiles = files.dartFiles(
+        currentPath,
+        argResults.rest,
+        includeFiles: include,
+        includeFrom: _includeFrom(config.includeFiles, members),
+      );
+    } else {
+      // The run's own file set, decided from the path: the buffer's file may
+      // not be saved yet. Everything below filters it as it filters a walk.
+      final relative =
+          files.projectRelative(currentPath, stdinPath, mustExist: false);
+      dartFiles = {
+        if (relative != null &&
+            files.walks(currentPath, relative, includeFiles: include))
+          '$currentPath/$relative': File('$currentPath/$relative'),
+      };
+    }
   } on FormatException catch (e) {
     stderr.writeln('Error: ${e.message}');
     exit(1);
@@ -401,7 +468,7 @@ void main(List<String> args) {
   // it runs on its own and writes nothing at all. It also discovers on its
   // own: the file set above is what the *sorter* touches, and using it as the
   // graph's node set deleted every edge leaving a filtered-out file.
-  if (argResults['report'] == true) {
+  if (report) {
     // Features are counted in folders, so anything but a whole number from 1
     // up is a user error, said the way a bad --group-by-folder-depth is.
     var featureDepth = config.featureDepth;
@@ -430,7 +497,7 @@ void main(List<String> args) {
       forbiddenImports: config.forbiddenImports,
       ignoredDependencies: config.ignoredDependencies,
       failOnFindings: exitOnChange,
-      format: argResults['format'] as String,
+      format: format,
       featureDepth: featureDepth,
     ));
   }
@@ -474,6 +541,69 @@ void main(List<String> args) {
     final relative = files.toPosix(filePath.replaceFirst(root, ''));
     return ownIgnored[root]?.any((m) => m.hasMatch(relative)) ?? false;
   });
+
+  // One file's content as the run leaves it: null for a generated file — the
+  // generator orders its own output and `build_runner` writes it back (#71) —
+  // else the sort's result and the text to write when it changed. The sort
+  // loop and --stdin share it, so an editor gets what a run would write.
+  ({sort.ImportSortData result, String output})? sortContent(
+    String filePath,
+    String rawContent,
+  ) {
+    // Keep the file's line ending (CRLF on Windows): rewriting it to LF made
+    // a whole-file diff. The first line break decides, as it does for
+    // `dart format`: one stray CRLF line used to turn an LF file into CRLF
+    // (#52).
+    final firstBreak = rawContent.indexOf('\n');
+    final usesCrlf = firstBreak > 0 && rawContent[firstBreak - 1] == '\r';
+    final lines = const LineSplitter().convert(rawContent);
+    if (sort.isGenerated(lines)) return null;
+
+    final owner =
+        _owningPackage(currentPath, filePath, packageName, packageNames);
+    final sortWith = sorters[owner.root] ?? sortFile;
+    final result = sortWith(
+      lines,
+      owner.name,
+      _libRelativePath(owner.root, filePath),
+    );
+    final sorted = result.sortedFile;
+    return (
+      result: result,
+      output: usesCrlf ? sorted.replaceAll('\n', '\r\n') : sorted,
+    );
+  }
+
+  // The buffer goes out as the run would write its file, and stdout carries
+  // nothing else: warnings went to stderr above. A path the run leaves alone
+  // (not walked, ignored, generated) or a buffer already sorted is echoed byte
+  // for byte. Nothing is written to disk, and --remove-unused and
+  // --sort-pubspec from the config are skipped with the rest of the run.
+  if (stdinPath != null) {
+    final input = await stdin.expand((chunk) => chunk).toList();
+    List<int> output = input;
+    final filePath = dartFiles.keys.firstOrNull;
+    if (filePath != null) {
+      final String rawContent;
+      try {
+        // Drops a byte order mark, as readAsStringSync does.
+        rawContent = utf8.decode(input);
+      } on FormatException catch (e) {
+        // What the sort loop does with a file it cannot read: it stays as it
+        // is, and the run fails.
+        stderr.writeln('Error: could not read $stdinPath: ${e.message}');
+        stdout.add(input);
+        exit(1);
+      }
+      final sorted = sortContent(filePath, rawContent);
+      if (sorted != null && sorted.result.updated) {
+        // The mark goes back, as files.rewrite puts it back (#54).
+        output = utf8.encode('${files.byteOrderMark(input)}${sorted.output}');
+      }
+    }
+    stdout.add(output);
+    exit(0);
+  }
 
   // A pattern with a typo, or an ignored_files entry that takes everything,
   // used to pass the gate having checked nothing (#64); --report already
@@ -526,8 +656,6 @@ void main(List<String> args) {
     final file = dartFiles[filePath];
     if (file == null) continue;
 
-    // Preserve the file's original line ending (CRLF on Windows) instead of
-    // silently rewriting to LF, which creates spurious diffs and git noise.
     final String rawContent;
     try {
       rawContent = file.readAsStringSync();
@@ -543,37 +671,20 @@ void main(List<String> args) {
       failed++;
       continue;
     }
-    // The first line break decides, as it does for `dart format`: one stray
-    // CRLF line used to turn a whole LF file into CRLF (#52).
-    final firstBreak = rawContent.indexOf('\n');
-    final usesCrlf = firstBreak > 0 && rawContent[firstBreak - 1] == '\r';
-    final lines = const LineSplitter().convert(rawContent);
-    // The generator orders its own output; `build_runner` writes it back (#71).
-    if (sort.isGenerated(lines)) {
+    final sorted = sortContent(filePath, rawContent);
+    if (sorted == null) {
       generated++;
       continue;
     }
     checked++;
+    duplicatesRemoved += sorted.result.duplicatesRemoved;
+    if (!sorted.result.updated) continue;
 
-    final owner =
-        _owningPackage(currentPath, filePath, packageName, packageNames);
-    final sortWith = sorters[owner.root] ?? sortFile;
-    final result = sortWith(
-      lines,
-      owner.name,
-      _libRelativePath(owner.root, filePath),
-    );
-    duplicatesRemoved += result.duplicatesRemoved;
-    if (!result.updated) continue;
-
-    final output = usesCrlf
-        ? result.sortedFile.replaceAll('\n', '\r\n')
-        : result.sortedFile;
     if (showDiff) {
       // `rewrite` keeps the byte order mark, so the file has it on both sides
       // and a diff without it does not apply (#102).
       final mark = files.byteOrderMark(file.readAsBytesSync());
-      diffs.write(unifiedDiff('$mark$rawContent', '$mark$output',
+      diffs.write(unifiedDiff('$mark$rawContent', '$mark${sorted.output}',
           files.toPosix(filePath.replaceFirst(currentPath, '')).substring(1)));
     }
     if (!readOnly) {
@@ -581,7 +692,7 @@ void main(List<String> args) {
       // every file after it unsorted. It is one error line now, like a file
       // that could not be read, and the run goes on.
       try {
-        files.rewrite(file, output);
+        files.rewrite(file, sorted.output);
       } on FileSystemException catch (e) {
         stderr.writeln(
           '${failed == 0 ? '\n' : ''}Error: could not write '
@@ -627,6 +738,16 @@ void main(List<String> args) {
   // The header above counted them; say where the difference went (#82).
   final leftAlone = generated == 0 ? '' : ', $generated generated left alone';
   stdout.writeln('┗━━ $success $summary$folded$leftAlone in ${elapsed}s');
+  // One workflow command per file, so GitHub marks it in the pull request. The
+  // path is absolute: the runner makes it relative to the checkout, so a
+  // package in a subfolder is marked where it is.
+  final github = format == 'github';
+  if (github) {
+    for (final path in sortedFiles) {
+      stdout.writeln(githubError(
+          path, 'Imports are not sorted. Run dart run tidy_imports.'));
+    }
+  }
 
   // Optionally sort pubspec.yaml dependency sections (issue import_sorter#89):
   // the root's, and each covered sub-package's under its own config when it
@@ -671,6 +792,10 @@ void main(List<String> args) {
           exitOnChange ? 'Needs sorting:' : (dryRun ? 'Would sort' : 'Sorted');
       if (written) {
         stdout.writeln('$success $pubspecVerb $name dependencies');
+        if (github) {
+          stdout.writeln(githubError(pubspecFile.path,
+              'Dependencies are not sorted. Run dart run tidy_imports.'));
+        }
       }
     }
   }
@@ -943,6 +1068,10 @@ int _report(
       stdout.write(switch (format) {
         'json' => '${const JsonEncoder.withIndent('  ').convert(document)}\n',
         'dot' => toDot(empty, nodes: const [], cycles: const []),
+        'sarif' => '${const JsonEncoder.withIndent('  ').convert(
+            reportSarif(empty,
+                root: currentPath, cycles: const [], unreachable: const []),
+          )}\n',
         _ => toMermaid(empty, nodes: const [], cycles: const []),
       });
     }
@@ -1093,6 +1222,15 @@ int _report(
         featureDepth: featureDepth,
         dependencies: dependencies.toJson(),
         forbidden: forbidden,
+      )));
+    case 'sarif':
+      stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportSarif(
+        graph,
+        root: currentPath,
+        cycles: groups,
+        unreachable: dead,
+        forbidden: forbidden,
+        devOnly: dependencies.devOnly,
       )));
     case 'dot':
       stdout.write(toDot(
