@@ -4,6 +4,7 @@ library;
 // Dart imports:
 import 'dart:convert';
 import 'dart:io';
+import 'dart:mirrors'; // ignore: deprecated_member_use
 import 'dart:typed_data';
 
 // Package imports:
@@ -2162,6 +2163,45 @@ ignored_files:
 
     expect(() => rewrite(disk, 'sorted'), throwsA(isA<FileSystemException>()));
     expect(utf8.decode(disk.bytes), 'original');
+  });
+
+  // bin/ reaches lib/ through direct imports, so a name the barrel leaves out
+  // never fails a build: five drifted out of it unnoticed (#95).
+  test('the barrel exports every public name in lib/ (#95)', () {
+    // shortcut: dart:mirrors is deprecated since Dart 3.14 but still runs in
+    // the VM; read lib/ with package:analyzer if a release removes it.
+    final libraries = currentMirrorSystem().libraries;
+    final barrel =
+        libraries[Uri.parse('package:tidy_imports/tidy_imports.dart')]!;
+    final shown = {
+      for (final export in barrel.libraryDependencies)
+        if (export.isExport)
+          export.targetLibrary!.uri: {
+            for (final combinator in export.combinators)
+              ...combinator.identifiers.map(MirrorSystem.getName),
+          },
+    };
+    final missing = <String>[];
+    for (final file in Directory('lib').listSync().whereType<File>()) {
+      final name = file.uri.pathSegments.last;
+      // The help and version output print and exit: the CLI's, not a library's.
+      if (name == 'args.dart' || name == 'tidy_imports.dart') continue;
+      final uri = Uri.parse('package:tidy_imports/$name');
+      final library = libraries[uri];
+      if (library == null) {
+        missing.add('$name, which the barrel does not export');
+        continue;
+      }
+      for (final symbol in library.declarations.keys) {
+        final declared = MirrorSystem.getName(symbol);
+        if (!declared.startsWith('_') &&
+            !(shown[uri]?.contains(declared) ?? false)) {
+          missing.add('$name: $declared');
+        }
+      }
+    }
+
+    expect(missing, isEmpty);
   });
 
   test('--sort-pubspec and --doctor --apply keep a byte order mark (#54)', () {
