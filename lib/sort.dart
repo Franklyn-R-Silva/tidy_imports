@@ -565,10 +565,16 @@ List<String> directiveUris(List<String> lines) {
       while (start < lines.length && _isIgnorePragma(lines[start])) {
         start++;
       }
-      if (start < lines.length && _opensDirective(lines[start])) {
+      if (start < lines.length && _fileDirective.hasMatch(lines[start])) {
         final span = _scanDirective(lines, start);
         if (span > 0) {
-          final targets = _directiveTargets(lines.sublist(start, start + span));
+          final body = lines.sublist(start, start + span);
+          // `part of` points the other way. Its words may be split by any
+          // whitespace, a line break too: `startsWith('part of')` made a part
+          // file import its owner, a phantom cycle (#118).
+          final targets = _partOf.hasMatch(body.join('\n'))
+              ? const <String>[]
+              : _directiveTargets(body);
           if (targets.isNotEmpty) {
             uris.addAll(targets);
             for (var i = index; i < start + span; i++) {
@@ -739,12 +745,13 @@ bool _startsDirectiveKeyword(String line) => _anyDirective.hasMatch(line);
 
 final _anyDirective = RegExp(r'^(?:import|export|part|library)(?:\s|$)');
 
-/// Whether [line] opens an `import`, `export` or `part` directive — the kinds
-/// that name another file. `part of` points the other way and is excluded.
-bool _opensDirective(String line) =>
-    _fileDirective.hasMatch(line) && !line.startsWith('part of');
-
+/// Whether a line opens an `import`, `export` or `part` directive — the kinds
+/// that name another file, plus `part of`, which [_partOf] tells apart once
+/// the whole directive is read.
 final _fileDirective = RegExp(r'^(?:import|export|part)(?:\s|$)');
+
+/// A `part of` directive, whatever whitespace separates its two words.
+final _partOf = RegExp(r'^part\s+of\b');
 
 /// Every URI a directive [body] names, in source order.
 ///
