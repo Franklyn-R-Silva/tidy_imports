@@ -49,7 +49,7 @@
     },
     "test_import_prefixes": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": { "type": "string", "minLength": 1 },
       "default": ["fake_", "mock_"],
       "description": "File-name prefixes that make a test double."
     },

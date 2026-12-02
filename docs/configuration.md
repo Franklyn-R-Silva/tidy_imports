@@ -121,7 +121,8 @@ relative to the project root, leading slash included:
 `/lib/src/foo.dart` — the same path positional patterns see. Write forward
 slashes on every platform. A sub-package's own `ignored_files` read the path
 from its root, [see above](#in-a-monorepo). A `tiers` entry with a blank
-`pattern` is skipped with a warning: every import contains it.
+`pattern` is skipped with a warning: every import contains it. So is an empty
+`test_import_prefixes` entry: every file name starts with it.
 
 `include_files` **adds** to the
 [directories scanned](getting-started.md#directories-scanned); it never

@@ -1186,6 +1186,28 @@ tiers:
       expect(config.issues.first, contains('`Mine`'));
     });
 
+    test('a blank test_import_prefixes entry is skipped, with an issue (#113)',
+        () {
+      final config =
+          TidyConfig.fromYaml(loadYaml('test_import_prefixes: [fake_, ""]'));
+
+      expect(
+        config.testImportPrefixes,
+        ['fake_'],
+        reason: 'every file name starts with "", so the entry made every '
+            'project import a test double',
+      );
+      expect(config.issues.single, contains('test_import_prefixes'));
+
+      final schema = jsonDecode(
+        File('tidy_imports.schema.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final items = ((schema['properties']
+              as Map<String, dynamic>)['test_import_prefixes']
+          as Map<String, dynamic>)['items'] as Map<String, dynamic>;
+      expect(items['minLength'], 1);
+    });
+
     test('reads forbidden_imports rules', () {
       final config = TidyConfig.fromYaml(
         loadYaml('''

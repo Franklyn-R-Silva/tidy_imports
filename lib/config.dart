@@ -347,7 +347,18 @@ class TidyConfig {
 
     final comments = _readBool(config, 'comments', issues);
     final blankLines = _readBool(config, 'blank_lines', issues);
-    final testPrefixes = _readStrings(config, 'test_import_prefixes', issues);
+    final allPrefixes = _readStrings(config, 'test_import_prefixes', issues);
+    // Every file name starts with a blank prefix, so it took them all (#113).
+    final testPrefixes = [
+      for (final prefix in allPrefixes)
+        if (prefix.isNotEmpty) prefix,
+    ];
+    if (testPrefixes.length < allPrefixes.length) {
+      issues.add(
+        'option `test_import_prefixes` has a blank entry, which every file '
+        'name starts with. Skipping that entry.',
+      );
+    }
 
     // Each one undoes the other on every run, so honouring both is honouring
     // neither — and picking one would be guessing which the user meant.
