@@ -58,6 +58,10 @@ dart test                              # the whole suite
 
 Note `--fatal-infos`: a lint *info* fails CI, not just a warning.
 
+The coding style is [Effective Dart](https://dart.dev/effective-dart), as
+`dart format` and the `package:lints` recommended set in
+`analysis_options.yaml` apply it; CI enforces both on every pull request.
+
 ### After you open the pull request
 
 - **First PR here?** GitHub holds the CI run until the maintainer approves it.
@@ -108,6 +112,10 @@ docs/
 ```
 
 ### Tests
+
+**New behaviour and every bug fix come with a test.** A bug fix's test fails
+without the fix. A pull request that changes `lib/` or `bin/` without one is
+not merged, unless the change cannot be tested and the review says why.
 
 Where a test goes depends on what you touched:
 
@@ -231,7 +239,9 @@ git push origin v1.5.1
    `v{{version}}` tag that matches `pubspec.yaml`, from the `pub.dev`
    environment, which only `v*` tags can use. No secret is stored. Manual
    publishing is off on the package's pub.dev admin page, so do not run
-   `dart pub publish` by hand.
+   `dart pub publish` by hand. Its `attest` job then signs the archive pub.dev
+   serves ([Verifying a release](SECURITY.md#verifying-a-release)); if that
+   job fails, re-run it, or the version ships unsigned.
 6. Create the GitHub Release for the tag with the CHANGELOG section
    (`gh release create v1.5.1 --notes-file <section>`). Publishing it also
    triggers the Context7 refresh.

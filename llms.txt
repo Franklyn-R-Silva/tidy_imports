@@ -41,3 +41,5 @@ Every option is also a key in a `tidy_imports:` block of `pubspec.yaml` or in a 
 - [API reference](https://pub.dev/documentation/tidy_imports/latest/): Generated dartdoc
 - [Changelog](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/CHANGELOG.md): Every release
 - [Architecture](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/architecture.md): For contributors: code layout and invariants
+- [Security](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/security.md): What the tool promises about security, and the assurance case
+- [Roadmap](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/roadmap.md): Where the project is going, and what it will not do
