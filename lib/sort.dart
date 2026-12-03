@@ -40,11 +40,12 @@ const _maxDirectiveLines = 512;
 /// `directives_ordering` lint expects. Grouping options are ignored under it,
 /// since there are no groups left to shape (import_sorter#58, #28).
 ///
-/// [attachComments] keeps a `//` comment written directly above a directive
-/// with that directive. Off by default: without it such a comment is not part
-/// of the directive, so once the block has been rebuilt it ends up below the
-/// sorted imports, explaining whatever now follows it. A comment above the
-/// *first* directive is the file's own header either way and stays on top.
+/// [attachComments] keeps a `//` or `/* */` comment written directly above a
+/// directive with that directive. Off by default: without it such a comment is
+/// not part of the directive, so once the block has been rebuilt it ends up
+/// below the sorted imports, explaining whatever now follows it. A comment
+/// above the *first* directive is the file's own header either way and stays
+/// on top.
 ///
 /// [relativeImports] rewrites `package:<packageName>/…` URIs as paths relative
 /// to [libRelativePath], the file's own location under `lib/`. Without that
@@ -327,14 +328,18 @@ ImportSortData sortImports(
       final mask = _CommentMask();
       while (start < lines.length) {
         final current = lines[start];
+        // A line inside a `/* */` is that comment, blank or not (#123).
+        final inComment = mask.inComment;
         final noCode = mask.mask(current).trim().isEmpty;
         // `dart format` wraps a long annotation over several lines (#49).
         // A header of ours is never part of a note: taken along, it was
         // written once more above the import the note sat on (#115).
         final step = _isIgnorePragma(current) ||
-                ((attaching && _isAttachedComment(current) ||
-                        (annotated && noCode)) &&
-                    !strippable.contains(current.trimRight()))
+                (noCode &&
+                    (annotated ||
+                        attaching &&
+                            (inComment || _isAttachedComment(current))) &&
+                    (inComment || !strippable.contains(current.trimRight())))
             ? 1
             : inBlock && current.startsWith('@')
                 ? _annotationSpan(lines, start)
@@ -686,12 +691,16 @@ String _uriOf(RegExpMatch match) => match.group(1) ?? match.group(2)!;
 final _opensImport = RegExp(r'^import(?:\s|$)');
 final _opensExport = RegExp(r'^export(?:\s|$)');
 
-/// Whether [line] is a comment that belongs to the directive below it.
+/// Whether [line], a line with no code on it, opens a note that belongs to the
+/// directive below it: a `//` or a `/* */` comment, not a blank line. Only `//`
+/// once, and a `/* why */` above an import was left below the block (#123).
 bool _isAttachedComment(String line) {
   final trimmed = line.trimLeft();
   // A doc comment documents a declaration, never a directive, so it is left
   // where it is rather than dragged into the block.
-  return trimmed.startsWith('//') && !trimmed.startsWith('///');
+  return trimmed.isNotEmpty &&
+      !trimmed.startsWith('///') &&
+      !trimmed.startsWith('/**');
 }
 
 /// Whether [line] is an `// ignore:` pragma, which suppresses a lint on the

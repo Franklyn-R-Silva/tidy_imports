@@ -613,25 +613,29 @@ void main() {}
       expect(result.sortedFile, startsWith('// Copyright 2026.\n\n// Dart'));
     });
 
-    test('a doc comment is never attached', () {
-      final lines = [
-        "import 'dart:async';",
-        '',
-        '/// Documenta a declaração abaixo.',
-        "import 'package:http/http.dart';",
-        '',
-        'void main() {}',
-      ];
+    for (final doc in [
+      '/// Documenta a declaração abaixo.',
+      '/** Documenta a declaração abaixo. */',
+    ]) {
+      test('a doc comment is never attached: $doc', () {
+        final lines = [
+          "import 'dart:async';",
+          '',
+          doc,
+          "import 'package:http/http.dart';",
+          '',
+          'void main() {}',
+        ];
 
-      final result =
-          sortImports(lines, 'demo', false, false, false, attachComments: true);
+        final result = sortImports(lines, 'demo', false, false, false,
+            attachComments: true);
 
-      expect(
-        result.sortedFile,
-        isNot(contains('/// Documenta a declaração abaixo.\n'
-            "import 'package:http/http.dart';")),
-      );
-    });
+        expect(
+          result.sortedFile,
+          isNot(contains("$doc\nimport 'package:http/http.dart';")),
+        );
+      });
+    }
 
     test('a note above a group header does not take the header along (#115)',
         () {
@@ -2257,6 +2261,298 @@ void main() {}
         reason: 'the next run took the note under our header for the '
             "file's own header and moved it to the top",
       );
+    });
+
+    group('a /* */ note under --attach-comments (#123)', () {
+      for (final attach in [true, false]) {
+        test('one on a single line ${attach ? 'moves' : 'stays below'}', () {
+          final result = twice(
+            [
+              "import 'package:demo/z.dart';",
+              '/* why io */',
+              "import 'dart:io';",
+              '',
+              'void main() {}',
+            ],
+            attachComments: attach,
+          );
+
+          expect(
+            result.sortedFile,
+            attach
+                ? '''
+// Dart imports:
+/* why io */
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+void main() {}
+'''
+                : '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+/* why io */
+
+void main() {}
+''',
+            reason: 'only a // note was attached, and the /* */ one was left '
+                'to explain main()',
+          );
+        });
+      }
+
+      test('one over several lines moves whole, blank lines in it too', () {
+        final result = twice(
+          [
+            "import 'package:demo/z.dart';",
+            '/*',
+            ' * why io',
+            '',
+            ' * and why here',
+            ' */',
+            "import 'dart:io';",
+            '',
+            'void main() {}',
+          ],
+          attachComments: true,
+        );
+
+        expect(
+          result.sortedFile,
+          '''
+// Dart imports:
+/*
+ * why io
+
+ * and why here
+ */
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+void main() {}
+''',
+        );
+      });
+
+      test('one holding a commented-out header and import stays a comment', () {
+        final result = twice(
+          [
+            "import 'package:demo/z.dart';",
+            '/*',
+            '// Dart imports:',
+            "import 'dart:async';",
+            '*/',
+            "import 'dart:io';",
+            '',
+            'void main() {}',
+          ],
+          attachComments: true,
+        );
+
+        expect(
+          result.sortedFile,
+          '''
+// Dart imports:
+/*
+// Dart imports:
+import 'dart:async';
+*/
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+void main() {}
+''',
+          reason: 'what the comment holds is text: neither a directive nor a '
+              'header of ours',
+        );
+      });
+
+      test('one above an annotated import moves with both', () {
+        final result = twice(
+          [
+            "import 'package:demo/z.dart';",
+            '/* why io */',
+            "@Deprecated('old')",
+            "import 'dart:io';",
+            '',
+            'void main() {}',
+          ],
+          attachComments: true,
+        );
+
+        expect(
+          result.sortedFile,
+          '''
+// Dart imports:
+/* why io */
+@Deprecated('old')
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+void main() {}
+''',
+          reason: 'the annotation moved (#121) and the note stayed behind',
+        );
+      });
+
+      test('one above a group header does not take the header along (#115)',
+          () {
+        final result = twice(
+          [
+            "import 'dart:io';",
+            '',
+            '/* TODO: drop b.dart */',
+            '// Project imports:',
+            "import 'b.dart';",
+            "import 'a.dart';",
+            '',
+            'void main() {}',
+          ],
+          attachComments: true,
+        );
+
+        expect(
+          result.sortedFile,
+          '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'a.dart';
+import 'b.dart';
+
+/* TODO: drop b.dart */
+
+void main() {}
+''',
+        );
+      });
+
+      test('one trailing the line above stays on that line', () {
+        final result = twice(
+          [
+            "import 'package:demo/z.dart'; /* why z */",
+            "import 'dart:io';",
+            "import 'package:demo/y.dart'; /* why y,",
+            '  over two lines */',
+            "import 'dart:async';",
+            '',
+            'void main() {}',
+          ],
+          attachComments: true,
+        );
+
+        expect(
+          result.sortedFile,
+          '''
+// Dart imports:
+import 'dart:async';
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/y.dart'; /* why y,
+  over two lines */
+import 'package:demo/z.dart'; /* why z */
+
+void main() {}
+''',
+        );
+      });
+
+      for (final doc in [
+        ['/// Runs the app.'],
+        ['/**', ' * Runs the app.', ' */'],
+      ]) {
+        test('a doc comment below the block stays there: ${doc.first}', () {
+          final result = twice(
+            [
+              "import 'package:demo/z.dart';",
+              "import 'dart:io';",
+              '/* a note on main */',
+              ...doc,
+              'void main() {}',
+            ],
+            attachComments: true,
+          );
+
+          expect(
+            result.sortedFile,
+            '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+/* a note on main */
+${doc.join('\n')}
+void main() {}
+''',
+          );
+        });
+      }
+
+      for (final flat in [false, true]) {
+        test(
+            'on the import that sorts first goes on top of a headerless block '
+            '(${flat ? '--flat' : '--no-comments'})', () {
+          final result = twice(
+            [
+              "import 'package:demo/z.dart';",
+              '/* why io */',
+              "import 'dart:io';",
+            ],
+            attachComments: true,
+            noComments: !flat,
+            flat: flat,
+          );
+
+          expect(
+            result.sortedFile,
+            startsWith("/* why io */\n\nimport 'dart:io';\n"),
+          );
+        });
+      }
+
+      test('turning the option back off leaves one header', () {
+        final result = twice([
+          '// Dart imports:',
+          "import 'dart:io';",
+          '',
+          '// Project imports:',
+          '/* why z */',
+          "import 'package:demo/z.dart';",
+          '',
+          'void main() {}',
+        ]);
+
+        expect(
+          result.sortedFile,
+          '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+/* why z */
+
+void main() {}
+''',
+        );
+      });
     });
 
     test('an annotation moves with the import it annotates', () {

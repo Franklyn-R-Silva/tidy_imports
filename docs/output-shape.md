@@ -178,9 +178,9 @@ library such as `mockito`, use a [custom tier](#custom-tiers).
 would switch the lint suppression off. So does an annotation, with every blank
 line and comment (`//`, `///` or `/* */`) between it and the import: Dart
 attaches it to the import past them, and left behind, it would annotate
-whatever follows the block. A **plain** note above an import is a
-different question, and the answer is `--attach-comments`
-(or `attach_comments: true`):
+whatever follows the block. A **plain** note above an import, `//` or `/* */`
+on one line or several, is a different question, and the answer is
+`--attach-comments` (or `attach_comments: true`):
 
 ```dart
 // before                                 // with --attach-comments
@@ -199,7 +199,7 @@ Four comments are never attached, in either mode:
 |---|---|---|
 | The note above the **first** directive | On top | It is the file's header — a licence, an authorship note |
 | `// ignore_for_file:` | On top | It applies to the whole file |
-| `///` doc comments, unless under an annotation | Where they are | They document a declaration, never a directive |
+| `///` and `/** */` doc comments, unless under an annotation | Where they are | They document a declaration, never a directive |
 | A note above a group header (`// Project imports:`) | Below the block | It sits above the group, not above an import |
 
 Under `--flat` or `--no-comments` no header sits above the block. So when the
