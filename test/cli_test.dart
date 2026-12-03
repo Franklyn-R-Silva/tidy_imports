@@ -841,6 +841,33 @@ tidy_imports:
     expect(result.stderr, isNot(contains('#0 ')), reason: 'no stack trace');
   });
 
+  test(
+      'a malformed report_roots or forbidden_imports regex stops every mode '
+      '(#153)', () {
+    final main = libFile('main.dart')..writeAsStringSync(unsorted);
+    for (final (key, message) in [
+      ('report_roots:\n    - "(bootstrap"', 'invalid report_roots entry'),
+      (
+        'forbidden_imports:\n    - from: "[domain"\n      to: /data/',
+        'invalid forbidden_imports pattern'
+      ),
+    ]) {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\ntidy_imports:\n  $key\n');
+      for (final mode in [
+        <String>[],
+        ['--doctor'],
+        ['--report']
+      ]) {
+        final result = run(mode);
+
+        expect(result.exitCode, 1, reason: '$mode $key');
+        expect(result.stderr, contains(message), reason: '$mode $key');
+        expect(main.readAsStringSync(), unsorted, reason: '$mode $key');
+      }
+    }
+  });
+
   test('--no-emojis overrides emojis: true in the config', () {
     File('${temp.path}/pubspec.yaml').writeAsStringSync('''
 name: demo
