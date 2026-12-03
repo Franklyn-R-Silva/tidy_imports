@@ -106,8 +106,8 @@ with hundreds of `export` lines, is the one file no formatter orders for you.
 
 ## Grouping by folder
 
-`--group-by-folder` (or `group_project_by_folder: true`) puts a blank line in
-the Project group wherever the folder changes:
+`--group-by-folder` (or `group_project_by_folder: true`) splits the Project
+group into one group per folder, a blank line between them:
 
 ```dart
 // Project imports:
@@ -117,6 +117,10 @@ import 'package:myapp/data/user_service.dart';
 import 'package:myapp/ui/home_page.dart';
 import 'package:myapp/ui/settings_page.dart';
 ```
+
+The folders come in the order they first appear alphabetically, and each
+keeps all its files: `a/models.dart` and `a/widgets.dart` stay together above
+`a/models/user.dart`, although the URI of that file sorts between them.
 
 ### Limiting the depth
 
