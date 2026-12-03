@@ -20,3 +20,22 @@ jobs:
     with:
       environment: pub.dev
       use-flutter: false
+
+  # Signs what users actually download: the archive pub.dev now serves, with a
+  # Sigstore provenance attestation (`gh attestation verify`, see SECURITY.md).
+  attest:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write # Sigstore signing certificate
+      attestations: write # store the attestation on the repository
+    steps:
+      - name: Download the archive from pub.dev
+        run: |
+          file="tidy_imports-${GITHUB_REF_NAME#v}.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://pub.dev/api/archives/$file"
+          sha256sum "$file"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: tidy_imports-*.tar.gz

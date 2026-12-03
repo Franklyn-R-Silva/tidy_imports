@@ -164,7 +164,8 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   nothing, as it does when a file it has to rewrite cannot be written. The
   folders of `<to>` are created as needed.
 - Every `import`, `export`, `part` and `part of` that points at `<from>` now
-  points at `<to>`, each target of a conditional import too. Every file
+  points at `<to>`, each target of a conditional import too, and one indented
+  or behind a `/* */` on its line as well. Every file
   `--report` reads is searched, so `example/`, `tool/`, generated files and
   `ignored_files` too: a directive left behind breaks the build.
 - A URI keeps the form it was written in: relative stays relative,
