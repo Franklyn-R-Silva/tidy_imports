@@ -659,7 +659,8 @@ List<String> rewriteForMove(
     // A conditional import's `== 'true'` is quoted too, and is not a path.
     if (!uri.endsWith('.dart')) return null;
     final was = resolveUri(uri,
-        from: file, packageName: packageName, packages: packages);
+            from: file, packageName: packageName, packages: packages) ??
+        (file == from ? _climbing(file, uri) : null);
     if (was == null) return null;
     final target = was == from ? to : was;
     if (target == was && at == file) return null;
@@ -1026,6 +1027,26 @@ String? _relativePath(String from, String to) {
     ...toParts.sublist(common),
   ];
   return parts.isEmpty ? null : parts.join('/');
+}
+
+/// The path the relative [uri] written in [file] reaches when it climbs above
+/// the project, kept with its leading `..` segments; null for any other URI.
+///
+/// `resolveUri` has no path for it, and the moved file kept such a URI as it
+/// was, now pointing somewhere else: one to a sibling package, in a run inside
+/// a package the way melos runs it (#146). Re-aiming it is only text.
+String? _climbing(String file, String uri) {
+  if (uri.startsWith('/') || _scheme.hasMatch(uri)) return null;
+  final parts = <String>[];
+  for (final segment in [...file.split('/')..removeLast(), ...uri.split('/')]) {
+    if (segment.isEmpty || segment == '.') continue;
+    if (segment == '..' && parts.isNotEmpty && parts.last != '..') {
+      parts.removeLast();
+    } else {
+      parts.add(segment);
+    }
+  }
+  return parts.firstOrNull == '..' ? parts.join('/') : null;
 }
 
 /// The path, relative to `lib/`, that the relative [uri] written in [from]
