@@ -440,6 +440,20 @@ void main() {
       expect(uris, ['fine.dart']);
     });
 
+    test('reads an indented directive, or one behind a comment (#148)', () {
+      expect(
+        directiveUris([
+          "  import 'a.dart';",
+          "\texport 'b.dart';",
+          "/* legacy */ part 'c.dart';",
+          "  part of 'd.dart';",
+          '  import',
+          "      'e.dart';",
+        ]),
+        ['a.dart', 'b.dart', 'c.dart', 'e.dart'],
+      );
+    });
+
     test('does not read a directive out of a string', () {
       const tq = "'''";
       final uris = directiveUris([
@@ -489,6 +503,19 @@ void main() {
           "import 'package:http/http.dart';",
           "import 'dart:io';",
           "/* import 'user.dart'; */",
+        ],
+      );
+    });
+
+    test('rewrites an indented import in place (#148)', () {
+      expect(
+        move([
+          "  import 'user.dart';",
+          "/* legacy */ export 'user.dart';",
+        ], file: 'lib/auth/login.dart'),
+        [
+          "  import '../core/user.dart';",
+          "/* legacy */ export '../core/user.dart';",
         ],
       );
     });
