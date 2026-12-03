@@ -633,6 +633,41 @@ void main() {}
       );
     });
 
+    test('a note above a group header does not take the header along (#115)',
+        () {
+      final lines = [
+        "import 'dart:io';",
+        '',
+        '// TODO: drop b.dart',
+        '// Project imports:',
+        "import 'b.dart';",
+        "import 'a.dart';",
+        '',
+        'void main() {}',
+      ];
+
+      final result =
+          sortImports(lines, 'demo', false, false, false, attachComments: true);
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'a.dart';
+import 'b.dart';
+
+// TODO: drop b.dart
+
+void main() {}
+''',
+        reason: 'the header was attached to b.dart as part of the note and '
+            'written a second time in the middle of the group',
+      );
+    });
+
     test('re-running an attached file makes no change', () {
       const sorted = '''
 // Dart imports:
@@ -2275,6 +2310,33 @@ void main() {}
       );
     });
 
+    test('a note between an annotation and its import moves with both (#117)',
+        () {
+      final result = twice([
+        "import 'b.dart';",
+        "@Deprecated('use b')",
+        '// kept until 3.0',
+        "import 'a.dart';",
+        '',
+        'void main() {}',
+      ]);
+
+      expect(
+        result.sortedFile,
+        '''
+// Project imports:
+@Deprecated('use b')
+// kept until 3.0
+import 'a.dart';
+import 'b.dart';
+
+void main() {}
+''',
+        reason: 'without --attach-comments the note stopped the scan, and the '
+            'annotation stayed behind and deprecated main()',
+      );
+    });
+
     test('an annotation that never closes does not swallow an import', () {
       // A raw string ending in a backslash hides a `(` from the count, and in
       // a file that does not compile yet a stray `)` below can close it.
@@ -2582,6 +2644,91 @@ void main() {}
         "// Project exports:\nexport 'a.dart';\nexport 'b.dart';\n",
         reason: 'it left the barrel ending on blank lines (issue #6)',
       );
+    });
+
+    // Deleting a group's only import leaves its header above the blank line
+    // that closed the group (#116).
+    test('the header of a group emptied at the top is dropped', () {
+      final result = twice([
+        '// Dart imports:',
+        '',
+        '// Package imports:',
+        "import 'package:http/http.dart';",
+      ]);
+
+      expect(
+        result.sortedFile,
+        "// Package imports:\nimport 'package:http/http.dart';\n",
+      );
+    });
+
+    test('the header of a group emptied in the middle stays out of the code',
+        () {
+      final result = twice([
+        '// Dart imports:',
+        "import 'dart:io';",
+        '',
+        '// Package imports:',
+        '',
+        '// Project imports:',
+        "import 'a.dart';",
+        '',
+        'void main() {}',
+      ]);
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'a.dart';
+
+void main() {}
+''',
+        reason: 'it moved below the block, above main()',
+      );
+    });
+
+    test('the header of the last group, emptied, is dropped', () {
+      final result = twice([
+        '// Dart imports:',
+        "import 'dart:io';",
+        '',
+        '// Project imports:',
+        '',
+        'void main() {}',
+      ]);
+
+      expect(
+        result.sortedFile,
+        "// Dart imports:\nimport 'dart:io';\n\nvoid main() {}\n",
+      );
+    });
+
+    test('a header with a blank line or a doc comment under it is not doubled',
+        () {
+      expect(
+        twice(['// Dart imports:', '', "import 'dart:io';"]).sortedFile,
+        "// Dart imports:\nimport 'dart:io';\n",
+      );
+      expect(
+        twice(['// Dart imports:', '/// Why.', "import 'dart:io';"]).sortedFile,
+        "/// Why.\n\n// Dart imports:\nimport 'dart:io';\n",
+      );
+    });
+
+    test('a header above exports left unsorted is not ours to drop', () {
+      const file = '''
+// Dart imports:
+import 'dart:io';
+
+// Project exports:
+export 'a.dart';
+''';
+
+      expect(twice(const LineSplitter().convert(file)).updated, isFalse);
     });
 
     // #41, #49 and #66 were all found by an ad-hoc fuzzer outside the

@@ -64,10 +64,12 @@ Run modes — these describe one invocation and have no config key:
 |---|---|
 | `--dry-run` | Say what would change; write nothing |
 | `--exit-if-changed` | Exit 1 if anything is unsorted — or, with `--report`, on any finding; with `--doctor`, on a conflict or a fight. Writes nothing |
+| `--diff` | With `--dry-run` or `--exit-if-changed`: print a unified diff of each file that would change, `pubspec.yaml` included under `--sort-pubspec` |
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
 | `--apply` | With `--doctor`: write the keys it suggests |
 | `--report` | [Read the import graph](import-graph.md). Writes nothing |
-| `--format=<text\|mermaid\|dot\|json>` | With `--report`: the output format |
+| `--format=<text\|mermaid\|dot\|json\|sarif\|github>` | With `--report`: the output format, `github` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request) |
+| `--stdin=<path>` | Read the file at `<path>` from stdin, write it sorted to stdout, write nothing to disk — [for format on save](editors.md#format-on-save) |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |
 | `-v`, `--version` | Print the version |
@@ -120,7 +122,8 @@ relative to the project root, leading slash included:
 `/lib/src/foo.dart` — the same path positional patterns see. Write forward
 slashes on every platform. A sub-package's own `ignored_files` read the path
 from its root, [see above](#in-a-monorepo). A `tiers` entry with a blank
-`pattern` is skipped with a warning: every import contains it.
+`pattern` is skipped with a warning: every import contains it. So is an empty
+`test_import_prefixes` entry: every file name starts with it.
 
 `include_files` **adds** to the
 [directories scanned](getting-started.md#directories-scanned); it never

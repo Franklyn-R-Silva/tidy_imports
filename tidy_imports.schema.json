@@ -49,7 +49,7 @@
     },
     "test_import_prefixes": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": { "type": "string", "minLength": 1 },
       "default": ["fake_", "mock_"],
       "description": "File-name prefixes that make a test double."
     },
@@ -144,11 +144,13 @@
         "properties": {
           "from": {
             "type": "string",
-            "description": "Regex on the importing file's project-relative path. For example \"/domain/\"."
+            "not": { "pattern": "\\\\(?:[1-9]|k<)" },
+            "description": "Regex on the importing file's project-relative path. For example \"/domain/\". No back-reference (\\1, \\k<name>): a rule cannot refer back to what `from` matched."
           },
           "to": {
             "type": "string",
-            "description": "Regex on the imported file's project-relative path. For example \"/data/\"."
+            "not": { "pattern": "\\\\(?:[1-9]|k<)" },
+            "description": "Regex on the imported file's project-relative path. For example \"/data/\". No back-reference (\\1, \\k<name>): write one rule per feature."
           }
         }
       }

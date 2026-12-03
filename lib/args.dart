@@ -104,18 +104,32 @@ Run modes
                                  nothing.
                                  Patterns and ignored_files narrow what is
                                  printed, never what is read.
-      --format=<text|mermaid|dot|json>
+      --format=<text|mermaid|dot|json|sarif|github>
                                  With --report: print a Mermaid diagram (GitHub
                                  draws it in a README or a pull request),
-                                 Graphviz DOT, or JSON instead of text. Only
-                                 the artifact goes to stdout.
+                                 Graphviz DOT, JSON, or SARIF for GitHub code
+                                 scanning instead of text. Only the artifact
+                                 goes to stdout.
+                                 With --exit-if-changed or --dry-run: github
+                                 adds a GitHub Actions annotation for each file
+                                 that needs sorting, so the pull request marks
+                                 it.
       --feature-depth=<n>        With --report: how many folders under lib/
                                  make a feature (lib/src/ is looked through).
                                  Default 1; lib/features/<name>/ wants 2.
       --dry-run                  Report what would change; write nothing.
+      --stdin=<path>             Read the file at <path> from stdin and write
+                                 it to stdout sorted, for an editor's format
+                                 on save. The path, saved or not, picks the
+                                 package, lib/ and ignored_files; a file a run
+                                 would leave alone comes back unchanged.
+                                 Writes nothing to disk.
       --exit-if-changed          Exit 1 if anything is unsorted — or, with
                                  --report, on any finding; with --doctor, on
                                  a conflict or a fight. For CI.
+      --diff                     With --dry-run or --exit-if-changed: print
+                                 a unified diff of each file that would
+                                 change, as `git diff` would after a run.
       --ignore-config            Ignore tidy_imports.yaml and the pubspec block.
       --strict-config            Exit 1 on a configuration problem instead of
                                  warning about it. Either way it is reported:
@@ -143,11 +157,13 @@ Examples
   dart run tidy_imports --sort-exports --group-by-folder-depth=1
   dart run tidy_imports --report          # cycles, dead files, coupling
   dart run tidy_imports --report --format=mermaid > imports.mmd
+  dart run tidy_imports --exit-if-changed --format=github  # in GitHub Actions
   dart run tidy_imports --doctor          # which options your lints want
   dart run tidy_imports --doctor --apply  # ...and write them to the config
   dart run tidy_imports --flat            # satisfy directives_ordering
   dart run tidy_imports --remove-unused --remove-duplicates
   dart run tidy_imports --no-emojis
+  dart run tidy_imports --stdin=lib/main.dart < lib/main.dart
 
 More
   Docs:   https://github.com/Franklyn-R-Silva/tidy_imports/tree/main/docs

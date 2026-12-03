@@ -88,10 +88,10 @@ slash (`/lib/domain/user.dart`), the path
 `export` and `part` all count, as everywhere in the graph, and only project
 files are in it: a rule cannot forbid a package. A rule cannot refer back to
 what `from` matched, so "no feature imports another" is one rule per feature,
-as the `auth` one above; a rule with a back-reference such as `\1` is skipped
-with a warning, since Dart would read it as another character. A malformed
-pattern stops the run with an error, and an entry without both keys is skipped
-with a warning.
+as the `auth` one above; a rule with a back-reference (`\1`, `\k<name>`) is
+skipped with a warning, since Dart would read it as another character, and the
+JSON Schema rejects it. A malformed pattern stops the run with an error, and an
+entry without both keys is skipped with a warning.
 
 ### Checking imports against `pubspec.yaml`
 
@@ -131,8 +131,9 @@ tidy_imports:
     - flutter_native_splash
 ```
 
-A directory with a pubspec of its own — a sub-package under `packages/` or
-one `include_files` brings in, an `example/` app — answers to that pubspec,
+A directory with a pubspec of its own — a sub-package under `packages/`, one
+the root pubspec's `workspace:` lists or `include_files` brings in, an
+`example/` app — answers to that pubspec,
 not this one. A package imported but
 declared nowhere is left to the analyzer's `depend_on_referenced_packages`,
 which already reports it with a fix.
@@ -202,6 +203,7 @@ the file. `--exit-if-changed` keeps its exit code in every format.
 | `mermaid` | A README, an issue, a pull request — GitHub draws it inline | Files under `lib/`, boxed by feature |
 | `dot` | `dot -Tsvg`, for a graph too big for Mermaid | The same drawing, features as clusters |
 | `json` | Tooling, dashboards, your own checks | Everything, with a `schemaVersion` |
+| `sarif` | GitHub code scanning, or any SARIF viewer | The findings, one result each |
 
 ### Mermaid
 
@@ -309,6 +311,19 @@ dart run tidy_imports --report --format=json > imports.json
 `schemaVersion` changes only when a field changes meaning or goes away; a new
 field is not a new version.
 
+### SARIF
+
+```sh
+dart run tidy_imports --report --format=sarif > tidy_imports.sarif
+```
+
+A [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
+log of the [findings](#findings), each result under one of four rules:
+`import-cycle` (an error), `forbidden-import` (an error, on the importing
+file), `unreachable-file` (a warning) and `dev-only-import` (an error). Unused and test-only dependencies are warnings
+and stay out of it. [CI](ci.md#findings-in-code-scanning) uploads it to GitHub
+code scanning.
+
 > **Windows PowerShell 5.1** writes `>` redirects as UTF-16. Use
 > `| Out-File -Encoding utf8 imports.json`, or PowerShell 7, or Git Bash.
 
@@ -347,9 +362,11 @@ dart run tidy_imports --report --exit-if-changed
 
 Exits 1 on any finding — never on a warning — with a line on stderr saying why, so a cycle, a
 forbidden import or a dev-only import introduced by a pull request fails the
-build instead of settling in. A run that finds no Dart files at all also exits 1 here: a gate
-that inspected nothing must not pass. See [CI](ci.md) for putting the Mermaid
-graph in the job summary.
+build instead of settling in. A run that finds no Dart files at all also exits 1 here, and so
+does one whose patterns or `ignored_files` leave no file in scope — a typo in a
+pattern: a gate that inspected nothing must not pass. Files named one by one
+that the report leaves out pass, as they do for the sort. See [CI](ci.md) for putting the Mermaid
+graph in the job summary, and the findings in code scanning.
 
 ## What it cannot see
 
@@ -359,9 +376,11 @@ and so is a package used without an import. An "unreachable" file or an "unused"
 dependency is a question to answer, not an instruction to follow. Read before
 deleting.
 
-A package with a pubspec of its own — under `packages/`, or brought in by
-[`include_files`](configuration.md#the-configuration-block) like `apps/mobile/`
-— is resolved: its `package:` imports are edges, its cycles are found and its
-`lib/src/` files can be reported dead. Its dependencies are not audited against
+A package with a pubspec of its own — under `packages/`, listed in the root
+pubspec's [`workspace:`](getting-started.md#monorepos-and-pub-workspaces), or
+brought in by [`include_files`](configuration.md#the-configuration-block) like
+`apps/mobile/` — is resolved: its `package:` imports are edges, its cycles are
+found and its `lib/src/` files can be reported dead. An `example/` app is an
+entry point read whole, unless `workspace:` lists it. Its dependencies are not audited against
 its own `pubspec.yaml`, only left out of the root's; run `--report` inside it
 for that.

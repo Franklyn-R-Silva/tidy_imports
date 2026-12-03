@@ -347,7 +347,18 @@ class TidyConfig {
 
     final comments = _readBool(config, 'comments', issues);
     final blankLines = _readBool(config, 'blank_lines', issues);
-    final testPrefixes = _readStrings(config, 'test_import_prefixes', issues);
+    final allPrefixes = _readStrings(config, 'test_import_prefixes', issues);
+    // Every file name starts with a blank prefix, so it took them all (#113).
+    final testPrefixes = [
+      for (final prefix in allPrefixes)
+        if (prefix.isNotEmpty) prefix,
+    ];
+    if (testPrefixes.length < allPrefixes.length) {
+      issues.add(
+        'option `test_import_prefixes` has a blank entry, which every file '
+        'name starts with. Skipping that entry.',
+      );
+    }
 
     // Each one undoes the other on every run, so honouring both is honouring
     // neither — and picking one would be guessing which the user meant.
@@ -562,11 +573,12 @@ List<ForbiddenImport> _readForbiddenImports(
     if (from is String && to is String) {
       // `\1` cannot see what `from` matched: Dart reads it as an octal escape,
       // and the rule flagged imports inside the feature it meant to allow.
-      if (RegExp(r'\\[1-9]').hasMatch('$from$to')) {
+      // `\k<name>` is the same mistake, read as a plain `k` (#110).
+      if (RegExp(r'\\(?:[1-9]|k<)').hasMatch('$from$to')) {
         issues.add(
           'a `forbidden_imports` rule cannot refer back to what `from` '
-          'matched (`\\1`): write one rule per feature. Skipping the entry '
-          'at position ${index + 1}.',
+          'matched (`\\1`, `\\k<name>`): write one rule per feature. Skipping '
+          'the entry at position ${index + 1}.',
         );
         continue;
       }

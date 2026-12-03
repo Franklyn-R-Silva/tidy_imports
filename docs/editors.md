@@ -52,6 +52,43 @@ Run it with **Terminal → Run Task…**, or bind a key in `keybindings.json`
 holds `pubspec.yaml`. Save the file first: VS Code reloads it from disk once
 the task has rewritten it, unless it has unsaved changes.
 
+### Format on save
+
+`--stdin=<path>` makes the command a filter: it reads the buffer on stdin and
+writes it back sorted on stdout, and writes nothing to disk, so there is no
+file to save first and nothing to reload. The path does what the file would
+do on disk, saved or not: it picks the package, places the file in `lib/` for
+`relative_imports`, and decides whether `ignored_files` applies. A file a run
+would leave alone comes back unchanged; warnings go to stderr.
+
+VS Code runs a buffer through a command only by way of an extension.
+[Custom Local Formatters](https://marketplace.visualstudio.com/items?itemName=jkillian.custom-local-formatters)
+hands the document to the command on stdin, takes stdout as the result, and
+runs it from the workspace folder, so open the folder that holds
+`pubspec.yaml`. In `settings.json`:
+
+```json
+{
+  "customLocalFormatters.formatters": [
+    {
+      "command": "dart run tidy_imports --stdin=\"${file}\"",
+      "languages": ["dart"]
+    }
+  ],
+  "[dart]": {
+    "editor.defaultFormatter": "jkillian.custom-local-formatters",
+    "editor.formatOnSave": true
+  }
+}
+```
+
+A language has one default formatter, so this takes the place of the Dart
+extension's `dart format` on save. Don't pipe it into `dart format` to get
+both: a pipe ends with the status of its last command, so when tidy_imports
+fails (no `pubspec.yaml` in the folder, `--strict-config`) and prints
+nothing, `dart format` turns that nothing into a blank file and the buffer is
+replaced with it.
+
 ## Android Studio and IntelliJ
 
 **Settings → Tools → External Tools → +**:
@@ -67,6 +104,9 @@ Then **Tools → External Tools → tidy_imports** sorts the current file, and
 **Settings → Keymap → External Tools** gives it a shortcut. `$FilePath$` is the
 absolute path of the file; `$ProjectFileDir$` has to be the folder that holds
 `pubspec.yaml`.
+
+There is no format-on-save recipe here: a File Watcher hands the tool file
+paths, never the editor's buffer, so `--stdin` has nothing to read.
 
 ## lefthook
 
@@ -105,9 +145,10 @@ files the same way; it is covered in [CI](ci.md#pre-commit).
 ## melos
 
 In a [melos](https://melos.invertase.dev) workspace, run the tool **once from
-the root**, not once per package: it walks `packages/` (and anything
-[`include_files`](configuration.md#the-configuration-block) adds, such as
-`apps/`) and sorts each file as the package of the nearest `pubspec.yaml` above
+the root**, not once per package: it walks `packages/` and every package the
+root pubspec's [`workspace:`](getting-started.md#monorepos-and-pub-workspaces)
+lists (and anything [`include_files`](configuration.md#the-configuration-block)
+adds) and sorts each file as the package of the nearest `pubspec.yaml` above
 it, with that package's [own config](configuration.md#in-a-monorepo) when it
 has one. [`--sort-pubspec`](cleanup.md#sorting-pubspecyaml) sorts the pubspec of
 each of those packages too. A run inside such a package and a run from the root
