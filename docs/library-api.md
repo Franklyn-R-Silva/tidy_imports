@@ -69,11 +69,11 @@ void main() {
 
 | Symbol | What it is |
 |---|---|
-| `dartFiles(root, patterns, {extraDirectories, includeFiles})` | File discovery — `includeFiles` adds project-relative regex matches to the standard directories; no links followed, hidden and `build/` directories skipped. Throws `FormatException` on a bad pattern |
+| `dartFiles(root, patterns, {extraDirectories, includeFiles, members, wholePackages})` | File discovery — `includeFiles` adds project-relative regex matches to the standard directories, `members` the workspace's packages; a sub-package is walked through its own standard directories alone, or whole with `wholePackages` (the report's discovery); no links followed, hidden and `build/` directories skipped. Throws `FormatException` on a bad pattern |
 | `compilePatterns(patterns, label)`, `toPosix(path)` | The pattern and path helpers the CLI uses |
 | `filePatterns(root, args)`, `projectRelative(root, arg)` | Positional arguments as the CLI reads them: one naming an existing file matches that file alone, anything else is a regular expression |
 | `rewrite(file, text)` | Writes over a file, keeping its byte order mark; a write that fails puts the old bytes back before it throws |
-| `walks(root, relative, {includeFiles})` | Whether `dartFiles`, given no pattern, finds the file at `relative`, decided from the path alone, so a buffer not saved yet gets its file's answer (`--stdin`, `--move`) |
+| `walks(root, relative, {includeFiles, members})` | Whether `dartFiles`, given no pattern, finds the file at `relative`, decided from the path alone, so a buffer not saved yet gets its file's answer (`--stdin`, `--move`) |
 | `reaches(root, relative)` | Whether the walk can get to `relative` at all: no link, hidden directory or package `build/` on the way (`--move`'s `<to>`) |
 | `byteOrderMark(bytes)` | `'\uFEFF'` when the bytes open with a UTF-8 byte order mark, else `''`: the mark `readAsStringSync` drops and `rewrite` puts back |
 | `unifiedDiff(before, after, path, {renamedTo})` | The diff behind `--diff`, shaped like `git diff`; empty when nothing changed. `renamedTo` adds git's `rename from` / `rename to` header |

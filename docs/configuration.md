@@ -132,7 +132,9 @@ every file.
 `include_files` **adds** to the
 [directories scanned](getting-started.md#directories-scanned); it never
 replaces or narrows them. Once set, the walk starts at the project root and
-still skips links, hidden directories and a package's `build/` output.
+still skips links, hidden directories and a package's `build/` output. It
+takes every file an entry matches, a sub-package's `tool/` or `example/` too,
+which the standard walk leaves alone.
 `ignored_files` wins over it, and a positional pattern narrows the combined
 set. A malformed regex stops the run before anything is written, with or
 without `--strict-config`.

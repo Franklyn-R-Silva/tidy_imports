@@ -475,7 +475,8 @@ Both rewrite only your own package's imports, and only under `lib/`.
 ### Does it work in a monorepo or a pub workspace?
 
 Packages under `packages/` and those the root pubspec's `workspace:` lists are
-scanned on their own, a missing `pubspec.lock` is fine, and `include_files`
+scanned on their own, each through the standard folders under its own root, as
+a run inside it would be; a missing `pubspec.lock` is fine, and `include_files`
 adds folders kept anywhere else —
 [details](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#monorepos-and-pub-workspaces).
 Each file is sorted as the package of the nearest `pubspec.yaml` above it, so

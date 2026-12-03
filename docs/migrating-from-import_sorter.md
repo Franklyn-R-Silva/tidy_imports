@@ -48,8 +48,8 @@ tools undo each other on every run. See
 | Command | `dart pub global run import_sorter:main` | `tidy_imports` |
 | Argument parsing | Raw string matching | `package:args`, every option negatable |
 | `pubspec.lock` in a monorepo | Crashes with `PathNotFoundException` | Carries on |
-| `packages/` folder | Not scanned | Scanned |
-| Packages the root pubspec's `workspace:` lists | Not scanned | Scanned |
+| `packages/` folder | Not scanned | Scanned, each package's standard folders |
+| Packages the root pubspec's `workspace:` lists | Not scanned | Scanned, each package's standard folders |
 | Links and `.dart_tool/` under `packages/` | — | Never followed, never sorted |
 | `--exit-if-changed` in CI | Aborts on the first unsorted file | Reports every unsorted file |
 | pre-commit hook | Entry `pub run import_sorter`, which needs a `bin/import_sorter.dart` that 4.6.0 does not ship ([#83](https://github.com/fluttercommunity/import_sorter/issues/83)) | `dart run tidy_imports` on the staged files |

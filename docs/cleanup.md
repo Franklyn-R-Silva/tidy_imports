@@ -77,7 +77,8 @@ from the root and a run inside the package (the way melos runs it) agree. A
 package with [a config of its own](configuration.md#in-a-monorepo) follows its
 own `sort_pubspec`; the others follow the root's. A package the run leaves out,
 by a file pattern or by the root's `ignored_files` (`^/packages/legacy/`), keeps
-its pubspec as it is. `--dry-run` and `--exit-if-changed` report each one by
+its pubspec as it is; so does an `example/` app inside a sub-package, whose
+files the run does not walk, as a run inside that package does not. `--dry-run` and `--exit-if-changed` report each one by
 path and write none.
 
 The result is parsed back before it is written. If the reordered file would say

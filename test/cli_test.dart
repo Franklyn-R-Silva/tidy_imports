@@ -727,6 +727,80 @@ workspace:
         'example/lib/src/dead.dart',
       ]);
     });
+
+    test('a sub-package is walked as a run inside it walks it (#152)', () {
+      const deps = 'dependencies:\n  b: any\n  a: any\n';
+      at('pubspec.yaml', '''
+name: demo
+workspace:
+  - apps/mobile
+  - packages/core/example/app
+tidy_imports:
+  sort_pubspec: true
+''');
+      at('packages/core/pubspec.yaml', 'name: core\n');
+      at('apps/mobile/pubspec.yaml', 'name: mobile\n');
+      final example =
+          at('packages/core/example/pubspec.yaml', 'name: example\n$deps');
+      // A member in a folder its package leaves alone is a package itself.
+      at('packages/core/example/app/pubspec.yaml', 'name: app\n');
+      final walked = [
+        for (final dir in ['packages/core', 'apps/mobile'])
+          at('$dir/lib/a.dart'),
+        at('packages/core/example/app/test/a_test.dart'),
+      ];
+      final left = [
+        for (final dir in [
+          'packages/core',
+          'apps/mobile',
+          'packages/core/example/app',
+        ])
+          for (final path in [
+            'a.dart',
+            'tool/gen.dart',
+            'web/main.dart',
+            'example/lib/main.dart',
+            'benchmark/b.dart',
+            'hook/build.dart',
+          ])
+            at('$dir/$path'),
+      ];
+
+      final result = run();
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('Sorting 3 dart files'));
+      for (final file in walked) {
+        expect(file.readAsStringSync(), asPackage, reason: file.path);
+      }
+      for (final file in left) {
+        expect(file.readAsStringSync(), unsorted, reason: file.path);
+      }
+      expect(example.readAsStringSync(), 'name: example\n$deps');
+
+      // Inside each package, the way melos runs it: the same files.
+      for (final dir in ['packages/core', 'apps/mobile']) {
+        final inside = Process.runSync(
+          Platform.resolvedExecutable,
+          ['run', cli, '--dry-run'],
+          workingDirectory: '${temp.path}/$dir',
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+        expect(inside.exitCode, 0, reason: '${inside.stderr}');
+        expect(inside.stdout, contains('Checking 1 dart file'), reason: dir);
+      }
+
+      // The report still reads them: an importer is one wherever it sits.
+      at('packages/core/lib/src/used.dart', 'class Used {}\n');
+      at('packages/core/lib/src/dead.dart', 'class Dead {}\n');
+      at('packages/core/tool/gen.dart',
+          "import 'package:core/src/used.dart';\n");
+      final report = run(['--report', '--format=json']);
+      expect(report.exitCode, 0, reason: '${report.stderr}');
+      expect((jsonDecode(report.stdout as String) as Map)['unreachable'],
+          ['packages/core/lib/src/dead.dart']);
+    });
   });
 
   test('--test-imports splits project test doubles out', () {
@@ -2613,7 +2687,16 @@ tidy_imports:
 
     test('walks() agrees with the walk', () {
       const include = [r'^/apps/', r'^/build/'];
-      at('packages/app/pubspec.yaml', 'name: app\n');
+      const members = ['tools/cli', 'packages/app/example'];
+      for (final package in [
+        'packages/app',
+        'packages/app/example',
+        'tools/cli',
+        'apps/web',
+        'test/fixtures/app',
+      ]) {
+        at('$package/pubspec.yaml', 'name: app\n');
+      }
       final paths = [
         'lib/a.dart',
         'lib/src/build/b.dart',
@@ -2625,6 +2708,16 @@ tidy_imports:
         'tool/g.dart',
         'apps/h.dart',
         'build/i.dart',
+        // A sub-package's own walk (#152), a member's and a nested one's too.
+        'packages/app/a.dart',
+        'packages/app/example/lib/j.dart',
+        'packages/app/example/tool/k.dart',
+        'tools/cli/bin/l.dart',
+        'tools/cli/web/m.dart',
+        'test/fixtures/app/test/n.dart',
+        'test/fixtures/app/example/o.dart',
+        // include_files takes what it names, a package's tool/ too.
+        'apps/web/tool/p.dart',
       ];
       for (final path in paths) {
         at(path);
@@ -2637,19 +2730,38 @@ tidy_imports:
       }
       final root = tidy.toPosix(temp.path);
       final found = {
-        for (final key
-            in tidy.dartFiles(temp.path, [], includeFiles: include).keys)
+        for (final key in tidy
+            .dartFiles(temp.path, [], includeFiles: include, members: members)
+            .keys)
           tidy.toPosix(key).substring(root.length + 1),
       };
 
       for (final path in paths) {
         expect(
-          tidy.walks(temp.path, path, includeFiles: include),
+          tidy.walks(temp.path, path, includeFiles: include, members: members),
           found.contains(path),
           reason: path,
         );
       }
       expect(tidy.walks(temp.path, 'lib/not/saved.dart'), isTrue);
+      expect(
+        found,
+        containsAll([
+          'packages/app/example/lib/j.dart',
+          'tools/cli/bin/l.dart',
+          'test/fixtures/app/test/n.dart',
+          'apps/web/tool/p.dart',
+        ]),
+      );
+      for (final path in [
+        'packages/app/tool/f.dart',
+        'packages/app/a.dart',
+        'packages/app/example/tool/k.dart',
+        'tools/cli/web/m.dart',
+        'test/fixtures/app/example/o.dart',
+      ]) {
+        expect(found, isNot(contains(path)));
+      }
     });
   });
 
