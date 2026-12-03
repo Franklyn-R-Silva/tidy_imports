@@ -1530,9 +1530,12 @@ void _printMetrics(
 /// one's pubspec. Without this a monorepo's `package:core/x.dart` never
 /// resolved, and its cycles and dead files were silently invisible.
 ///
-/// A package `include_files` brings in (`apps/mobile/`) is found from the
-/// [scanned] files themselves, by the nearest pubspec above each one (#33).
-/// Files under the directories walked by default keep their old place: an
+/// Any other package is found from the [scanned] files themselves, by the
+/// nearest pubspec above each one, as the sorter finds it: one `include_files`
+/// brings in (`apps/mobile/`, #33), or one nested in a walked folder
+/// (`src/server/`, `test/fixtures/app/`), whose `package:` URIs resolved to
+/// nothing, so `--move` left them broken and its cycles went unseen (#147).
+/// Files under the folders only `--report` reads keep their old place: an
 /// `example/` app is an entry point, not a library to report dead files in —
 /// unless the root pubspec's `workspace:` lists it among the [members] (#79).
 Map<String, String> _subPackages(
@@ -1558,10 +1561,10 @@ Map<String, String> _subPackages(
     if (name != null) found[dir] = name;
   }
 
-  final walked = {...files.standardDirectories, ...files.reportDirectories};
   final names = <String, String?>{};
   for (final path in scanned) {
-    if (walked.contains(relative(path).split('/').first)) continue;
+    final top = relative(path).split('/').first;
+    if (files.reportDirectories.contains(top)) continue;
     final owner = _owningPackage(currentPath, path, '', names);
     if (owner.root != currentPath) found[relative(owner.root)] = owner.name;
   }
