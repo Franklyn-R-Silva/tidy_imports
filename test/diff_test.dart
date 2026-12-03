@@ -174,6 +174,26 @@ void main() {
     expect(unifiedDiff('a\n', 'b\n', 'f'), startsWith('--- a/f\n+++ b/f\n'));
   });
 
+  test('a renamed file opens with git\'s rename lines (#106)', () {
+    expect(
+      unifiedDiff('a\n', 'b\n', 'lib/a.dart', renamedTo: 'lib/b.dart'),
+      startsWith('diff --git a/lib/a.dart b/lib/b.dart\n'
+          'rename from lib/a.dart\n'
+          'rename to lib/b.dart\n'
+          '--- a/lib/a.dart\n'
+          '+++ b/lib/b.dart\n'
+          '@@'),
+    );
+    // A rename alone is still a change.
+    expect(
+      unifiedDiff('a\n', 'a\n', 'lib/a.dart', renamedTo: 'lib/b.dart'),
+      'diff --git a/lib/a.dart b/lib/b.dart\n'
+      'rename from lib/a.dart\n'
+      'rename to lib/b.dart\n',
+    );
+    expect(unifiedDiff('a\n', 'a\n', 'f', renamedTo: 'f'), isEmpty);
+  });
+
   test('past 2,000 edits every line goes out and back in, and still applies',
       () {
     // Every line ending changes, as when the first line decides on CRLF.

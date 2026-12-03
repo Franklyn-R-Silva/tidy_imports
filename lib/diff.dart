@@ -9,14 +9,27 @@ import 'dart:math';
 /// loses a `\r` shows up as changed, and a last line without one is marked
 /// `\ No newline at end of file`: what the diff shows is what a write would
 /// change, byte for byte.
-String unifiedDiff(String before, String after, String path) {
-  if (before == after) return '';
+///
+/// With [renamedTo] the file also moves there (`--move`): git's `rename from`
+/// and `rename to` lines come first, so `git apply` moves it too, and they
+/// are the whole diff when the text does not change.
+String unifiedDiff(
+  String before,
+  String after,
+  String path, {
+  String? renamedTo,
+}) {
+  final to = renamedTo ?? path;
+  final out = StringBuffer(to == path
+      ? ''
+      : 'diff --git a/$path b/$to\nrename from $path\nrename to $to\n');
+  if (before == after) return '$out';
   final ops = _edits(_lines(before), _lines(after));
   const context = 3;
   // git ends a name that has a space with a tab; without it `patch` reads the
   // name only up to the space and skips the file (#101).
-  final end = path.contains(' ') ? '\t' : '';
-  final out = StringBuffer('--- a/$path$end\n+++ b/$path$end\n');
+  String end(String name) => name.contains(' ') ? '\t' : '';
+  out.write('--- a/$path${end(path)}\n+++ b/$to${end(to)}\n');
   int count(int from, int to, String skip) =>
       ops.sublist(from, to).where((op) => op.$1 != skip).length;
   String range(int start, int length) => length == 1

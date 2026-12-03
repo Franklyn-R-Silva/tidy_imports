@@ -449,6 +449,122 @@ void main() {
     });
   });
 
+  group('rewriteForMove (#106)', () {
+    List<String> move(
+      List<String> lines, {
+      required String file,
+      String from = 'lib/auth/user.dart',
+      String to = 'lib/core/user.dart',
+      Map<String, String> packages = const {},
+    }) =>
+        rewriteForMove(lines,
+            file: file,
+            from: from,
+            to: to,
+            packageName: 'app',
+            packages: packages);
+
+    test('an importer keeps the form each URI was written in', () {
+      expect(
+        move([
+          "import 'user.dart' show User; // was 'user.dart'",
+          "import 'package:app/auth/user.dart' as u;",
+          "export './user.dart';",
+          "import 'session.dart';",
+          "import 'package:http/http.dart';",
+          "import 'dart:io';",
+          "/* import 'user.dart'; */",
+        ], file: 'lib/auth/login.dart'),
+        [
+          "import '../core/user.dart' show User; // was 'user.dart'",
+          "import 'package:app/core/user.dart' as u;",
+          "export '../core/user.dart';",
+          "import 'session.dart';",
+          "import 'package:http/http.dart';",
+          "import 'dart:io';",
+          "/* import 'user.dart'; */",
+        ],
+      );
+    });
+
+    test('every target of a conditional import, and a part of', () {
+      expect(
+        move([
+          "import 'auth/stub.dart'",
+          "    if (dart.library.io) 'auth/user.dart'",
+          "    if (dart.library.js_interop == 'true') 'auth/user.dart';",
+        ], file: 'lib/main.dart'),
+        [
+          "import 'auth/stub.dart'",
+          "    if (dart.library.io) 'core/user.dart'",
+          "    if (dart.library.js_interop == 'true') 'core/user.dart';",
+        ],
+      );
+      expect(
+        move(["part of 'user.dart';\r", '', 'class X {}'],
+            file: 'lib/auth/user.g.dart'),
+        ["part of '../core/user.dart';\r", '', 'class X {}'],
+      );
+    });
+
+    test('the moved file still reaches what it reached', () {
+      expect(
+        move([
+          "import '../shared/json.dart';",
+          "import 'session.dart';",
+          "import 'package:app/shared/log.dart';",
+          "import '/shared/root.dart';",
+          "import 'dart:io';",
+          "import 'stub.dart' if (dart.library.io == 'true') 'io.dart';",
+          "part 'user.g.dart';",
+        ], file: 'lib/auth/user.dart', to: 'lib/shared/user.dart'),
+        [
+          "import 'json.dart';",
+          "import '../auth/session.dart';",
+          "import 'package:app/shared/log.dart';",
+          "import '/shared/root.dart';",
+          "import 'dart:io';",
+          "import '../auth/stub.dart' if (dart.library.io == 'true') "
+              "'../auth/io.dart';",
+          "part '../auth/user.g.dart';",
+        ],
+      );
+      expect(
+        move(["part of 'user.dart';"],
+            file: 'lib/auth/user.g.dart',
+            from: 'lib/auth/user.g.dart',
+            to: 'lib/core/user.g.dart'),
+        ["part of '../auth/user.dart';"],
+      );
+    });
+
+    test('a package boundary is crossed with package:', () {
+      const packages = {'packages/core': 'core'};
+      // Into a sub-package: a relative path would name the library twice.
+      expect(
+        move(["import 'auth/user.dart';"],
+            file: 'lib/main.dart',
+            to: 'packages/core/lib/user.dart',
+            packages: packages),
+        ["import 'package:core/user.dart';"],
+      );
+      // The moved file, now in that package, reaches back with package:.
+      expect(
+        move(["import '../shared/json.dart';"],
+            file: 'lib/auth/user.dart',
+            to: 'packages/core/lib/user.dart',
+            packages: packages),
+        ["import 'package:app/shared/json.dart';"],
+      );
+      // Out of every lib/, package: has nothing to name it by.
+      expect(
+        move(["import 'package:app/auth/user.dart';"],
+            file: 'test/user_test.dart', to: 'test/fakes/user.dart'),
+        ["import 'fakes/user.dart';"],
+      );
+    });
+  });
+
   group('metrics', () {
     // lib/features/auth and lib/features/home both lean on lib/core; home
     // also reaches into auth. test/ imports home, which counts as fan-in but

@@ -43,6 +43,7 @@ dart run tidy_imports --dry-run                    # preview, write nothing
 dart run tidy_imports --exit-if-changed            # CI: fail if anything is unsorted
 dart run tidy_imports --doctor                     # which options your lints want
 dart run tidy_imports --report                     # what the imports say about the project
+dart run tidy_imports --move lib/a.dart lib/b/a.dart   # move a file, fix what points at it
 ```
 
 The command always works on the project in the **current directory**: run it
@@ -124,6 +125,53 @@ Packages inside a pub workspace have no `pubspec.lock` of their own. When none
 is found the run continues normally; the only thing lost is skipping the
 Flutter plugin registrant, which a workspace member rarely has.
 
+## Moving a file
+
+Your editor fixes the imports when you rename a file in it. A `git mv`, a
+script or an agent does not. `--move` does it from the command line:
+
+```sh
+dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
+```
+
+```diff
+ // lib/features/auth/login.dart
+-import 'user.dart';
++import '../../core/user.dart';
+
+ // lib/core/user.dart (moved)
+-import '../../core/json.dart';
++import 'json.dart';
+
+ // test/user_test.dart
+-import 'package:app/features/auth/user.dart';
++import 'package:app/core/user.dart';
+```
+
+- Both paths are from the project root. `<from>` has to be a Dart file the
+  run walks, and `<to>` a Dart file name inside the project that does not
+  exist yet. Otherwise it prints one `Error:` line, exits 1 and writes
+  nothing. The folders of `<to>` are created as needed.
+- Every `import`, `export`, `part` and `part of` that points at `<from>` now
+  points at `<to>`, each target of a conditional import too. Every file
+  `--report` reads is searched, so `example/`, `tool/`, generated files and
+  `ignored_files` too: a directive left behind breaks the build.
+- A URI keeps the form it was written in: relative stays relative,
+  `package:` stays `package:`. A file in another package is reached with
+  `package:`, and a file outside every `lib/` with a relative path.
+- The moved file's own relative URIs are rewritten so they still reach the
+  same files from its new folder, `part` and `part of` included.
+- The files it changed are then sorted with your usual options, unless the
+  run would leave them alone (generated, ignored, outside the folders it
+  sorts). No other file is touched.
+- `--dry-run` lists the files it would change and writes nothing; add
+  `--diff` to see each change. The moved file comes last, as a git rename,
+  so `git apply` moves it too.
+
+It moves one Dart file: no folder, no glob, and no path inside YAML or other
+files. It does not check whether the move creates an import cycle; run
+`--report` afterwards for that.
+
 ## What is on by default
 
 Almost nothing. `tidy_imports` sorts and groups your imports and changes
@@ -164,7 +212,8 @@ dart run tidy_imports --comments      # the config says comments: false, put the
 ```
 
 `--dry-run`, `--exit-if-changed`, `--diff`, `--report`, `--doctor`, `--apply`,
-`--ignore-config`, `--strict-config`, `--version` and `--help` describe a
-single invocation rather than a preference, so there is nothing to negate.
+`--move`, `--ignore-config`, `--strict-config`, `--version` and `--help`
+describe a single invocation rather than a preference, so there is nothing to
+negate.
 
 Next: [Configuration](configuration.md) for the full option list.

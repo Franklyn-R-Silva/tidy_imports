@@ -46,7 +46,13 @@ export 'graph_export.dart'
         toDot,
         toMermaid;
 export 'sort.dart'
-    show ImportSortData, declaresMain, directiveUris, isGenerated, sortImports;
+    show
+        ImportSortData,
+        declaresMain,
+        directiveUris,
+        isGenerated,
+        rewriteForMove,
+        sortImports;
 export 'files.dart'
     show
         byteOrderMark,

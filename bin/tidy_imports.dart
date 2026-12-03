@@ -62,7 +62,8 @@ Future<void> main(List<String> args) async {
     )
     ..addOption('feature-depth', valueHelp: 'n')
     ..addFlag('doctor', negatable: false)
-    ..addFlag('apply', negatable: false);
+    ..addFlag('apply', negatable: false)
+    ..addFlag('move', negatable: false);
 
   // A typo in a flag is the same kind of mistake as a typo in a file pattern,
   // and used to be the one that printed a stack trace: `ArgParserException`
@@ -181,6 +182,40 @@ Future<void> main(List<String> args) async {
       stderr.writeln(
         'Error: --stdin sorts one file from stdin to stdout, so it does not '
         'take ${clash.first}.',
+      );
+      exit(1);
+    }
+  }
+
+  // A move writes one file somewhere else and the files that point at it, and
+  // sorts those. Its two paths are the positional arguments, so there is no
+  // pattern; a mode that answers a question, a gate or a pass over the whole
+  // project is not part of it. --dry-run is, and --diff with it.
+  final move = argResults['move'] == true;
+  if (move) {
+    final clash = [
+      for (final flag in const [
+        'doctor',
+        'report',
+        'exit-if-changed',
+        'sort-pubspec',
+        'remove-unused',
+      ])
+        if (argResults[flag] == true) '--$flag',
+      if (stdinPath != null) '--stdin',
+      if (argResults.wasParsed('format')) '--format',
+    ];
+    if (clash.isNotEmpty) {
+      stderr.writeln(
+        'Error: --move moves one file and rewrites what points at it, so it '
+        'does not take ${clash.first}.',
+      );
+      exit(1);
+    }
+    if (argResults.rest.length != 2) {
+      stderr.writeln(
+        'Error: --move takes two paths, the file and where it goes: '
+        '--move lib/a.dart lib/b.dart.',
       );
       exit(1);
     }
@@ -410,7 +445,8 @@ Future<void> main(List<String> args) async {
     if (stdinPath == null) {
       dartFiles = files.dartFiles(
         currentPath,
-        argResults.rest,
+        // Under --move they are its two paths, not patterns.
+        move ? const [] : argResults.rest,
         includeFiles: include,
         includeFrom: _includeFrom(config.includeFiles, members),
       );
@@ -603,6 +639,24 @@ Future<void> main(List<String> args) async {
     }
     stdout.add(output);
     exit(0);
+  }
+
+  // Before --remove-unused and --sort-pubspec from the config: a move sorts
+  // the files it touched and nothing else.
+  if (move) {
+    exit(_move(
+      currentPath,
+      packageName,
+      fromArg: argResults.rest.first,
+      toArg: argResults.rest.last,
+      includeFiles: config.includeFiles,
+      members: members,
+      runFiles: dartFiles,
+      ignoreMatchers: ignoreMatchers,
+      sortContent: sortContent,
+      dryRun: dryRun,
+      showDiff: showDiff,
+    ));
   }
 
   // A pattern with a typo, or an ignored_files entry that takes everything,
@@ -1025,13 +1079,7 @@ int _report(
   final text = format == 'text';
   final Map<String, File> scanned;
   try {
-    scanned = files.dartFiles(
-      currentPath,
-      const [],
-      extraDirectories: files.reportDirectories,
-      includeFiles: [...includeFiles, ..._under(members)],
-      includeFrom: _includeFrom(includeFiles, members),
-    );
+    scanned = _importers(currentPath, includeFiles, members);
   } on FileSystemException catch (e) {
     stderr.writeln(_unlistable(currentPath, e));
     return 1;
@@ -1586,6 +1634,191 @@ List<String> _includeFrom(List<String> includeFiles, List<String> members) =>
     includeFiles.isNotEmpty
         ? const ['']
         : {for (final dir in members) dir.split('/').first}.toList();
+
+/// Every Dart file that may point at another: the sorter's directories, the
+/// report's ([files.reportDirectories]), `include_files` and the workspace
+/// [members]. Throws a [FileSystemException] on a folder it cannot list.
+Map<String, File> _importers(
+  String currentPath,
+  List<String> includeFiles,
+  List<String> members,
+) =>
+    files.dartFiles(
+      currentPath,
+      const [],
+      extraDirectories: files.reportDirectories,
+      includeFiles: [...includeFiles, ..._under(members)],
+      includeFrom: _includeFrom(includeFiles, members),
+    );
+
+/// Moves the Dart file at [fromArg] to [toArg], rewrites every directive that
+/// points at it and the moved file's own relative ones, and sorts what it
+/// touched the way the run sorts it: an importer when it is one of
+/// [runFiles], the moved file when its new path is walked and not ignored.
+/// Returns the exit code.
+///
+/// Every file `--report` reads is an importer, a generated or an ignored one
+/// too: a directive left pointing at the old path breaks the build. All of it
+/// is read and decided before the first write, so a refusal writes nothing.
+int _move(
+  String currentPath,
+  String packageName, {
+  required String fromArg,
+  required String toArg,
+  required List<String> includeFiles,
+  required List<String> members,
+  required Map<String, File> runFiles,
+  required List<RegExp> ignoreMatchers,
+  required ({sort.ImportSortData result, String output})? Function(
+    String filePath,
+    String rawContent,
+  ) sortContent,
+  required bool dryRun,
+  required bool showDiff,
+}) {
+  Never fail(String why) {
+    stderr.writeln('Error: $why');
+    exit(1);
+  }
+
+  final include = [...includeFiles, ..._under(members)];
+  final from = files.projectRelative(currentPath, fromArg, mustExist: false);
+  final to = files.projectRelative(currentPath, toArg, mustExist: false);
+  if (from == null || to == null) {
+    fail('--move takes paths inside the project, and '
+        '${from == null ? fromArg : toArg} is outside it.');
+  }
+  if (!files.walks(currentPath, from, includeFiles: include)) {
+    fail('--move moves a Dart file tidy_imports walks, and $from is not one.');
+  }
+  if (!File('$currentPath/$from').existsSync()) {
+    fail('$from does not exist, so --move has nothing to move.');
+  }
+  if (!to.endsWith('.dart')) {
+    fail('--move moves a Dart file to a Dart file, and $to does not end in '
+        '.dart.');
+  }
+  if (FileSystemEntity.typeSync('$currentPath/$to', followLinks: false) !=
+      FileSystemEntityType.notFound) {
+    fail('$to already exists, and --move never writes over it.');
+  }
+
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    stderr.writeln(_unlistable(currentPath, e));
+    return 1;
+  }
+  String relative(String absolute) => files
+      .toPosix(absolute.replaceFirst(currentPath, ''))
+      .replaceFirst(RegExp('^/'), '');
+  final packages = _subPackages(currentPath, scanned.keys, members);
+  final sorted = {for (final path in runFiles.keys) relative(path)};
+  // shortcut: a sub-package's own ignored_files are not read for <to>; read
+  // them here if a move into an ignored folder of one gets sorted.
+  final sortsMoved = files.walks(currentPath, to, includeFiles: include) &&
+      !ignoreMatchers.any((m) => m.hasMatch('/$to'));
+
+  // Where each file ends up -> where it is, its byte order mark, its text and
+  // the text to write there.
+  final changes =
+      <String, ({String path, String mark, String before, String after})>{};
+  for (final entry in scanned.entries) {
+    final path = relative(entry.key);
+    final List<int> bytes;
+    try {
+      bytes = entry.value.readAsBytesSync();
+    } on FileSystemException catch (e) {
+      fail('could not read $path: ${e.osError?.message ?? e.message}');
+    }
+    // Directives are ASCII: a Latin-1 comment in a file that does not point
+    // at the moved one must not stop the move.
+    final before = utf8.decode(bytes, allowMalformed: true);
+    var after = sort
+        .rewriteForMove(
+          before.split('\n'),
+          file: path,
+          from: from,
+          to: to,
+          packageName: packageName,
+          packages: packages,
+        )
+        .join('\n');
+    if (after == before && path != from) continue;
+    try {
+      utf8.decode(bytes);
+    } on FormatException catch (e) {
+      fail('could not read $path: ${e.message}');
+    }
+    final at = path == from ? to : path;
+    if (path == from ? sortsMoved : sorted.contains(path)) {
+      final result = sortContent('$currentPath/$at', after);
+      if (result != null && result.result.updated) after = result.output;
+    }
+    changes[at] = (
+      path: path,
+      mark: files.byteOrderMark(bytes),
+      before: before,
+      after: after,
+    );
+  }
+
+  stdout.writeln('┏━━ Moving $from to $to'
+      '${dryRun ? ' (dry run — no files will be written)' : ''}');
+  if (!dryRun) {
+    try {
+      final target = File('$currentPath/$to');
+      target.parent.createSync(recursive: true);
+      File('$currentPath/$from').renameSync(target.path);
+    } on FileSystemException catch (e) {
+      fail('could not move $from to $to: ${e.osError?.message ?? e.message}');
+    }
+  }
+
+  final diffs = StringBuffer();
+  final rewritten = <String>[];
+  var failed = 0;
+  // The moved file last: a rename with no hunk under it, followed by another
+  // file's `---` line, reads to `patch` as that file's rename.
+  for (final at in [
+    ...changes.keys.where((at) => at != to).toList()..sort(),
+    to,
+  ]) {
+    final change = changes[at]!;
+    if (showDiff) {
+      diffs.write(unifiedDiff('${change.mark}${change.before}',
+          '${change.mark}${change.after}', change.path,
+          renamedTo: at));
+    }
+    try {
+      if (!dryRun && change.after != change.before) {
+        files.rewrite(File('$currentPath/$at'), change.after);
+      }
+      if (at != to) rewritten.add(at);
+    } on FileSystemException catch (e) {
+      stderr.writeln('Error: could not write $at: '
+          '${e.osError?.message ?? e.message}');
+      failed++;
+    }
+  }
+
+  final success = '✔'.green();
+  for (final (i, at) in rewritten.indexed) {
+    stdout.writeln('┃  ${i == rewritten.length - 1 ? '┗' : '┣'}━━ $success '
+        '${dryRun ? 'Would rewrite' : 'Rewrote'} $at');
+  }
+  stdout.writeln('┗━━ $success ${dryRun ? 'Would move' : 'Moved'} $from to '
+      '$to and ${dryRun ? 'rewrite' : 'rewrote'} '
+      '${_plural(rewritten.length, 'file')} that point at it');
+  stdout.write(diffs);
+
+  if (failed > 0) {
+    stderr.writeln('\n🚨 $failed file(s) could not be written.');
+    return 1;
+  }
+  return 0;
+}
 
 /// Says whether the configuration agrees with the lints in force, and with
 /// `dart format`, and — under [apply] — writes the keys that make it agree.
