@@ -221,6 +221,40 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  // --report and --doctor do not sort, so an option that shapes the sort, or
+  // a file for --doctor to judge, did nothing there and said nothing (#157).
+  // --report reads its positional patterns as its scope.
+  if (doctor || report) {
+    final clash = [
+      if (doctor && argResults.rest.isNotEmpty) 'a file argument',
+      for (final flag in const [
+        'emojis',
+        'comments',
+        'blank-lines',
+        'sort-pubspec',
+        'sort-exports',
+        'remove-duplicates',
+        'flat',
+        'relative-imports',
+        'package-imports',
+        'attach-comments',
+        'remove-unused',
+        'group-by-folder',
+        'group-by-folder-depth',
+        'separate-relative-imports',
+        'test-imports',
+      ])
+        if (argResults.wasParsed(flag)) '--$flag',
+    ];
+    if (clash.isNotEmpty) {
+      stderr.writeln(
+        'Error: --${doctor ? 'doctor' : 'report'} does not sort, so it does '
+        'not take ${clash.first}.',
+      );
+      exit(1);
+    }
+  }
+
   final currentPath = Directory.current.path;
 
   final pubspecYamlFile = File('$currentPath/pubspec.yaml');
