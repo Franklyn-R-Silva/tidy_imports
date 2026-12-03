@@ -285,6 +285,10 @@ ImportSortData sortImports(
   var headerStripped = false;
   var order = 0;
   var index = 0;
+  // Where the last look-ahead below stopped without finding a directive. One
+  // from any line before it stops there too, so it is not walked again: a run
+  // of N comment lines under --attach-comments cost N²/2 steps (#162).
+  var noDirectiveBefore = 0;
 
   while (index < lines.length) {
     final line = lines[index];
@@ -332,7 +336,7 @@ ImportSortData sortImports(
       var annotated = false;
       // Fed every line, so a `/* */` over several lines reads as one comment.
       final mask = _CommentMask();
-      while (start < lines.length) {
+      while (index >= noDirectiveBefore && start < lines.length) {
         final current = lines[start];
         // A line inside a `/* */` is that comment, blank or not (#123).
         final inComment = mask.inComment;
@@ -412,6 +416,7 @@ ImportSortData sortImports(
           continue;
         }
       }
+      if (start > noDirectiveBefore) noDirectiveBefore = start;
     }
 
     (noDirectives() ? beforeLines : afterLines).add(line);
