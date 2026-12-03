@@ -2731,6 +2731,18 @@ dependencies:
       expect(result.exitCode, 0);
       expect(result.stdout, isNot(contains('pubspec.yaml')));
     });
+
+    test('sorts a pubspec holding .inf and .nan (#150)', () {
+      pubspec().writeAsStringSync('name: demo\ndependencies:\n  zeta: any\n'
+          '  alpha: any\nmy_tool:\n  timeout: .inf\n  ratio: .nan\n');
+      libFile('main.dart').writeAsStringSync(sorted);
+
+      final result = run(['--sort-pubspec']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(pubspec().readAsStringSync(),
+          contains('dependencies:\n  alpha: any\n  zeta: any\n'));
+    });
   });
 
   group('--sort-pubspec in a sub-package (#74)', () {

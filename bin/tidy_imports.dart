@@ -896,9 +896,13 @@ bool _samePubspec(String before, String after) {
     return node;
   }
 
+  // A YAML .inf or .nan has no JSON form, and threw past the catch (#150);
+  // its text compares just as well.
+  String encode(String yaml) =>
+      jsonEncode(canonical(loadYaml(yaml)), toEncodable: (value) => '$value');
+
   try {
-    return jsonEncode(canonical(loadYaml(before))) ==
-        jsonEncode(canonical(loadYaml(after)));
+    return encode(before) == encode(after);
   } on YamlException {
     return false;
   }
