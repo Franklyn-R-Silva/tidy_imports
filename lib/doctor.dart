@@ -36,7 +36,8 @@ class LintState {
 /// analyzer merges it: every included file first, in order, then the file's
 /// own rules on top, so a later word wins. `linter: rules:` is either a list
 /// (each entry switched on) or a map (`true` on, `false` off). A rule that
-/// `analyzer: errors:` sets to `ignore` is off, whatever enabled it.
+/// `analyzer: errors:` sets to `ignore` (or `false`) is off, whatever enabled
+/// it.
 ///
 /// Pure: [read] returns a file's contents or null when it does not exist, and
 /// [packageDir] returns the directory a `package:<name>/` URI starts in — the
@@ -122,8 +123,11 @@ LintState readLints(
     final errors = analyzer is YamlMap ? analyzer['errors'] : null;
     if (errors is YamlMap) {
       for (final entry in errors.entries) {
-        final rule = '${entry.key}';
-        if (entry.value == 'ignore') {
+        // The analyzer matches both in any case, and takes `false` for
+        // `ignore` (#107).
+        final rule = '${entry.key}'.toLowerCase();
+        if (const {'ignore', 'false'}
+            .contains('${entry.value}'.toLowerCase())) {
           ignored.add(rule);
         } else {
           ignored.remove(rule);

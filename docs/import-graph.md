@@ -88,10 +88,10 @@ slash (`/lib/domain/user.dart`), the path
 `export` and `part` all count, as everywhere in the graph, and only project
 files are in it: a rule cannot forbid a package. A rule cannot refer back to
 what `from` matched, so "no feature imports another" is one rule per feature,
-as the `auth` one above; a rule with a back-reference such as `\1` is skipped
-with a warning, since Dart would read it as another character. A malformed
-pattern stops the run with an error, and an entry without both keys is skipped
-with a warning.
+as the `auth` one above; a rule with a back-reference (`\1`, `\k<name>`) is
+skipped with a warning, since Dart would read it as another character, and the
+JSON Schema rejects it. A malformed pattern stops the run with an error, and an
+entry without both keys is skipped with a warning.
 
 ### Checking imports against `pubspec.yaml`
 

@@ -156,7 +156,11 @@ String? _entryKey(String line, int indent) {
   if (trimmed.startsWith('#')) return null;
   final colon = trimmed.indexOf(':');
   if (colon <= 0) return null;
-  return trimmed.substring(0, colon).trim();
+  // `"path":` is `path` to YAML and to `sort_pub_dependencies` (#112).
+  return trimmed
+      .substring(0, colon)
+      .trim()
+      .replaceAll(RegExp('^["\']|["\']\$'), '');
 }
 
 /// Whether the blank and comment lines starting at [index] end the current

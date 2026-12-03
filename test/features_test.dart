@@ -79,6 +79,70 @@ void main() {}
 
       expect(result.updated, isFalse);
     });
+
+    test('a name with trailing whitespace survives dart format (#108)', () {
+      for (final name in ['Shared imports: ', '', 'Shared imports:\n']) {
+        for (final emojis in [false, true]) {
+          final tiers = [CustomTier(name, 'package:acme_')];
+          final first = sortImports(
+            [
+              "import 'package:acme_shared/utils.dart';",
+              "import 'package:http/http.dart';",
+              '',
+              'void main() {}',
+            ],
+            'demo',
+            emojis,
+            false,
+            false,
+            customTiers: tiers,
+          );
+          // `dart format` trims trailing whitespace from every line.
+          final formatted =
+              first.sortedFile.split('\n').map((l) => l.trimRight()).toList();
+
+          expect(
+            sortImports(formatted, 'demo', emojis, false, false,
+                    customTiers: tiers)
+                .updated,
+            isFalse,
+            reason: 'name ${jsonEncode(name)}, emojis $emojis: a header the '
+                'formatter has trimmed is still ours, or every run stacks '
+                'another one',
+          );
+        }
+      }
+    });
+
+    test('a header an earlier version wrote untrimmed is still ours (#108)',
+        () {
+      final result = sortImports(
+        [
+          '// Package imports:',
+          "import 'package:http/http.dart';",
+          '',
+          '// Shared imports: ',
+          "import 'package:acme_shared/utils.dart';",
+          '',
+          'void main() {}',
+        ],
+        'demo',
+        false,
+        false,
+        false,
+        customTiers: const [CustomTier('Shared imports: ', 'package:acme_')],
+      );
+
+      expect(result.sortedFile, '''
+// Package imports:
+import 'package:http/http.dart';
+
+// Shared imports:
+import 'package:acme_shared/utils.dart';
+
+void main() {}
+''');
+    });
   });
 
   group('group project imports by folder (#69)', () {
@@ -506,6 +570,29 @@ dependencies:
       expect(
         sortPubspec(input),
         'name: demo\r\ndependencies:\r\n  a: ^1.0.0\r\n  b: ^1.0.0',
+      );
+    });
+
+    test('a quoted name sorts by the name, not the quote (#112)', () {
+      const sorted = 'name: demo\n'
+          'dependencies:\n'
+          '  meta: any\n'
+          '  "path": any\n'
+          "  'yaml': any\n";
+
+      expect(
+        sortPubspec(sorted),
+        sorted,
+        reason: 'the sort_pub_dependencies lint reads the name inside the '
+            'quotes, and moving it to the top is the order it reports',
+      );
+      expect(
+        sortPubspec('name: demo\n'
+            'dependencies:\n'
+            "  'yaml': any\n"
+            '  "path": any\n'
+            '  meta: any\n'),
+        sorted,
       );
     });
 
@@ -1099,6 +1186,28 @@ tiers:
       expect(config.issues.first, contains('`Mine`'));
     });
 
+    test('a blank test_import_prefixes entry is skipped, with an issue (#113)',
+        () {
+      final config =
+          TidyConfig.fromYaml(loadYaml('test_import_prefixes: [fake_, ""]'));
+
+      expect(
+        config.testImportPrefixes,
+        ['fake_'],
+        reason: 'every file name starts with "", so the entry made every '
+            'project import a test double',
+      );
+      expect(config.issues.single, contains('test_import_prefixes'));
+
+      final schema = jsonDecode(
+        File('tidy_imports.schema.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final items = ((schema['properties']
+              as Map<String, dynamic>)['test_import_prefixes']
+          as Map<String, dynamic>)['items'] as Map<String, dynamic>;
+      expect(items['minLength'], 1);
+    });
+
     test('reads forbidden_imports rules', () {
       final config = TidyConfig.fromYaml(
         loadYaml('''
@@ -1145,6 +1254,42 @@ forbidden_imports:
 
       expect(config.forbiddenImports, isEmpty);
       expect(config.issues.single, contains('one rule per feature'));
+    });
+
+    test(
+        'a named back-reference is skipped too, and the schema refuses both '
+        '(#110)', () {
+      final config = TidyConfig.fromYaml(
+        loadYaml(r'''
+forbidden_imports:
+  - from: ^/lib/features/(?<f>\w+)/
+    to: ^/lib/features/(?!\k<f>/)
+'''),
+      );
+
+      expect(
+        config.forbiddenImports,
+        isEmpty,
+        reason: r'`to` cannot see the group `from` named, and Dart reads `\k` '
+            'there as a plain `k`, so the rule flagged imports inside the '
+            'feature it meant to allow',
+      );
+      expect(config.issues.single, contains('one rule per feature'));
+
+      final schema = jsonDecode(
+        File('tidy_imports.schema.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final rule =
+          ((schema['properties'] as Map<String, dynamic>)['forbidden_imports']
+              as Map<String, dynamic>)['items'] as Map<String, dynamic>;
+      for (final key in ['from', 'to']) {
+        final not = ((rule['properties'] as Map<String, dynamic>)[key]
+            as Map<String, dynamic>)['not'] as Map<String, dynamic>?;
+        final refused = RegExp(not?['pattern'] as String? ?? r'$^');
+        expect(refused.hasMatch(r'(?!\1/)'), isTrue, reason: key);
+        expect(refused.hasMatch(r'(?!\k<f>/)'), isTrue, reason: key);
+        expect(refused.hasMatch(r'^/lib/(\w+)/\.dart$'), isFalse, reason: key);
+      }
     });
 
     test('a config file that is not a map at all reports', () {
