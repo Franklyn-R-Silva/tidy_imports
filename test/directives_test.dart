@@ -2207,6 +2207,38 @@ void main() {}
   });
 
   group('settles in one run', () {
+    test('without sort_exports, an export header stays above a note (#163)',
+        () {
+      for (final (note, attach) in [
+        ("@Deprecated('use c')", false),
+        ('// why b', true),
+      ]) {
+        final exported = sortImports(
+          [
+            "import 'dart:async';",
+            '',
+            note,
+            "export 'package:b/b.dart';",
+            "export 'src/a.dart';",
+          ],
+          'demo',
+          false,
+          false,
+          false,
+          sortExports: true,
+          attachComments: attach,
+        ).sortedFile;
+        expect(exported, contains('// Package exports:\n$note\n'));
+
+        final plain = sortImports(
+            exported.split('\n')..removeLast(), 'demo', false, false, false,
+            attachComments: attach);
+        expect(plain.updated, isFalse,
+            reason: 'a run without sort_exports leaves the export block as '
+                'written: $note');
+      }
+    });
+
     ImportSortData twice(
       List<String> lines, {
       bool attachComments = false,

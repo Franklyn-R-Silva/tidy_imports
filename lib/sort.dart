@@ -141,6 +141,29 @@ ImportSortData sortImports(
       _opensImport.hasMatch(line) ||
       (sortExports && _opensExport.hasMatch(line));
 
+  // The first line from [index] on that is not blank, a comment or an
+  // annotation: what a header above them stands over.
+  int pastNotes(int index) {
+    final mask = _CommentMask();
+    var i = index;
+    while (i < lines.length) {
+      final line = lines[i];
+      final step = mask.mask(line).trim().isEmpty
+          ? 1
+          : line.startsWith('@')
+              ? _annotationSpan(lines, i)
+              : 0;
+      if (step == 0) break;
+      // The mask reads an annotation's other lines too, or a `/*` opened on
+      // its first line and closed on a later one stays open to the end.
+      for (var j = i + 1; j < i + step; j++) {
+        mask.mask(lines[j]);
+      }
+      i += step;
+    }
+    return i;
+  }
+
   // Whether a directive begins at [index], looking past the comment lines
   // that belong to it. Decides whether a header line above is ours — and a
   // header followed by a note about the import below it is still ours.
@@ -161,23 +184,7 @@ ImportSortData sortImports(
   // kept it as text while a second copy was written (#116). A `/* */` line
   // too: one between an annotation and its import moves with them (#121).
   bool directiveFollows(int index) {
-    final mask = _CommentMask();
-    var i = index;
-    while (i < lines.length) {
-      final line = lines[i];
-      final step = mask.mask(line).trim().isEmpty
-          ? 1
-          : line.startsWith('@')
-              ? _annotationSpan(lines, i)
-              : 0;
-      if (step == 0) break;
-      // The mask reads an annotation's other lines too, or a `/*` opened on
-      // its first line and closed on a later one stays open to the end.
-      for (var j = i + 1; j < i + step; j++) {
-        mask.mask(lines[j]);
-      }
-      i += step;
-    }
+    final i = pastNotes(index);
     return i < lines.length && startsDirective(lines[i]);
   }
 
@@ -188,9 +195,9 @@ ImportSortData sortImports(
       flatExports.isEmpty;
 
   // The header at [index], ours, with nothing under it but the code: the last
-  // group lost its last import (#116). Only right below the block, past blank
-  // lines, and not above an export, a block that without [sortExports] is not
-  // ours. Only a `… imports:` label too: a tier named `Firebase` must not take
+  // group lost its last import (#116). Only right below the block, and not
+  // above an export, past blank lines, notes and annotations: a block that
+  // without [sortExports] is not ours. Only a `… imports:` label too: a tier named `Firebase` must not take
   // a `// Firebase` note off the code below the block.
   bool groupEmptied(int index) {
     final header = lines[index].trimRight();
@@ -199,10 +206,10 @@ ImportSortData sortImports(
         afterLines.any((line) => line.trim().isNotEmpty)) {
       return false;
     }
-    var i = index + 1;
-    while (i < lines.length && lines[i].trim().isEmpty) {
-      i++;
-    }
+    // Past an annotation or a note too: under one, `// Package exports:` was
+    // taken for emptied and dropped, while `// Project exports:` stayed, and
+    // a run with sort_exports put it back (#163).
+    final i = pastNotes(index + 1);
     return i == lines.length || !_opensExport.hasMatch(lines[i]);
   }
 
