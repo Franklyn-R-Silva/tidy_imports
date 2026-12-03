@@ -2731,6 +2731,25 @@ dependencies:
       expect(result.exitCode, 0);
       expect(result.stdout, isNot(contains('pubspec.yaml')));
     });
+
+    test('warns about a section an alias holds back, and passes (#151)', () {
+      const yaml = 'name: demo\nenvironment:\n  sdk: ^3.5.0\n'
+          'dependencies:\n  zeta: &v ^1.0.0\n  alpha: *v\n';
+      pubspec().writeAsStringSync(yaml);
+      libFile('main.dart').writeAsStringSync(sorted);
+
+      for (final args in [
+        ['--sort-pubspec'],
+        ['--sort-pubspec', '--exit-if-changed'],
+      ]) {
+        final result = run(args);
+
+        expect(result.exitCode, 0, reason: '$args ${result.stderr}');
+        expect(result.stderr, contains('alias in `dependencies`'));
+        expect(result.stderr, isNot(contains('could not be read')));
+      }
+      expect(pubspec().readAsStringSync(), yaml);
+    });
   });
 
   group('--sort-pubspec in a sub-package (#74)', () {

@@ -11,17 +11,26 @@
 /// not reported as unsorted for the lack of one. A CRLF file — one whose first
 /// line ends in CRLF — stays CRLF on every line, including the one that used to
 /// be last.
-String sortPubspec(String pubspecContent) {
+///
+/// A section where an alias would land above its anchor keeps its order: the
+/// sorted file would not load (#151). [onUnsortable] gets its name.
+String sortPubspec(
+  String pubspecContent, {
+  void Function(String section)? onUnsortable,
+}) {
   // The first line break decides, as for Dart files (#52).
   final firstBreak = pubspecContent.indexOf('\n');
   final crlf = firstBreak > 0 && pubspecContent[firstBreak - 1] == '\r';
   final lf = crlf ? pubspecContent.replaceAll('\r\n', '\n') : pubspecContent;
-  final sorted = _sortLines(lf);
+  final sorted = _sortLines(lf, onUnsortable);
   if (sorted == lf) return pubspecContent;
   return crlf ? sorted.replaceAll('\n', '\r\n') : sorted;
 }
 
-String _sortLines(String pubspecContent) {
+String _sortLines(
+  String pubspecContent,
+  void Function(String section)? onUnsortable,
+) {
   final lines = pubspecContent.split('\n');
   final output = <String>[];
 
@@ -31,7 +40,8 @@ String _sortLines(String pubspecContent) {
     // Keep every line outside a section, and the `dependencies:` header itself.
     output.add(line);
     i++;
-    if (_sectionHeader(line) == null) continue;
+    final section = _sectionHeader(line);
+    if (section == null) continue;
 
     // The entries' indent is whatever the section uses: pub accepts four
     // spaces as well as two, and a fixed two skipped such a pubspec without a
@@ -90,10 +100,13 @@ String _sortLines(String pubspecContent) {
       }
     }
 
-    blocks.sort(
-      (a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()),
-    );
-    for (final block in blocks) {
+    final sorted = [...blocks]..sort(
+        (a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()),
+      );
+    final resolves = _aliasesResolve(sorted);
+    // The original loads, so only a new order can break it.
+    if (!resolves) onUnsortable?.call(section);
+    for (final block in resolves ? sorted : blocks) {
       output.addAll(block.lines);
     }
     // Re-emit any trailing comments/blank lines that were not attached.
@@ -102,6 +115,31 @@ String _sortLines(String pubspecContent) {
 
   return output.join('\n');
 }
+
+/// Whether every alias in [blocks] comes after its anchor, when the anchor is
+/// one of theirs. An anchor elsewhere in the file is not this section's to
+/// break.
+bool _aliasesResolve(List<_Entry> blocks) {
+  Iterable<String> names(_Entry block, RegExp pattern) => [
+        for (final line in block.lines)
+          if (!_isBlankOrComment(line))
+            for (final match in pattern.allMatches(line)) match.group(1)!,
+      ];
+  final anchors = {for (final block in blocks) ...names(block, _anchor)};
+  final seen = <String>{};
+  for (final block in blocks) {
+    for (final alias in names(block, _alias)) {
+      if (anchors.contains(alias) && !seen.contains(alias)) return false;
+    }
+    seen.addAll(names(block, _anchor));
+  }
+  return true;
+}
+
+/// A YAML anchor (`&name`) or alias (`*name`) as a value, its name in group
+/// 1. Only after a space, so a `&` inside a git URL's query is not one.
+final _anchor = RegExp(r'(?:^|\s)&([^\s,\[\]{}]+)');
+final _alias = RegExp(r'(?:^|\s)\*([^\s,\[\]{}]+)');
 
 /// The number of spaces before the first character of [line].
 int _indentOf(String line) => line.length - line.trimLeft().length;
