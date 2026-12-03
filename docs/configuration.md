@@ -180,6 +180,8 @@ Warning: unknown option `sort_export` in the tidy_imports configuration. Did
 you mean `sort_exports`? It is being ignored.
 Warning: option `emojis` expects a boolean (true or false), but the value is a
 String. Using the default.
+Warning: unknown key `patern` in the `tiers` entry at position 1. Did you mean
+`pattern`? It is being ignored.
 Warning: tidy_imports.yaml is not valid YAML — line 2, column 13: Mapping
 values are not allowed here. Did you miss a colon earlier? Using the defaults.
 Warning: `relative_imports` and `package_imports` are both on, and they

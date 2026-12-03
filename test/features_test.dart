@@ -1229,6 +1229,37 @@ tiers:
       expect(config.issues.first, contains('`Mine`'));
     });
 
+    test(
+        'a key with no value and an unknown key in an entry are reported '
+        '(#155)', () {
+      final config = TidyConfig.fromYaml(loadYaml('''
+emojis:
+ignored_files:
+tiers:
+  - name: Co
+    patern: package:b
+    emoji: x
+forbidden_imports:
+  - from: a
+    to: b
+    why: c
+'''));
+
+      expect(config.issues, [
+        'option `emojis` has no value. Using the default.',
+        'option `ignored_files` has no value. Using the default.',
+        'unknown key `patern` in the `tiers` entry at position 1. Did you '
+            'mean `pattern`? It is being ignored.',
+        'unknown key `emoji` in the `tiers` entry at position 1. It is being '
+            'ignored.',
+        'each `tiers` entry needs `name` and `pattern`, both text. Skipping '
+            'the entry named `Co`.',
+        'unknown key `why` in the `forbidden_imports` entry at position 1. It '
+            'is being ignored.',
+      ]);
+      expect(config.forbiddenImports, hasLength(1));
+    });
+
     test('a blank test_import_prefixes entry is skipped, with an issue (#113)',
         () {
       final config =

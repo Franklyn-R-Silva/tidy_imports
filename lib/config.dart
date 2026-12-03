@@ -44,10 +44,10 @@ const _knownKeys = {
 /// Two edits is the ceiling: it catches the plausible slips (`sort_export`,
 /// `ignored_file`, `emoji`) without turning an unrelated word into a confident
 /// wrong suggestion, which reads as the tool misunderstanding the file.
-String? _closestKey(String name) {
+String? _closestKey(String name, [Set<String> keys = _knownKeys]) {
   String? closest;
   var best = 3;
-  for (final key in _knownKeys) {
+  for (final key in keys) {
     final distance = _editDistance(name, key);
     if (distance < best) {
       best = distance;
@@ -445,7 +445,13 @@ T? _readTyped<T>(
   final List<String> issues,
 ) {
   final value = config[key];
-  if (value == null) return null;
+  if (value == null) {
+    // `emojis:` with nothing after it: the schema rejects the null (#155).
+    if (config.containsKey(key)) {
+      issues.add('option `$key` has no value. Using the default.');
+    }
+    return null;
+  }
   if (value is T) return value;
   issues.add(
     'option `$key` expects $expected, but the value is a '
@@ -544,7 +550,7 @@ List<CustomTier> _readTiers(final YamlMap config, final List<String> issues) {
   if (value == null) return const [];
 
   final tiers = <CustomTier>[];
-  for (final entry in value) {
+  for (final (index, entry) in value.indexed) {
     if (entry is! YamlMap) {
       issues.add(
         'each `tiers` entry needs `name` and `pattern`, but one entry is a '
@@ -552,6 +558,7 @@ List<CustomTier> _readTiers(final YamlMap config, final List<String> issues) {
       );
       continue;
     }
+    _readEntryKeys(entry, 'tiers', index, const {'name', 'pattern'}, issues);
     final name = entry['name'];
     final pattern = entry['pattern'];
     // A blank pattern is in every import line (#68), so it would take them all.
@@ -569,7 +576,7 @@ List<CustomTier> _readTiers(final YamlMap config, final List<String> issues) {
     issues.add(
       'each `tiers` entry needs `name` and `pattern`, both text. Skipping the '
       'entry ${name is String ? 'named `$name`' : 'at position '
-          '${value.indexOf(entry) + 1}'}.',
+          '${index + 1}'}.',
     );
   }
   return tiers;
@@ -591,6 +598,10 @@ List<ForbiddenImport> _readForbiddenImports(
 
   final rules = <ForbiddenImport>[];
   for (final (index, entry) in value.indexed) {
+    if (entry is YamlMap) {
+      _readEntryKeys(
+          entry, 'forbidden_imports', index, const {'from', 'to'}, issues);
+    }
     final from = entry is YamlMap ? entry['from'] : null;
     final to = entry is YamlMap ? entry['to'] : null;
     if (from is String && to is String) {
@@ -614,4 +625,26 @@ List<ForbiddenImport> _readForbiddenImports(
     );
   }
   return rules;
+}
+
+/// Reports each key of the [list] entry at [index] that is not one of
+/// [known], the way an unknown top-level option is. The schema refuses them,
+/// and the reader dropped them in silence, a typo (`patern`) included (#155).
+void _readEntryKeys(
+  final YamlMap entry,
+  final String list,
+  final int index,
+  final Set<String> known,
+  final List<String> issues,
+) {
+  for (final key in entry.keys) {
+    final name = '$key';
+    if (known.contains(name)) continue;
+    final closest = _closestKey(name, known);
+    issues.add(
+      'unknown key `$name` in the `$list` entry at position ${index + 1}.'
+      '${closest == null ? '' : ' Did you mean `$closest`?'} It is being '
+      'ignored.',
+    );
+  }
 }
