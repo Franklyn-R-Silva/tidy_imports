@@ -59,7 +59,10 @@ writes it back sorted on stdout, and writes nothing to disk, so there is no
 file to save first and nothing to reload. The path does what the file would
 do on disk, saved or not: it picks the package, places the file in `lib/` for
 `relative_imports`, and decides whether `ignored_files` applies. A file a run
-would leave alone comes back unchanged; warnings go to stderr.
+would leave alone comes back unchanged; warnings go to stderr. A buffer with
+a directive that never ends, saved while you type `import 'dart:io'` without
+its `;`, comes back unchanged too, with an `Error:` line and exit 1, as
+`dart format` leaves a file that does not parse.
 
 VS Code runs a buffer through a command only by way of an extension.
 [Custom Local Formatters](https://marketplace.visualstudio.com/items?itemName=jkillian.custom-local-formatters)

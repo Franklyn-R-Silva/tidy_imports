@@ -685,6 +685,12 @@ Future<void> main(List<String> args) async {
         exit(1);
       }
       final sorted = sortContent(filePath, rawContent);
+      if (sorted?.result.unterminatedAt case final line?) {
+        stderr.writeln('Error: could not read $stdinPath: '
+            '${_unterminated(line)}');
+        stdout.add(input);
+        exit(1);
+      }
       if (sorted != null && sorted.result.updated) {
         // The mark goes back, as files.rewrite puts it back (#54).
         output = utf8.encode('${files.byteOrderMark(input)}${sorted.output}');
@@ -781,6 +787,15 @@ Future<void> main(List<String> args) async {
     final sorted = sortContent(filePath, rawContent);
     if (sorted == null) {
       generated++;
+      continue;
+    }
+    if (sorted.result.unterminatedAt case final line?) {
+      stderr.writeln(
+        '${failed == 0 ? '\n' : ''}Error: could not read '
+        '${files.toPosix(filePath.replaceFirst(currentPath, ''))}: '
+        '${_unterminated(line)}',
+      );
+      failed++;
       continue;
     }
     checked++;
@@ -970,6 +985,12 @@ bool _samePubspec(String before, String after) {
     return false;
   }
 }
+
+/// Why a file with a directive that never ends, on [line], was left as it is
+/// (#160).
+String _unterminated(int line) =>
+    'the directive on line $line never ends, a `;` or a quote is missing. '
+    'It was left as it is.';
 
 /// A directory the walk could not list, as the one line a user error gets. It
 /// used to be a `PathAccessException` under a stack trace — a folder owned by

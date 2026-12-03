@@ -567,6 +567,25 @@ void main() {}
       );
     });
 
+    test('--attach-comments is linear in a run of comment lines (#162)', () {
+      final lines = [
+        "import 'package:b/b.dart';",
+        "import 'dart:io';",
+        '',
+        for (var i = 1; i <= 20000; i++) '// old line $i',
+        'void main() {}',
+      ];
+      final watch = Stopwatch()..start();
+
+      final result =
+          sortImports(lines, 'demo', false, false, false, attachComments: true);
+
+      // About 60 ms; the quadratic walk took 19 s on the same machine.
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(
+          result.sortedFile, endsWith('// old line 20000\nvoid main() {}\n'));
+    });
+
     test('--attach-comments keeps a note with its import', () {
       final lines = [
         "import 'dart:async';",
@@ -874,6 +893,103 @@ void main() {}
         isNot(contains("import 'package:demo/inside_string.dart';\n\n")),
         reason: 'and must not be hoisted into the sorted block',
       );
+    });
+
+    test('an import in a string nested in a template stays there (#161)', () {
+      const tq = "'''";
+      final template = [
+        'String header(List<String> uris) => $tq',
+        '// Generated.',
+        r"${uris.map((uri) => '''",
+        r"import '$uri';",
+        "$tq).join()}",
+        '$tq;',
+        r"final raw = r'${';",
+        r"final braces = '${{'a': '}'}['a']}';",
+      ];
+      final lines = [
+        "import 'package:b/b.dart';",
+        "import 'dart:io';",
+        '',
+        ...template,
+      ];
+
+      final result = sortImports(lines, 'demo', false, false, false);
+
+      expect(result.sortedFile, endsWith('\n${template.join('\n')}\n'));
+      expect(result.sortedFile, isNot(contains(r"// Project imports:")));
+      expect(directiveUris(lines), ['package:b/b.dart', 'dart:io']);
+    });
+
+    test('blank lines between imports do not pile up under a comment (#165)',
+        () {
+      final result = sortImports(
+        [
+          "import 'package:b/b.dart';",
+          '// TODO: drop b',
+          '',
+          "import 'dart:io';",
+          '',
+          "import 'a.dart';",
+          '',
+          'void main() {}',
+        ],
+        'demo',
+        false,
+        false,
+        false,
+      );
+
+      expect(
+          result.sortedFile,
+          endsWith("import 'a.dart';\n\n"
+              '// TODO: drop b\n\nvoid main() {}\n'));
+    });
+
+    test('ignore_for_file and a doc comment between imports go above (#164)',
+        () {
+      for (final (above, attach) in [
+        (['// ignore_for_file: unused_import'], true),
+        (['// ignore_for_file: unused_import'], false),
+        (['/// Talks to the platform.'], false),
+        (['/**', ' * Talks to the platform.', ' */'], true),
+      ]) {
+        final lines = [
+          "import 'package:b/b.dart';",
+          ...above,
+          "import 'dart:io';",
+          '',
+          'class Api {}',
+        ];
+        final result = sortImports(lines, 'demo', false, false, false,
+            attachComments: attach);
+
+        expect(
+          result.sortedFile,
+          '${above.join('\n')}\n\n'
+          "// Dart imports:\nimport 'dart:io';\n\n"
+          "// Package imports:\nimport 'package:b/b.dart';\n\n"
+          'class Api {}\n',
+          reason: '$above, attach $attach',
+        );
+        expect(
+          sortImports(result.sortedFile.split('\n')..removeLast(), 'demo',
+                  false, false, false,
+                  attachComments: attach)
+              .updated,
+          isFalse,
+          reason: 'settles in one run',
+        );
+      }
+
+      final code = sortImports([
+        "import 'package:b/b.dart';",
+        '/// Documents f.',
+        'void f() {} /* why */',
+        "import 'dart:io';",
+      ], 'demo', false, false, false);
+      expect(code.sortedFile,
+          endsWith('/// Documents f.\nvoid f() {} /* why */\n'));
     });
 
     test('a // comment never opens a block comment', () {
@@ -2019,6 +2135,36 @@ void main() {}
   });
 
   group('group_project_by_folder_depth', () {
+    test('a sub-folder named like a file does not split its folder (#165)', () {
+      final result = sortImports(
+        [
+          "import 'package:demo/a/models.dart';",
+          "import 'package:demo/a/widgets.dart';",
+          "import 'package:demo/a/models/user.dart';",
+          "import '../up.dart';",
+          "import 'here.dart';",
+        ],
+        'demo',
+        false,
+        false,
+        false,
+        groupProjectByFolder: true,
+      );
+
+      expect(
+        result.sortedFile,
+        '// Project imports:\n'
+        "import 'package:demo/a/models.dart';\n"
+        "import 'package:demo/a/widgets.dart';\n"
+        '\n'
+        "import 'package:demo/a/models/user.dart';\n"
+        '\n'
+        "import '../up.dart';\n"
+        '\n'
+        "import 'here.dart';\n",
+      );
+    });
+
     test('depth 0 keeps one group per full folder path', () {
       final lines = [
         "import 'package:demo/features/pedidos/presentation/a.dart';",
@@ -2207,6 +2353,38 @@ void main() {}
   });
 
   group('settles in one run', () {
+    test('without sort_exports, an export header stays above a note (#163)',
+        () {
+      for (final (note, attach) in [
+        ("@Deprecated('use c')", false),
+        ('// why b', true),
+      ]) {
+        final exported = sortImports(
+          [
+            "import 'dart:async';",
+            '',
+            note,
+            "export 'package:b/b.dart';",
+            "export 'src/a.dart';",
+          ],
+          'demo',
+          false,
+          false,
+          false,
+          sortExports: true,
+          attachComments: attach,
+        ).sortedFile;
+        expect(exported, contains('// Package exports:\n$note\n'));
+
+        final plain = sortImports(
+            exported.split('\n')..removeLast(), 'demo', false, false, false,
+            attachComments: attach);
+        expect(plain.updated, isFalse,
+            reason: 'a run without sort_exports leaves the export block as '
+                'written: $note');
+      }
+    });
+
     ImportSortData twice(
       List<String> lines, {
       bool attachComments = false,
@@ -2841,6 +3019,48 @@ void main() {}
       );
     });
 
+    test('a directive that never ends leaves the file as it is (#160)', () {
+      for (final (lines, at) in [
+        (
+          [
+            "import 'package:b/b.dart';",
+            "import 'dart:io'",
+            '',
+            'void main() {',
+            "  print('hi');",
+            '  exit(0);',
+            '}',
+          ],
+          2
+        ),
+        (["import 'package:b/b", "import 'dart:io';", 'void main() {}'], 1),
+        (["import 'dart:io';", "import 'package:b/b.dart'", 'late int x;'], 2),
+      ]) {
+        final result = sortImports(lines, 'demo', false, false, false);
+
+        expect(result.sortedFile, '${lines.join('\n')}\n', reason: '$lines');
+        expect(result.updated, isFalse);
+        expect(result.unterminatedAt, at, reason: '$lines');
+      }
+    });
+
+    test('a directive with a condition, a show list or deferred still ends',
+        () {
+      final result = sortImports([
+        "import 'package:b/b.dart'",
+        "    if (dart.library.js_interop == 'true') 'package:b/web.dart'",
+        '    show A,',
+        '        B;',
+        "import 'package:a/a.dart' deferred as a;",
+      ], 'demo', false, false, false);
+
+      expect(result.unterminatedAt, isNull);
+      expect(
+          result.sortedFile,
+          startsWith('// Package imports:\n'
+              "import 'package:a/a.dart' deferred as a;\n"));
+    });
+
     test('an annotation that never closes does not swallow an import', () {
       // A raw string ending in a backslash hides a `(` from the count, and in
       // a file that does not compile yet a stray `)` below can close it.
@@ -3258,7 +3478,9 @@ export 'a.dart';
           'src/b.dart',
           '../e.dart',
         ]);
-        final open = "${export ? 'export' : 'import'} '$uri'";
+        // Indented, or behind a comment, it is a directive all the same (#148).
+        final indent = chance(10) ? pick(const ['  ', '\t', '/* c */ ']) : '';
+        final open = "$indent${export ? 'export' : 'import'} '$uri'";
         // `as` is for imports only.
         return switch (random.nextInt(export ? 5 : 6)) {
           0 => ['$open;'],
@@ -3286,6 +3508,7 @@ export 'a.dart';
             if (chance(15))
               ...pick(const [
                 ['@A()'],
+                ['  @A()'],
                 ["@Deprecated('x')"],
                 ['@A(', '  1,', ')'],
               ]),
@@ -3338,6 +3561,92 @@ export 'a.dart';
           }
         }
       }
+    });
+  });
+
+  group('indented directives (#148)', () {
+    test('are sorted and written back at column 0', () {
+      final result = sortImports([
+        "  import 'package:b/b.dart';",
+        "\timport 'dart:io';",
+        "/* legacy */ import 'dart:async';",
+        '',
+        'void main() {}',
+      ], 'demo', false, false, false);
+
+      expect(result.sortedFile, '''
+// Dart imports:
+/* legacy */ import 'dart:async';
+import 'dart:io';
+
+// Package imports:
+import 'package:b/b.dart';
+
+void main() {}
+''');
+      final again = sortImports(const LineSplitter().convert(result.sortedFile),
+          'demo', false, false, false);
+      expect(again.updated, isFalse);
+    });
+
+    test('an indented annotation moves with its import', () {
+      final result = sortImports([
+        "import 'package:b/b.dart';",
+        "  @Deprecated('x')",
+        "  import 'package:a/a.dart';",
+        '',
+        'void main() {}',
+      ], 'demo', false, false, false);
+
+      expect(result.sortedFile, '''
+// Package imports:
+  @Deprecated('x')
+import 'package:a/a.dart';
+import 'package:b/b.dart';
+
+void main() {}
+''');
+    });
+
+    test('inside a string, a template or a block comment are text', () {
+      const tq = "'''";
+      final lines = [
+        "import 'dart:io';",
+        '',
+        'const s = $tq',
+        "  import 'package:x/x.dart';",
+        '$tq;',
+        'const t = $tq',
+        "\${$tq",
+        "  import 'package:y/y.dart';",
+        '$tq}',
+        '$tq;',
+        '/*',
+        "  import 'package:z/z.dart';",
+        '*/',
+        "  // import 'package:w/w.dart';",
+      ];
+
+      expect(sortImports(lines, 'demo', false, false, true).updated, isFalse);
+      expect(directiveUris(lines), ['dart:io']);
+    });
+
+    test('a local named part is code, not a directive missing its ;', () {
+      final lines = [
+        "import 'dart:io';",
+        '',
+        'void main() {',
+        "  var part = '';",
+        "  part = 'x';",
+        '  part',
+        "      += 'y';",
+        '}',
+      ];
+      final result = sortImports(lines, 'demo', false, false, true);
+
+      expect(result.unterminatedAt, isNull);
+      expect(result.updated, isFalse);
+      expect(directiveUris(lines), ['dart:io']);
     });
   });
 }
