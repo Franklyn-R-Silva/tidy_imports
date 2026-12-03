@@ -567,6 +567,25 @@ void main() {}
       );
     });
 
+    test('--attach-comments is linear in a run of comment lines (#162)', () {
+      final lines = [
+        "import 'package:b/b.dart';",
+        "import 'dart:io';",
+        '',
+        for (var i = 1; i <= 20000; i++) '// old line $i',
+        'void main() {}',
+      ];
+      final watch = Stopwatch()..start();
+
+      final result =
+          sortImports(lines, 'demo', false, false, false, attachComments: true);
+
+      // About 60 ms; the quadratic walk took 19 s on the same machine.
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(
+          result.sortedFile, endsWith('// old line 20000\nvoid main() {}\n'));
+    });
+
     test('--attach-comments keeps a note with its import', () {
       final lines = [
         "import 'dart:async';",
