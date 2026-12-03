@@ -487,6 +487,31 @@ void main() {
       );
     });
 
+    test('the moved file re-aims a URI that climbs above the project (#146)',
+        () {
+      expect(
+        move([
+          "import '../../b/test/shared.dart';",
+          "import '../../../outside.dart';",
+        ],
+            file: 'test/x_test.dart',
+            from: 'test/x_test.dart',
+            to: 'test/unit/x_test.dart'),
+        [
+          "import '../../../b/test/shared.dart';",
+          "import '../../../../outside.dart';",
+        ],
+      );
+      expect(
+        move(["import '../../b/test/shared.dart';"],
+            file: 'test/y_test.dart',
+            from: 'test/x_test.dart',
+            to: 'test/unit/x_test.dart'),
+        ["import '../../b/test/shared.dart';"],
+        reason: 'a file that stays where it is keeps it',
+      );
+    });
+
     test('every target of a conditional import, and a part of', () {
       expect(
         move([
