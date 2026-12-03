@@ -2337,6 +2337,152 @@ void main() {}
       );
     });
 
+    test('a blank line between an annotation and its import moves too (#121)',
+        () {
+      final result = twice([
+        "import 'package:demo/z.dart';",
+        '',
+        "@Deprecated('old')",
+        '',
+        "import 'dart:io';",
+        '',
+        'void main() {}',
+      ]);
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+@Deprecated('old')
+
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+void main() {}
+''',
+        reason: 'the blank line stopped the scan, and the annotation stayed '
+            'behind and deprecated main()',
+      );
+    });
+
+    for (final flat in [false, true]) {
+      test(
+          'an annotation over a blank line on top of a headerless block '
+          'keeps one blank line (${flat ? '--flat' : '--no-comments'})', () {
+        final result = twice(
+          [
+            "import 'package:demo/z.dart';",
+            "@Deprecated('old')",
+            '',
+            "import 'dart:io';",
+          ],
+          noComments: !flat,
+          flat: flat,
+        );
+
+        expect(
+          result.sortedFile,
+          startsWith("@Deprecated('old')\n\nimport 'dart:io';\n"),
+          reason: 'a second blank line is one dart format takes away',
+        );
+      });
+    }
+
+    test('a /* */ line between an annotation and its import moves too (#121)',
+        () {
+      final result = twice([
+        "import 'package:demo/z.dart';",
+        '/* io */',
+        "@Deprecated('old')",
+        '/* why */',
+        "import 'dart:io';",
+        '',
+        'void main() {}',
+      ]);
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+@Deprecated('old')
+/* why */
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+/* io */
+
+void main() {}
+''',
+        reason: 'the block comment stopped the scan, and the annotation stayed '
+            'behind and deprecated main(); the note above it is a plain note',
+      );
+    });
+
+    test('a /* */ over several lines under an annotation moves whole (#121)',
+        () {
+      final result = twice([
+        "import 'package:demo/z.dart';",
+        "@Deprecated('old')",
+        '/*',
+        "import 'dart:async';",
+        '*/',
+        "import 'dart:io';",
+        '',
+        'void main() {}',
+      ]);
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+@Deprecated('old')
+/*
+import 'dart:async';
+*/
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+void main() {}
+''',
+        reason: 'the import inside the comment is text, not a directive',
+      );
+    });
+
+    test('an annotation on a declaration below the block stays there', () {
+      final result = twice([
+        "import 'package:demo/z.dart';",
+        "import 'dart:io';",
+        '',
+        "@Deprecated('old')",
+        '',
+        '/* why */',
+        'void main() {}',
+      ]);
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+@Deprecated('old')
+
+/* why */
+void main() {}
+''',
+        reason: 'no directive follows it, so it is not part of the block',
+      );
+    });
+
     test('an annotation that never closes does not swallow an import', () {
       // A raw string ending in a backslash hides a `(` from the count, and in
       // a file that does not compile yet a stray `)` below can close it.

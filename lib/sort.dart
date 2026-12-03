@@ -156,12 +156,14 @@ ImportSortData sortImports(
   // header above `@Deprecated(…) import …` is ours as well. So is one with a
   // blank line or a `///` under it: deleting a group's only import leaves its
   // header above the blank line that closed the group, and stopping there
-  // kept it as text while a second copy was written (#116).
+  // kept it as text while a second copy was written (#116). A `/* */` line
+  // too: one between an annotation and its import moves with them (#121).
   bool directiveFollows(int index) {
+    final mask = _CommentMask();
     var i = index;
     while (i < lines.length) {
       final line = lines[i];
-      final step = line.trim().isEmpty || line.trimLeft().startsWith('//')
+      final step = mask.mask(line).trim().isEmpty
           ? 1
           : line.startsWith('@')
               ? _annotationSpan(lines, i)
@@ -316,17 +318,22 @@ ImportSortData sortImports(
       final inBlock = headerStripped || !noDirectives();
       final attaching = attachComments && inBlock;
       var start = index;
-      // A note between an annotation and its directive goes with both, the
-      // option on or off: stopping there left the annotation behind (#117).
+      // An annotation attaches to the next directive past any blank line or
+      // comment, so whatever carries no code between the two goes with both,
+      // the option on or off: stopping there left the annotation behind to
+      // annotate main() (#117, #121).
       var annotated = false;
+      // Fed every line, so a `/* */` over several lines reads as one comment.
+      final mask = _CommentMask();
       while (start < lines.length) {
         final current = lines[start];
+        final noCode = mask.mask(current).trim().isEmpty;
         // `dart format` wraps a long annotation over several lines (#49).
         // A header of ours is never part of a note: taken along, it was
         // written once more above the import the note sat on (#115).
         final step = _isIgnorePragma(current) ||
-                ((attaching || annotated) &&
-                    _isAttachedComment(current) &&
+                ((attaching && _isAttachedComment(current) ||
+                        (annotated && noCode)) &&
                     !strippable.contains(current.trimRight()))
             ? 1
             : inBlock && current.startsWith('@')
@@ -421,9 +428,9 @@ ImportSortData sortImports(
       bare = false;
       final cut = directive.pragmaStart;
       if (cut > 0) {
-        sortedLines
-          ..addAll(leading.take(cut))
-          ..add('');
+        sortedLines.addAll(leading.take(cut));
+        // A blank line under an annotation already parts it from the block.
+        if (leading[cut - 1].trim().isNotEmpty) sortedLines.add('');
         leading = leading.sublist(cut);
       }
     }
