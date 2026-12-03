@@ -150,7 +150,8 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
 
 - Both paths are from the project root. `<from>` has to be a Dart file the
   run walks, and `<to>` a Dart file name inside the project that does not
-  exist yet. Otherwise it prints one `Error:` line, exits 1 and writes
+  exist yet, reached through no link, hidden folder or package `build/`.
+  Otherwise it prints one `Error:` line, exits 1 and writes
   nothing, as it does when a file it has to rewrite cannot be written. The
   folders of `<to>` are created as needed.
 - Every `import`, `export`, `part` and `part of` that points at `<from>` now
@@ -158,8 +159,10 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   `--report` reads is searched, so `example/`, `tool/`, generated files and
   `ignored_files` too: a directive left behind breaks the build.
 - A URI keeps the form it was written in: relative stays relative,
-  `package:` stays `package:`. A file in another package is reached with
-  `package:`, and a file outside every `lib/` with a relative path.
+  `package:` stays `package:`. A file in a `lib/` is reached with `package:`
+  from anywhere outside that `lib/` (another package, or `test/` and `bin/`
+  of its own), never with `../lib/`. A file outside every `lib/` is reached
+  with a relative path.
 - The moved file's own relative URIs are rewritten so they still reach the
   same files from its new folder, `part` and `part of` included.
 - The files it changed are then sorted with your usual options, unless the

@@ -16,7 +16,8 @@ A package under the project with a config of its own (a `tidy_imports.yaml`
 beside its `pubspec.yaml`, or a `tidy_imports:` block in it) has its files
 sorted by that config, so a run from the root writes what a run inside the
 package (the way melos runs it) writes. A package with no config of its own
-follows the root's. Flags you type still win over both.
+follows the root's, and so does one whose `tidy_imports:` key is empty. Flags
+you type still win over both.
 
 - Its `ignored_files` match the path from **that package's** root
   (`/lib/skip.dart`), as they do when run inside it. The root's
@@ -124,7 +125,9 @@ relative to the project root, leading slash included:
 slashes on every platform. A sub-package's own `ignored_files` read the path
 from its root, [see above](#in-a-monorepo). A `tiers` entry with a blank
 `pattern` is skipped with a warning: every import contains it. So is an empty
-`test_import_prefixes` entry: every file name starts with it.
+`test_import_prefixes` entry: every file name starts with it. So is an empty
+`ignored_files`, `include_files` or `report_roots` entry: as a regex it matches
+every file.
 
 `include_files` **adds** to the
 [directories scanned](getting-started.md#directories-scanned); it never
@@ -177,11 +180,16 @@ Warning: unknown option `sort_export` in the tidy_imports configuration. Did
 you mean `sort_exports`? It is being ignored.
 Warning: option `emojis` expects a boolean (true or false), but the value is a
 String. Using the default.
+Warning: unknown key `patern` in the `tiers` entry at position 1. Did you mean
+`pattern`? It is being ignored.
 Warning: tidy_imports.yaml is not valid YAML — line 2, column 13: Mapping
 values are not allowed here. Did you miss a colon earlier? Using the defaults.
 Warning: `relative_imports` and `package_imports` are both on, and they
 rewrite in opposite directions. Neither is applied — keep the one your lints
 ask for (`dart run tidy_imports --doctor` says which).
+Warning: `tidy_imports:` in pubspec.yaml is empty, so the defaults apply.
+Indent under it the options at the top level of pubspec.yaml, where nothing
+reads them: `flat`, `ignored_files`.
 ```
 
 Each one keeps the run going. Pass **`--strict-config`** to exit 1 instead — it

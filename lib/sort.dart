@@ -285,6 +285,10 @@ ImportSortData sortImports(
   var headerStripped = false;
   var order = 0;
   var index = 0;
+  // Where the last look-ahead below stopped without finding a directive. One
+  // from any line before it stops there too, so it is not walked again: a run
+  // of N comment lines under --attach-comments cost N²/2 steps (#162).
+  var noDirectiveBefore = 0;
 
   while (index < lines.length) {
     final line = lines[index];
@@ -332,7 +336,7 @@ ImportSortData sortImports(
       var annotated = false;
       // Fed every line, so a `/* */` over several lines reads as one comment.
       final mask = _CommentMask();
-      while (start < lines.length) {
+      while (index >= noDirectiveBefore && start < lines.length) {
         final current = lines[start];
         // A line inside a `/* */` is that comment, blank or not (#123).
         final inComment = mask.inComment;
@@ -364,54 +368,60 @@ ImportSortData sortImports(
 
       if (start < lines.length && startsDirective(lines[start])) {
         final span = _scanDirective(lines, start);
-        if (span > 0) {
-          final body = lines.sublist(start, start + span);
-          // The first URI anywhere in the body, not on the first line only:
-          // `import` followed by the URI on the next line is legal Dart.
-          final uri = _directiveTargets(body).firstOrNull;
-          if (uri != null) {
-            // Rewrite first: a `package:` URI and its relative form are the
-            // same import, and only look like duplicates once both are
-            // written the same way.
-            // The blank lines above it separated directives. Left below a
-            // comment between them, they piled up under the block (#165).
-            while (afterLines.lastOrNull?.trim().isEmpty ?? false) {
-              afterLines.removeLast();
-            }
-            final directive = rewrite(
-              _Directive(lines.sublist(index, start), body, uri, order++),
-            );
-            final kept = removeDuplicates
-                ? seen.putIfAbsent(directive.signature, () => directive)
-                : directive;
-            if (!identical(kept, directive)) {
-              duplicatesRemoved++;
-              // Its annotations and notes go onto the kept copy, above that
-              // one's pragmas: each one once, however many copies carry it.
-              var at = kept.pragmaStart;
-              final have = carried[kept] ??= {
-                for (final unit in _headUnits(kept.leading.sublist(0, at)))
-                  unit.join('\n'),
-              };
-              for (final unit in _headUnits(
-                  directive.leading.sublist(0, directive.pragmaStart))) {
-                if (!have.add(unit.join('\n'))) continue;
-                kept.leading.insertAll(at, unit);
-                at += unit.length;
-              }
-            } else {
-              classify(directive, isExport: _opensExport.hasMatch(body.first));
-            }
-            // A directive can carry a `/*` or a string of its own, so the
-            // scanner has to walk the lines the loop skips over.
-            for (var i = index; i < start + span; i++) {
-              scanner.consume(lines[i]);
-            }
-            index = start + span;
-            continue;
+        // A directive that never ends is a syntax error. The file is left as
+        // it is, as `dart format` leaves it: read on, the code below it was
+        // sorted into the imports (#160).
+        if (span == 0) {
+          return ImportSortData('${lines.join('\n')}\n', false,
+              unterminatedAt: start + 1);
+        }
+        final body = lines.sublist(start, start + span);
+        // The first URI anywhere in the body, not on the first line only:
+        // `import` followed by the URI on the next line is legal Dart.
+        final uri = _directiveTargets(body).firstOrNull;
+        if (uri != null) {
+          // Rewrite first: a `package:` URI and its relative form are the
+          // same import, and only look like duplicates once both are
+          // written the same way.
+          // The blank lines above it separated directives. Left below a
+          // comment between them, they piled up under the block (#165).
+          while (afterLines.lastOrNull?.trim().isEmpty ?? false) {
+            afterLines.removeLast();
           }
+          final directive = rewrite(
+            _Directive(lines.sublist(index, start), body, uri, order++),
+          );
+          final kept = removeDuplicates
+              ? seen.putIfAbsent(directive.signature, () => directive)
+              : directive;
+          if (!identical(kept, directive)) {
+            duplicatesRemoved++;
+            // Its annotations and notes go onto the kept copy, above that
+            // one's pragmas: each one once, however many copies carry it.
+            var at = kept.pragmaStart;
+            final have = carried[kept] ??= {
+              for (final unit in _headUnits(kept.leading.sublist(0, at)))
+                unit.join('\n'),
+            };
+            for (final unit in _headUnits(
+                directive.leading.sublist(0, directive.pragmaStart))) {
+              if (!have.add(unit.join('\n'))) continue;
+              kept.leading.insertAll(at, unit);
+              at += unit.length;
+            }
+          } else {
+            classify(directive, isExport: _opensExport.hasMatch(body.first));
+          }
+          // A directive can carry a `/*` or a string of its own, so the
+          // scanner has to walk the lines the loop skips over.
+          for (var i = index; i < start + span; i++) {
+            scanner.consume(lines[i]);
+          }
+          index = start + span;
+          continue;
         }
       }
+      if (start > noDirectiveBefore) noDirectiveBefore = start;
     }
 
     (noDirectives() ? beforeLines : afterLines).add(line);
@@ -627,9 +637,9 @@ ImportSortData sortImports(
 List<String> directiveUris(List<String> lines) => [
       for (final (_, body) in _fileDirectives(lines))
         // `part of` points the other way. Its words may be split by any
-        // whitespace, a line break too: `startsWith('part of')` made a part
-        // file import its owner, a phantom cycle (#118).
-        if (!_partOf.hasMatch(body.join('\n'))) ..._directiveTargets(body),
+        // whitespace, a line break or a comment too: `startsWith('part of')`
+        // made a part file import its owner, a phantom cycle (#118, #158).
+        if (!_isPartOf(body)) ..._directiveTargets(body),
     ];
 
 /// [lines], the source of the project file [file], with its directive URIs
@@ -644,10 +654,11 @@ List<String> directiveUris(List<String> lines) => [
 ///
 /// A URI keeps the form it was written in: relative stays relative,
 /// `package:` stays `package:`, root-relative (`/x.dart`) stays root-relative
-/// while its target stays in the same `lib/`. A target in another package
-/// than the file's is reached by `package:` — a relative path into another
-/// package is a second name for the same library — and one outside every
-/// `lib/` has no `package:` form, so it is reached by a relative path.
+/// while its target stays in the same `lib/`. A target in a `lib/` the file
+/// is not in — another package's, or its own from `test/` — is reached by
+/// `package:`: a relative path into it is a second name for the same library.
+/// One outside every `lib/` has no `package:` form, so it is reached by a
+/// relative path.
 List<String> rewriteForMove(
   List<String> lines, {
   required String file,
@@ -669,7 +680,8 @@ List<String> rewriteForMove(
     // A conditional import's `== 'true'` is quoted too, and is not a path.
     if (!uri.endsWith('.dart')) return null;
     final was = resolveUri(uri,
-        from: file, packageName: packageName, packages: packages);
+            from: file, packageName: packageName, packages: packages) ??
+        (file == from ? _climbing(file, uri) : null);
     if (was == null) return null;
     final target = was == from ? to : was;
     if (target == was && at == file) return null;
@@ -677,7 +689,12 @@ List<String> rewriteForMove(
     final lib = graph.libraryRoot(target);
     if (lib != null) {
       final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
-      if (uri.startsWith('package:') || packageOf(at) != dir) {
+      // A file outside that lib/ (test/, bin/, another package) reaches it
+      // only by `package:`: `../lib/` is a second name for the library, and
+      // what avoid_relative_lib_imports reports (#145).
+      if (uri.startsWith('package:') ||
+          packageOf(at) != dir ||
+          graph.libraryRoot(at) != lib) {
         return 'package:${graph.packages[dir]}/${target.substring(lib.length)}';
       }
       if (uri.startsWith('/') && graph.libraryRoot(at) == lib) {
@@ -814,6 +831,7 @@ bool _isIgnorePragma(String line) {
 int _scanDirective(List<String> lines, int start) {
   final limit = start + _maxDirectiveLines;
   final mask = _CommentMask();
+  final code = <String>[];
   var terminated = false;
   for (var i = start; i < lines.length && i < limit; i++) {
     // A directive never contains the start of another one. Meeting one means
@@ -822,12 +840,52 @@ int _scanDirective(List<String> lines, int start) {
     if (i > start && !mask.inComment && _startsDirectiveKeyword(lines[i])) {
       return 0;
     }
-    final code = mask.mask(lines[i]).trimRight();
-    terminated = terminated || code.endsWith(';');
-    if (terminated && !mask.inComment) return i - start + 1;
+    code.add(mask.mask(lines[i]).trimRight());
+    terminated = terminated || code.last.endsWith(';');
+    if (terminated && !mask.inComment) {
+      // The `;` of a line of code below, `print('hi');`, is not this one's:
+      // taken for it, the code in between was sorted into the imports (#160).
+      return _isDirectiveCode(code
+              .join(' ')
+              .replaceAll(_stringLiteral, '')
+              .replaceAll(_condition, ''))
+          ? i - start + 1
+          : 0;
+    }
   }
   return 0;
 }
+
+/// Whether [code], a directive with its strings and `if (…)` conditions
+/// taken out, holds only what one can: its keywords, `,`, `.`, `;`, and a name
+/// after `as`, `show`, `hide`, `of`, `,` or `.`. A `{`, a call, a `=` or a
+/// declaration (`late int x`) means its own `;` never came.
+bool _isDirectiveCode(String code) {
+  final tokens = [for (final m in _token.allMatches(code)) m[0]!];
+  for (final (i, token) in tokens.indexed) {
+    if (_directiveWords.contains(token) || '.,;'.contains(token)) continue;
+    final named = i > 0 && _namePrecedes.contains(tokens[i - 1]);
+    if (!named || !_name.hasMatch(token)) return false;
+  }
+  return true;
+}
+
+final _token = RegExp(r'[\w$]+|\S');
+final _name = RegExp(r'^[\w$]+$');
+const _directiveWords = {
+  'import',
+  'export',
+  'part',
+  'of',
+  'as',
+  'show',
+  'hide',
+  'deferred',
+};
+const _namePrecedes = {'as', 'show', 'hide', 'of', ',', '.'};
+
+/// A conditional import's `if (dart.library.io)`, its string already out.
+final _condition = RegExp(r'\bif\s*\([\w$\s.=]*\)');
 
 /// How many lines the annotation opening at [lines]`[start]` spans: one for
 /// `@override`, more once `dart format` wraps its arguments. 0 when its
@@ -900,6 +958,13 @@ final _fileDirective = RegExp(r'^(?:import|export|part)(?:\s|$)');
 
 /// A `part of` directive, whatever whitespace separates its two words.
 final _partOf = RegExp(r'^part\s+of\b');
+
+/// Whether the directive [body] is a `part of`, with its comments masked out
+/// so `part /* owner */ of` reads as one.
+bool _isPartOf(List<String> body) {
+  final mask = _CommentMask();
+  return _partOf.hasMatch(body.map(mask.mask).join('\n'));
+}
 
 /// Every URI a directive [body] names, in source order.
 ///
@@ -1024,6 +1089,26 @@ String? _relativePath(String from, String to) {
     ...toParts.sublist(common),
   ];
   return parts.isEmpty ? null : parts.join('/');
+}
+
+/// The path the relative [uri] written in [file] reaches when it climbs above
+/// the project, kept with its leading `..` segments; null for any other URI.
+///
+/// `resolveUri` has no path for it, and the moved file kept such a URI as it
+/// was, now pointing somewhere else: one to a sibling package, in a run inside
+/// a package the way melos runs it (#146). Re-aiming it is only text.
+String? _climbing(String file, String uri) {
+  if (uri.startsWith('/') || _scheme.hasMatch(uri)) return null;
+  final parts = <String>[];
+  for (final segment in [...file.split('/')..removeLast(), ...uri.split('/')]) {
+    if (segment.isEmpty || segment == '.') continue;
+    if (segment == '..' && parts.isNotEmpty && parts.last != '..') {
+      parts.removeLast();
+    } else {
+      parts.add(segment);
+    }
+  }
+  return parts.firstOrNull == '..' ? parts.join('/') : null;
 }
 
 /// The path, relative to `lib/`, that the relative [uri] written in [from]
@@ -1168,34 +1253,26 @@ CustomTier? _matchTier(String code, List<CustomTier> tiers) {
 /// import used to come back to life, and a group comment inside a string used
 /// to be stripped.
 ///
-/// Known limit: a quote nested inside a `${...}` interpolation can end the
-/// string early here. It costs nothing unless that line also opens a block
-/// comment that never closes, and it is strictly less wrong than the single
-/// toggle this replaced.
+/// Strings nest: a `${…}` in a string that is not raw is code again, and a
+/// string can open inside it. A generator's template holds exactly that, and
+/// reading the inner `'''` as the outer one's end pulled the `import` lines of
+/// the template out of the string (#161).
 class _SourceScanner {
-  /// Delimiter of a triple-quoted string an earlier line left open.
-  String? _openString;
+  /// What the source is inside of, innermost last: a string, or the code of
+  /// an interpolation in one.
+  final _stack = <_Nesting>[];
 
   /// Nesting depth of `/* … */`. Dart block comments nest, so a plain
   /// "look for the next `*/`" closes one level too early.
   int _commentDepth = 0;
 
   /// Whether the next line to be consumed begins in executable code.
-  bool get startsInCode => _openString == null && _commentDepth == 0;
+  bool get startsInCode => _stack.isEmpty && _commentDepth == 0;
 
   /// Advances the state past [line].
   void consume(String line) {
     var i = 0;
     while (i < line.length) {
-      final open = _openString;
-      if (open != null) {
-        final end = line.indexOf(open, i);
-        if (end < 0) return; // The string runs on into the next line.
-        i = end + open.length;
-        _openString = null;
-        continue;
-      }
-
       if (_commentDepth > 0) {
         final close = line.indexOf('*/', i);
         final nested = line.indexOf('/*', i);
@@ -1204,16 +1281,34 @@ class _SourceScanner {
           i = nested + 2;
           continue;
         }
-        if (close < 0) return; // The comment runs on into the next line.
+        if (close < 0) break; // The comment runs on into the next line.
         _commentDepth--;
         i = close + 2;
+        continue;
+      }
+
+      final top = _stack.lastOrNull;
+      final quote = top?.quote;
+      if (top != null && quote != null) {
+        // In a string: its end, an escape, or a `${` that opens code.
+        if (line.startsWith(quote, i)) {
+          _stack.removeLast();
+          i += quote.length;
+        } else if (!top.raw && line[i] == r'\') {
+          i += 2;
+        } else if (!top.raw && line.startsWith(r'${', i)) {
+          _stack.add(_Nesting.code());
+          i += 2;
+        } else {
+          i++;
+        }
         continue;
       }
 
       final char = line[i];
       if (char == '/' && i + 1 < line.length) {
         final next = line[i + 1];
-        if (next == '/') return; // Rest of the line is a comment.
+        if (next == '/') break; // Rest of the line is a comment.
         if (next == '*') {
           _commentDepth++;
           i += 2;
@@ -1222,19 +1317,37 @@ class _SourceScanner {
       }
 
       if (char == "'" || char == '"') {
-        final triple = char * 3;
-        if (line.startsWith(triple, i)) {
-          _openString = triple;
-          i += 3;
-          continue;
-        }
-        i = _skipString(line, i, char, raw: _isRawPrefix(line, i));
+        final opens = line.startsWith(char * 3, i) ? char * 3 : char;
+        _stack.add(_Nesting.string(opens, raw: _isRawPrefix(line, i)));
+        i += opens.length;
         continue;
       }
 
+      // The code of an interpolation ends at the `}` that matches its `${`.
+      if (top != null && char == '{') top.braces++;
+      if (top != null && char == '}' && top.braces-- == 0) _stack.removeLast();
       i++;
     }
+    // A one-line string still open at the end of its line never closes. Only
+    // malformed source does that, and it is read as closed.
+    while (_stack.lastOrNull?.quote?.length == 1) {
+      _stack.removeLast();
+    }
   }
+}
+
+/// One level of [_SourceScanner]'s nesting: a string, by its [quote] (one
+/// character or three) and whether it is [raw], or the code of a `${…}`,
+/// with [braces] counting the `{` open inside it.
+class _Nesting {
+  _Nesting.string(String this.quote, {required this.raw});
+  _Nesting.code()
+      : quote = null,
+        raw = false;
+
+  final String? quote;
+  final bool raw;
+  var braces = 0;
 }
 
 /// Whether the quote at [quoteIndex] is preceded by the `r` of a raw string,
@@ -1244,24 +1357,6 @@ bool _isRawPrefix(String line, int quoteIndex) {
   if (quoteIndex == 1) return true;
   final before = line[quoteIndex - 2];
   return !RegExp(r'[A-Za-z0-9_$]').hasMatch(before);
-}
-
-/// The index just past the single-line string opening at [start], or the end
-/// of the line when it never closes — which only happens in malformed source.
-int _skipString(String line, int start, String quote, {required bool raw}) {
-  var i = start + 1;
-  while (i < line.length) {
-    final char = line[i];
-    // A backslash escapes the next character, except in a raw string, where
-    // it is just a backslash.
-    if (!raw && char == r'\') {
-      i += 2;
-      continue;
-    }
-    if (char == quote) return i + 1;
-    i++;
-  }
-  return i;
 }
 
 /// One `import`/`export` directive, kept whole.
@@ -1368,9 +1463,14 @@ class ImportSortData {
   /// is off, so a caller can report it without checking the flag.
   final int duplicatesRemoved;
 
+  /// The 1-based line of a directive that never ends, a `;` or a quote
+  /// missing, or null. The file is then [sortedFile] as it was, not [updated].
+  final int? unterminatedAt;
+
   const ImportSortData(
     this.sortedFile,
     this.updated, {
     this.duplicatesRemoved = 0,
+    this.unterminatedAt,
   });
 }

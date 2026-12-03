@@ -375,6 +375,12 @@ void main() {
       expect(directiveUris(['part', "of 'parent.dart';"]), isEmpty);
     });
 
+    test('skips `part of` with a comment between its words (#158)', () {
+      expect(directiveUris(["part /* owner */ of 'parent.dart';"]), isEmpty);
+      expect(directiveUris(['part // owner', "of 'parent.dart';"]), isEmpty);
+      expect(directiveUris(["part /* of */ 'child.dart';"]), ['child.dart']);
+    });
+
     test('does not read a directive out of a block comment', () {
       final uris = directiveUris([
         "import 'real.dart';",
@@ -484,6 +490,50 @@ void main() {
           "import 'dart:io';",
           "/* import 'user.dart'; */",
         ],
+      );
+    });
+
+    test('a file outside lib/ reaches lib/ by package:, never ../lib/ (#145)',
+        () {
+      expect(
+        move(["import 'helpers/fakes.dart';"],
+            file: 'test/model_test.dart',
+            from: 'test/helpers/fakes.dart',
+            to: 'lib/src/testing/fakes.dart'),
+        ["import 'package:app/src/testing/fakes.dart';"],
+      );
+      expect(
+        move(["import 'model.dart';", "import '../../test/util.dart';"],
+            file: 'lib/src/fake.dart',
+            from: 'lib/src/fake.dart',
+            to: 'test/fake.dart'),
+        ["import 'package:app/src/model.dart';", "import 'util.dart';"],
+        reason: 'and lib/ reaches outside it by the only form that works',
+      );
+    });
+
+    test('the moved file re-aims a URI that climbs above the project (#146)',
+        () {
+      expect(
+        move([
+          "import '../../b/test/shared.dart';",
+          "import '../../../outside.dart';",
+        ],
+            file: 'test/x_test.dart',
+            from: 'test/x_test.dart',
+            to: 'test/unit/x_test.dart'),
+        [
+          "import '../../../b/test/shared.dart';",
+          "import '../../../../outside.dart';",
+        ],
+      );
+      expect(
+        move(["import '../../b/test/shared.dart';"],
+            file: 'test/y_test.dart',
+            from: 'test/x_test.dart',
+            to: 'test/unit/x_test.dart'),
+        ["import '../../b/test/shared.dart';"],
+        reason: 'a file that stays where it is keeps it',
       );
     });
 

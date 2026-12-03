@@ -27,10 +27,10 @@ dart run tidy_imports --report
 ┃     3  lib/features/cart/cart_page.dart
 ┃     3  lib/features/home/home_page.dart
 ┃  Features at feature_depth 2 — files, imports in and out, instability:
-┃     lib                   1 files  in   0  out   2  I 1.00
+┃     lib                   1 file   in   0  out   2  I 1.00
 ┃     lib/core              3 files  in   7  out   0  I 0.00
-┃     lib/features/auth     1 files  in   1  out   2  I 0.67
-┃     lib/features/cart     1 files  in   1  out   3  I 0.75
+┃     lib/features/auth     1 file   in   1  out   2  I 0.67
+┃     lib/features/cart     1 file   in   1  out   3  I 0.75
 ┃     lib/features/home     2 files  in   2  out   4  I 0.67
 ┃  Strongest coupling:
 ┃     lib/features/auth → lib/core  (2 imports)
@@ -132,7 +132,8 @@ tidy_imports:
 ```
 
 A directory with a pubspec of its own — a sub-package under `packages/`, one
-the root pubspec's `workspace:` lists or `include_files` brings in, an
+the root pubspec's `workspace:` lists or `include_files` brings in, one nested
+in a folder the run walks (`src/server/`, `test/fixtures/app/`), an
 `example/` app — answers to that pubspec,
 not this one. A package imported but
 declared nowhere is left to the analyzer's `depend_on_referenced_packages`,
@@ -379,7 +380,8 @@ deleting.
 A package with a pubspec of its own — under `packages/`, listed in the root
 pubspec's [`workspace:`](getting-started.md#monorepos-and-pub-workspaces), or
 brought in by [`include_files`](configuration.md#the-configuration-block) like
-`apps/mobile/` — is resolved: its `package:` imports are edges, its cycles are
+`apps/mobile/`, or nested in a folder the run walks, like `src/server/` — is
+resolved: its `package:` imports are edges, its cycles are
 found and its `lib/src/` files can be reported dead. An `example/` app is an
 entry point read whole, unless `workspace:` lists it. Its dependencies are not audited against
 its own `pubspec.yaml`, only left out of the root's; run `--report` inside it
