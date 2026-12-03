@@ -3,7 +3,7 @@ description: >-
   Sort and group Dart and Flutter imports in one command, in step with dart
   format and the directives_ordering lint, and check them in CI. Spiritual
   successor to import_sorter.
-version: 2.10.1
+version: 2.11.0
 repository: https://github.com/Franklyn-R-Silva/tidy_imports
 homepage: https://github.com/Franklyn-R-Silva/tidy_imports
 issue_tracker: https://github.com/Franklyn-R-Silva/tidy_imports/issues
