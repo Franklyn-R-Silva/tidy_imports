@@ -153,13 +153,17 @@ ImportSortData sortImports(
   // corrupted the block permanently.
   //
   // An annotation travels with the directive below it (see the loop), so a
-  // header above `@Deprecated(…) import …` is ours as well.
+  // header above `@Deprecated(…) import …` is ours as well. So is one with a
+  // blank line or a `///` under it: deleting a group's only import leaves its
+  // header above the blank line that closed the group, and stopping there
+  // kept it as text while a second copy was written (#116).
   bool directiveFollows(int index) {
     var i = index;
     while (i < lines.length) {
-      final step = _isIgnorePragma(lines[i]) || _isAttachedComment(lines[i])
+      final line = lines[i];
+      final step = line.trim().isEmpty || line.trimLeft().startsWith('//')
           ? 1
-          : lines[i].startsWith('@')
+          : line.startsWith('@')
               ? _annotationSpan(lines, i)
               : 0;
       if (step == 0) break;
@@ -173,6 +177,25 @@ ImportSortData sortImports(
       exports.isEmpty &&
       flatImports.isEmpty &&
       flatExports.isEmpty;
+
+  // The header at [index], ours, with nothing under it but the code: the last
+  // group lost its last import (#116). Only right below the block, past blank
+  // lines, and not above an export, a block that without [sortExports] is not
+  // ours. Only a `… imports:` label too: a tier named `Firebase` must not take
+  // a `// Firebase` note off the code below the block.
+  bool groupEmptied(int index) {
+    final header = lines[index].trimRight();
+    if (!header.endsWith(' imports:') && !header.endsWith(' exports:') ||
+        noDirectives() ||
+        afterLines.any((line) => line.trim().isNotEmpty)) {
+      return false;
+    }
+    var i = index + 1;
+    while (i < lines.length && lines[i].trim().isEmpty) {
+      i++;
+    }
+    return i == lines.length || !_opensExport.hasMatch(lines[i]);
+  }
 
   void classify(_Directive directive, {required bool isExport}) {
     if (flat) {
@@ -264,7 +287,7 @@ ImportSortData sortImports(
       // A header we wrote on an earlier run: drop it, the emitter re-adds it.
       // Trimmed, so one written with trailing whitespace before #108 is too.
       if (strippable.contains(line.trimRight()) &&
-          directiveFollows(index + 1)) {
+          (directiveFollows(index + 1) || groupEmptied(index))) {
         headerStripped = true;
         scanner.consume(line);
         index++;
@@ -293,16 +316,24 @@ ImportSortData sortImports(
       final inBlock = headerStripped || !noDirectives();
       final attaching = attachComments && inBlock;
       var start = index;
+      // A note between an annotation and its directive goes with both, the
+      // option on or off: stopping there left the annotation behind (#117).
+      var annotated = false;
       while (start < lines.length) {
         final current = lines[start];
         // `dart format` wraps a long annotation over several lines (#49).
+        // A header of ours is never part of a note: taken along, it was
+        // written once more above the import the note sat on (#115).
         final step = _isIgnorePragma(current) ||
-                (attaching && _isAttachedComment(current))
+                ((attaching || annotated) &&
+                    _isAttachedComment(current) &&
+                    !strippable.contains(current.trimRight()))
             ? 1
             : inBlock && current.startsWith('@')
                 ? _annotationSpan(lines, start)
                 : 0;
         if (step == 0) break;
+        annotated = annotated || current.startsWith('@');
         start += step;
       }
 
@@ -569,10 +600,16 @@ List<String> directiveUris(List<String> lines) {
       while (start < lines.length && _isIgnorePragma(lines[start])) {
         start++;
       }
-      if (start < lines.length && _opensDirective(lines[start])) {
+      if (start < lines.length && _fileDirective.hasMatch(lines[start])) {
         final span = _scanDirective(lines, start);
         if (span > 0) {
-          final targets = _directiveTargets(lines.sublist(start, start + span));
+          final body = lines.sublist(start, start + span);
+          // `part of` points the other way. Its words may be split by any
+          // whitespace, a line break too: `startsWith('part of')` made a part
+          // file import its owner, a phantom cycle (#118).
+          final targets = _partOf.hasMatch(body.join('\n'))
+              ? const <String>[]
+              : _directiveTargets(body);
           if (targets.isNotEmpty) {
             uris.addAll(targets);
             for (var i = index; i < start + span; i++) {
@@ -743,12 +780,13 @@ bool _startsDirectiveKeyword(String line) => _anyDirective.hasMatch(line);
 
 final _anyDirective = RegExp(r'^(?:import|export|part|library)(?:\s|$)');
 
-/// Whether [line] opens an `import`, `export` or `part` directive — the kinds
-/// that name another file. `part of` points the other way and is excluded.
-bool _opensDirective(String line) =>
-    _fileDirective.hasMatch(line) && !line.startsWith('part of');
-
+/// Whether a line opens an `import`, `export` or `part` directive — the kinds
+/// that name another file, plus `part of`, which [_partOf] tells apart once
+/// the whole directive is read.
 final _fileDirective = RegExp(r'^(?:import|export|part)(?:\s|$)');
+
+/// A `part of` directive, whatever whitespace separates its two words.
+final _partOf = RegExp(r'^part\s+of\b');
 
 /// Every URI a directive [body] names, in source order.
 ///

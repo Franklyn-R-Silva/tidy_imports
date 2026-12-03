@@ -362,8 +362,10 @@ dart run tidy_imports --report --exit-if-changed
 
 Exits 1 on any finding — never on a warning — with a line on stderr saying why, so a cycle, a
 forbidden import or a dev-only import introduced by a pull request fails the
-build instead of settling in. A run that finds no Dart files at all also exits 1 here: a gate
-that inspected nothing must not pass. See [CI](ci.md) for putting the Mermaid
+build instead of settling in. A run that finds no Dart files at all also exits 1 here, and so
+does one whose patterns or `ignored_files` leave no file in scope — a typo in a
+pattern: a gate that inspected nothing must not pass. Files named one by one
+that the report leaves out pass, as they do for the sort. See [CI](ci.md) for putting the Mermaid
 graph in the job summary, and the findings in code scanning.
 
 ## What it cannot see

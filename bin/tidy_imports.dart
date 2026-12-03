@@ -1271,6 +1271,16 @@ int _report(
       );
   }
 
+  // A pattern with a typo, or an ignored_files entry that takes everything,
+  // left nothing in scope and the gate passed with check marks (#111), as the
+  // sort did before #64. Files named one by one are an answer (#91).
+  final onlyFiles = patterns.isNotEmpty &&
+      patterns.every((arg) => files.projectRelative(currentPath, arg) != null);
+  if (failOnFindings && scope.isEmpty && !onlyFiles) {
+    stderr.writeln('\n🚨 --exit-if-changed with no file in scope. Check the '
+        'patterns and ignored_files.');
+    return 1;
+  }
   if (failOnFindings && findings > 0) {
     stderr.writeln('\n🚨 $findings ${findings == 1 ? 'finding' : 'findings'} '
         'in the imports. Failing because --exit-if-changed was passed.');
