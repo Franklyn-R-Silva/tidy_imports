@@ -70,6 +70,7 @@ Run modes — these describe one invocation and have no config key:
 | `--report` | [Read the import graph](import-graph.md). Writes nothing |
 | `--format=<text\|mermaid\|dot\|json\|sarif\|github>` | With `--report`: the output format, `github` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request) |
 | `--stdin=<path>` | Read the file at `<path>` from stdin, write it sorted to stdout, write nothing to disk — [for format on save](editors.md#format-on-save) |
+| `--move <from> <to>` | [Move a Dart file](getting-started.md#moving-a-file) and rewrite every import, export and part that points at it, then sort the files it touched. With `--dry-run` (and `--diff`), write nothing |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |
 | `-v`, `--version` | Print the version |

@@ -1,5 +1,6 @@
 // Project imports:
 import 'package:tidy_imports/config.dart';
+import 'package:tidy_imports/graph.dart';
 
 /// Built-in group labels, in emission order, paired with their emoji.
 const _groupLabels = <List<String>>[
@@ -600,13 +601,87 @@ ImportSortData sortImports(
 ///
 /// `part` counts: a part file is never imported, only parted, and leaving the
 /// directive out would make every generated `.g.dart` look unreferenced.
-List<String> directiveUris(List<String> lines) {
-  final uris = <String>[];
-  final scanner = _SourceScanner();
+List<String> directiveUris(List<String> lines) => [
+      for (final (_, body) in _fileDirectives(lines))
+        // `part of` points the other way. Its words may be split by any
+        // whitespace, a line break too: `startsWith('part of')` made a part
+        // file import its owner, a phantom cycle (#118).
+        if (!_partOf.hasMatch(body.join('\n'))) ..._directiveTargets(body),
+    ];
 
+/// [lines], the source of the project file [file], with its directive URIs
+/// rewritten for `--move`: the file at [from] now sits at [to]. All three are
+/// project-relative paths, as [resolveUri] reads them, and [packageName] and
+/// [packages] are what it resolves with.
+///
+/// Every URI that resolves to [from] — in an `import`, an `export`, a `part`,
+/// a `part of`, each target of a conditional import — now points at [to].
+/// When [file] is [from] itself, its other URIs are rewritten too, so each
+/// still reaches the same file from [to]'s folder.
+///
+/// A URI keeps the form it was written in: relative stays relative,
+/// `package:` stays `package:`, root-relative (`/x.dart`) stays root-relative
+/// while its target stays in the same `lib/`. A target in another package
+/// than the file's is reached by `package:` — a relative path into another
+/// package is a second name for the same library — and one outside every
+/// `lib/` has no `package:` form, so it is reached by a relative path.
+List<String> rewriteForMove(
+  List<String> lines, {
+  required String file,
+  required String from,
+  required String to,
+  required String packageName,
+  Map<String, String> packages = const {},
+}) {
+  final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
+  final at = file == from ? to : file;
+  // The package directory [path] belongs to; the root's is ''.
+  String packageOf(String path) => packages.keys.fold(
+        '',
+        (found, dir) =>
+            dir.length > found.length && path.startsWith('$dir/') ? dir : found,
+      );
+
+  String? retarget(String uri) {
+    // A conditional import's `== 'true'` is quoted too, and is not a path.
+    if (!uri.endsWith('.dart')) return null;
+    final was = resolveUri(uri,
+        from: file, packageName: packageName, packages: packages);
+    if (was == null) return null;
+    final target = was == from ? to : was;
+    if (target == was && at == file) return null;
+
+    final lib = graph.libraryRoot(target);
+    if (lib != null) {
+      final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
+      if (uri.startsWith('package:') || packageOf(at) != dir) {
+        return 'package:${graph.packages[dir]}/${target.substring(lib.length)}';
+      }
+      if (uri.startsWith('/') && graph.libraryRoot(at) == lib) {
+        return '/${target.substring(lib.length)}';
+      }
+    }
+    return _relativePath(at, target);
+  }
+
+  final out = [...lines];
+  for (final (start, body) in _fileDirectives(lines)) {
+    final rewritten = _rewriteLines(body, retarget);
+    if (rewritten != null) out.setRange(start, start + body.length, rewritten);
+  }
+  return out;
+}
+
+/// Every `import`, `export`, `part` and `part of` directive in [lines] that
+/// begins in code, with the `// ignore:` lines above it skipped: the index of
+/// its first line, and its lines.
+///
+/// Shares the sorter's scanner, so a directive inside a `/* */` block or a
+/// string literal is text here too.
+Iterable<(int, List<String>)> _fileDirectives(List<String> lines) sync* {
+  final scanner = _SourceScanner();
   var index = 0;
   while (index < lines.length) {
-    final line = lines[index];
     if (scanner.startsInCode) {
       var start = index;
       while (start < lines.length && _isIgnorePragma(lines[start])) {
@@ -615,28 +690,18 @@ List<String> directiveUris(List<String> lines) {
       if (start < lines.length && _fileDirective.hasMatch(lines[start])) {
         final span = _scanDirective(lines, start);
         if (span > 0) {
-          final body = lines.sublist(start, start + span);
-          // `part of` points the other way. Its words may be split by any
-          // whitespace, a line break too: `startsWith('part of')` made a part
-          // file import its owner, a phantom cycle (#118).
-          final targets = _partOf.hasMatch(body.join('\n'))
-              ? const <String>[]
-              : _directiveTargets(body);
-          if (targets.isNotEmpty) {
-            uris.addAll(targets);
-            for (var i = index; i < start + span; i++) {
-              scanner.consume(lines[i]);
-            }
-            index = start + span;
-            continue;
+          yield (start, lines.sublist(start, start + span));
+          for (var i = index; i < start + span; i++) {
+            scanner.consume(lines[i]);
           }
+          index = start + span;
+          continue;
         }
       }
     }
-    scanner.consume(line);
+    scanner.consume(lines[index]);
     index++;
   }
-  return uris;
 }
 
 /// Whether [lines] open with the header a code generator writes, so the file
@@ -967,10 +1032,28 @@ _Directive _rewriteUris(
   _Directive directive,
   String? Function(String uri) rewrite,
 ) {
+  final lines = _rewriteLines(directive.lines, rewrite);
+  if (lines == null) return directive;
+
+  return _Directive(
+    directive.leading,
+    lines,
+    rewrite(directive.uri) ?? directive.uri,
+    directive.order,
+  );
+}
+
+/// The [lines] of one directive with each URI in its code passed through
+/// [rewrite], as [_rewriteUris] describes — or null when [rewrite] kept every
+/// one as written.
+List<String>? _rewriteLines(
+  List<String> lines,
+  String? Function(String uri) rewrite,
+) {
   var changed = false;
   final mask = _CommentMask();
-  final lines = [
-    for (final line in directive.lines)
+  final out = [
+    for (final line in lines)
       () {
         // Comments are masked to spaces, never cut, so every index into the
         // code is an index into the line as well — and a path quoted in a
@@ -990,14 +1073,7 @@ _Directive _rewriteUris(
         return (out..write(line.substring(last))).toString();
       }(),
   ];
-  if (!changed) return directive;
-
-  return _Directive(
-    directive.leading,
-    lines,
-    rewrite(directive.uri) ?? directive.uri,
-    directive.order,
-  );
+  return changed ? out : null;
 }
 
 /// Sorts by URI, falling back to the original position so equal URIs keep

@@ -30,6 +30,7 @@ void main() {
 | `sortImports(lines, packageName, emojis, _, noComments, {…})` | The sorter. Returns `ImportSortData(sortedFile, updated, duplicatesRemoved:)`. Every option on the CLI is a named parameter; `relativeImports` and `packageImports` together throw an `ArgumentError` |
 | `sortPubspec(String)` | The dependency sort, string in and string out |
 | `directiveUris(lines)` | Every `import`, `export` and `part` URI — skipping anything inside a string or a `/* */` block |
+| `rewriteForMove(lines, file:, from:, to:, packageName:, {packages})` | `--move`: the file's lines with every URI that resolves to `from` aimed at `to` in the form it was written in, and — when `file` is `from` — its other URIs aimed from `to`'s folder |
 | `declaresMain(lines)` | Whether the file declares a top-level `main()` |
 | `isGenerated(lines)` | Whether the file opens with build_runner's or mockito's generated-code header — the files the CLI leaves alone |
 
@@ -72,7 +73,7 @@ void main() {
 | `compilePatterns(patterns, label)`, `toPosix(path)` | The pattern and path helpers the CLI uses |
 | `filePatterns(root, args)`, `projectRelative(root, arg)` | Positional arguments as the CLI reads them: one naming an existing file matches that file alone, anything else is a regular expression |
 | `rewrite(file, text)` | Writes over a file, keeping its byte order mark; a write that fails puts the old bytes back before it throws |
-| `unifiedDiff(before, after, path)` | The diff behind `--diff`, shaped like `git diff`; empty when nothing changed |
+| `unifiedDiff(before, after, path, {renamedTo})` | The diff behind `--diff`, shaped like `git diff`; empty when nothing changed. `renamedTo` adds git's `rename from` / `rename to` header |
 | `standardDirectories`, `reportDirectories` | Where the sorter and the report look |
 
 [`example/example.dart`](../example/example.dart) runs one demonstration per

@@ -2540,6 +2540,135 @@ tidy_imports:
     });
   });
 
+  group('--move (#106)', () {
+    File at(String path, [String? content]) {
+      final file = File('${temp.path}/$path');
+      if (content != null) {
+        file
+          ..createSync(recursive: true)
+          ..writeAsStringSync(content);
+      }
+      return file;
+    }
+
+    test('moves the file and rewrites what points at it, in its own form', () {
+      at('lib/features/auth/user.dart',
+          "import '../../core/json.dart';\n\nclass User {}\n");
+      at('lib/core/json.dart', 'class Json {}\n');
+      at('lib/features/auth/login.dart',
+          "import 'user.dart';\n\nvoid login() {}\n");
+      at('lib/platform.dart',
+          "import 'stub.dart'\n    if (dart.library.io) 'features/auth/user.dart';\n");
+      // A byte order mark and CRLF survive the rewrite.
+      at('test/user_test.dart', '').writeAsBytesSync([
+        0xEF, 0xBB, 0xBF, //
+        ...utf8.encode("import 'package:demo/features/auth/user.dart';\r\n"
+            '\r\nvoid main() {}\r\n'),
+      ]);
+      // Untouched by the move, so left unsorted.
+      at('lib/other.dart', unsorted);
+
+      final result =
+          run(['--move', 'lib/features/auth/user.dart', 'lib/core/user.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(at('lib/features/auth/user.dart').existsSync(), isFalse);
+      expect(at('lib/core/user.dart').readAsStringSync(),
+          "// Project imports:\nimport 'json.dart';\n\nclass User {}\n");
+      expect(at('lib/features/auth/login.dart').readAsStringSync(),
+          "// Project imports:\nimport '../../core/user.dart';\n\nvoid login() {}\n");
+      expect(
+          at('lib/platform.dart').readAsStringSync(),
+          "// Project imports:\nimport 'stub.dart'\n"
+          "    if (dart.library.io) 'core/user.dart';\n");
+      expect(
+        at('test/user_test.dart').readAsBytesSync(),
+        [
+          0xEF, 0xBB, 0xBF, //
+          ...utf8.encode("// Project imports:\r\n"
+              "import 'package:demo/core/user.dart';\r\n"
+              '\r\nvoid main() {}\r\n'),
+        ],
+      );
+      expect(at('lib/other.dart').readAsStringSync(), unsorted);
+      expect(result.stdout, contains('Rewrote lib/features/auth/login.dart'));
+      expect(result.stdout, contains('rewrote 3 files that point at it'));
+    });
+
+    test('rewrites a part and its part of, the generated one unsorted', () {
+      at('lib/model.dart', "import 'dart:io';\n\npart 'model.g.dart';\n");
+      const generated = '// GENERATED CODE - DO NOT MODIFY BY HAND\n\n'
+          "part of 'model.dart';\n";
+      at('lib/model.g.dart', generated);
+
+      final result = run(['--move', 'lib/model.dart', 'lib/src/model.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(at('lib/src/model.dart').readAsStringSync(),
+          contains("part '../model.g.dart';"));
+      expect(at('lib/model.g.dart').readAsStringSync(),
+          generated.replaceFirst("'model.dart'", "'src/model.dart'"));
+    });
+
+    test('--dry-run writes nothing; --diff shows the rename', () {
+      at('lib/a.dart', 'class A {}\n');
+      at('lib/b.dart', "import 'a.dart';\n");
+
+      final result = run(
+          ['--move', 'lib/a.dart', 'lib/src/a.dart', '--dry-run', '--diff']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('Would rewrite lib/b.dart'));
+      expect(
+        result.stdout,
+        contains("-import 'a.dart';\n"
+            '+// Project imports:\n'
+            "+import 'src/a.dart';\n"),
+      );
+      expect(
+        result.stdout,
+        endsWith('diff --git a/lib/a.dart b/lib/src/a.dart\n'
+            'rename from lib/a.dart\n'
+            'rename to lib/src/a.dart\n'),
+      );
+      expect(at('lib/a.dart').readAsStringSync(), 'class A {}\n');
+      expect(at('lib/b.dart').readAsStringSync(), "import 'a.dart';\n");
+      expect(Directory('${temp.path}/lib/src').existsSync(), isFalse);
+    });
+
+    test('refuses with one error line and writes nothing', () {
+      at('lib/a.dart', 'class A {}\n');
+      at('lib/b.dart', "import 'a.dart';\n");
+      at('lib/notes.txt', 'notes\n');
+      at('tool/t.dart', 'void main() {}\n');
+
+      for (final (args, says) in [
+        (['lib/a.dart', 'lib/b.dart'], 'lib/b.dart already exists'),
+        (['lib/a.dart', '../a.dart'], '../a.dart is outside it'),
+        (['../x/a.dart', 'lib/c.dart'], '../x/a.dart is outside it'),
+        (['lib/notes.txt', 'lib/c.dart'], 'lib/notes.txt is not one'),
+        (['tool/t.dart', 'lib/c.dart'], 'tool/t.dart is not one'),
+        (['lib/gone.dart', 'lib/c.dart'], 'lib/gone.dart does not exist'),
+        (['lib/a.dart', 'lib/c.txt'], 'lib/c.txt does not end in .dart'),
+        (['lib/a.dart'], 'takes two paths'),
+        (['lib/a.dart', 'lib/c.dart', '--report'], 'does not take --report'),
+        (['lib/a.dart', 'lib/c.dart', '--stdin=lib/a.dart'], 'does not take'),
+        (['lib/a.dart', 'lib/c.dart', '--exit-if-changed'], 'take --exit-if'),
+      ]) {
+        final result = run(['--move', ...args]);
+
+        expect(result.exitCode, 1, reason: '$args');
+        expect(result.stderr, startsWith('Error: '), reason: '$args');
+        expect(result.stderr, contains(says), reason: '$args');
+        expect((result.stderr as String).trim().split('\n'), hasLength(1),
+            reason: '$args');
+      }
+      expect(at('lib/a.dart').readAsStringSync(), 'class A {}\n');
+      expect(at('lib/b.dart').readAsStringSync(), "import 'a.dart';\n");
+      expect(at('lib/c.dart').existsSync(), isFalse);
+    });
+  });
+
   group('--sort-pubspec', () {
     File pubspec() => File('${temp.path}/pubspec.yaml');
 

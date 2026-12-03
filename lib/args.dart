@@ -117,6 +117,13 @@ Run modes
       --feature-depth=<n>        With --report: how many folders under lib/
                                  make a feature (lib/src/ is looked through).
                                  Default 1; lib/features/<name>/ wants 2.
+      --move <from> <to>         Move the Dart file <from> to <to>, both paths
+                                 from the project root, and rewrite every
+                                 import, export and part that points at it,
+                                 and the moved file's own relative ones. Then
+                                 sort the files it touched. Never writes over
+                                 a file. With --dry-run (and --diff), it says
+                                 what would change and writes nothing.
       --dry-run                  Report what would change; write nothing.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format
@@ -164,6 +171,7 @@ Examples
   dart run tidy_imports --remove-unused --remove-duplicates
   dart run tidy_imports --no-emojis
   dart run tidy_imports --stdin=lib/main.dart < lib/main.dart
+  dart run tidy_imports --move lib/auth/user.dart lib/core/user.dart
 
 More
   Docs:   https://github.com/Franklyn-R-Silva/tidy_imports/tree/main/docs

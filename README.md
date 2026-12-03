@@ -323,6 +323,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT, JSON or SARIF · feature size |
 | `--dry-run` · `--exit-if-changed` · `--diff` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) · show the change as a diff |
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
+| `--move <from> <to>` | [Move a Dart file](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file) and rewrite every import, export and part that points at it |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 
