@@ -2298,7 +2298,7 @@ ignored_files:
     expect(result.exitCode, 0);
     expect(
       result.stdout,
-      contains('Checked 1 files, 0 need sorting, 1 generated left alone'),
+      contains('Checked 1 file, 0 need sorting, 1 generated left alone'),
     );
   });
 
@@ -2310,7 +2310,7 @@ ignored_files:
     expect(result.exitCode, 0);
     expect(
       result.stdout,
-      contains('Checked 1 files, 0 need sorting'),
+      contains('Checked 1 file, 0 need sorting'),
       reason: 'a clean run used to say "Checked 0 files"',
     );
   });
