@@ -1,12 +1,16 @@
-# tidy_imports
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/screenshots/banner.png" alt="tidy_imports" width="860">
+</h1>
 
-[![pub version](https://img.shields.io/pub/v/tidy_imports)](https://pub.dev/packages/tidy_imports)
-[![pub points](https://img.shields.io/pub/points/tidy_imports?label=pub%20points&color=brightgreen)](https://pub.dev/packages/tidy_imports/score)
-[![likes](https://img.shields.io/pub/likes/tidy_imports)](https://pub.dev/packages/tidy_imports/score)
-[![Dart SDK](https://img.shields.io/badge/Dart-%3E%3D3.0.0-blue)](https://dart.dev)
-[![CI](https://github.com/Franklyn-R-Silva/tidy_imports/actions/workflows/test.yml/badge.svg)](https://github.com/Franklyn-R-Silva/tidy_imports/actions/workflows/test.yml)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17138/badge)](https://www.bestpractices.dev/projects/17138)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+<p align="center">
+  <a href="https://pub.dev/packages/tidy_imports"><img src="https://img.shields.io/pub/v/tidy_imports" alt="pub version"></a>
+  <a href="https://pub.dev/packages/tidy_imports/score"><img src="https://img.shields.io/pub/points/tidy_imports?label=pub%20points&color=brightgreen" alt="pub points"></a>
+  <a href="https://pub.dev/packages/tidy_imports/score"><img src="https://img.shields.io/pub/likes/tidy_imports" alt="likes"></a>
+  <a href="https://dart.dev"><img src="https://img.shields.io/badge/Dart-%3E%3D3.0.0-blue" alt="Dart SDK"></a>
+  <a href="https://github.com/Franklyn-R-Silva/tidy_imports/actions/workflows/test.yml"><img src="https://github.com/Franklyn-R-Silva/tidy_imports/actions/workflows/test.yml/badge.svg" alt="CI"></a>
+  <a href="https://www.bestpractices.dev/projects/17138"><img src="https://www.bestpractices.dev/projects/17138/badge" alt="OpenSSF Best Practices"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+</p>
 
 **Sort and group the imports of every Dart and Flutter file with one command,
 in the order `dart format` and your lints expect, and fail CI or a commit when
@@ -18,7 +22,7 @@ dart run tidy_imports
 ```
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/screenshots/before_after.png" alt="A jumbled Dart import list next to the same list sorted by tidy_imports into labelled Dart, Flutter, package and project groups" width="720">
+  <img src="https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/screenshots/demo.gif" alt="Running dart run tidy_imports in a terminal: the import block of a Flutter file is sorted and grouped in place" width="720">
 </p>
 
 Spiritual successor to [import_sorter](https://github.com/fluttercommunity/import_sorter),
@@ -114,15 +118,6 @@ import 'widgets/user_card.dart';
 
 Only the directives move. Nothing below them is touched, and nothing is deleted
 unless you ask.
-
-<details>
-<summary>Watch a run in the terminal</summary>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/screenshots/demo.gif" alt="Running dart run tidy_imports in a terminal: the import block of a Flutter file is sorted and grouped in place" width="720">
-</p>
-
-</details>
 
 Then `dart run tidy_imports --doctor` checks the setup against
 [your lints](#agree-with-your-lints) (`--apply` writes what it suggests), and

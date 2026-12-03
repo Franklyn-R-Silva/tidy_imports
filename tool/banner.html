@@ -1,0 +1,91 @@
+<!doctype html>
+<!-- Source of screenshots/banner.png (the README header). Re-render with:
+  google-chrome --headless=new --hide-scrollbars --window-size=1280,360 --force-device-scale-factor=2 --default-background-color=00000000 --virtual-time-budget=8000 --screenshot=screenshots/banner.png tool/banner.html -->
+<html>
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Inter:wght@500;600&display=block" rel="stylesheet">
+<style>
+  html, body { margin: 0; width: 1280px; height: 360px; background: transparent; overflow: hidden; }
+  .card {
+    position: absolute; inset: 6px; border-radius: 28px; overflow: hidden;
+    background:
+      radial-gradient(520px 300px at 8% 0%, rgba(167,139,250,.22), transparent 70%),
+      radial-gradient(560px 320px at 96% 100%, rgba(45,212,191,.20), transparent 70%),
+      radial-gradient(rgba(148,163,184,.10) 1.2px, transparent 1.3px) 0 0 / 22px 22px,
+      #0A0F1E;
+    box-shadow: inset 0 0 0 1px rgba(148,163,184,.16);
+  }
+  .bar { position: absolute; height: 11px; border-radius: 6px; display: flex; gap: 5px; }
+  .bar i { display: block; height: 100%; border-radius: 6px; }
+  .bar i:first-child { width: 34px; background: rgba(226,232,240,.38); }
+  .bar i:last-child { flex: 1; }
+  .dart i:last-child    { background: #38BDF8; }
+  .flutter i:last-child { background: #2DD4BF; }
+  .pkg i:last-child     { background: #A78BFA; }
+  .proj i:last-child    { background: #F472B6; }
+  .chaos .bar { transform-origin: left center; }
+  .label { position: absolute; font: 500 13px 'JetBrains Mono', monospace; color: #64748B; letter-spacing: .2px; }
+  .center { position: absolute; left: 320px; width: 640px; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .pill {
+    font: 500 17px 'JetBrains Mono', monospace; color: #CBD5E1; padding: 8px 16px; border-radius: 999px;
+    background: rgba(15,23,42,.7); box-shadow: inset 0 0 0 1px rgba(148,163,184,.22); margin-bottom: 18px;
+  }
+  .pill b { color: #2DD4BF; font-weight: 700; }
+  .word { font: 800 80px/1 'JetBrains Mono', monospace; letter-spacing: -3px; color: #F8FAFC; white-space: nowrap; }
+  .word .u { color: #2DD4BF; text-shadow: 0 0 18px rgba(45,212,191,.85); }
+  .word .g { background: linear-gradient(90deg, #7DD3FC 0%, #A78BFA 55%, #F0ABFC 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .tag { margin-top: 20px; font: 500 22px 'Inter', sans-serif; color: #94A3B8; white-space: nowrap; letter-spacing: .1px; }
+  .tag em { font-style: normal; color: #E2E8F0; }
+  .flow { position: absolute; inset: 0; }
+</style>
+</head>
+<body>
+<div class="card">
+  <svg class="flow" width="1268" height="348" viewBox="0 0 1268 348">
+    <defs>
+      <linearGradient id="fl" x1="0" x2="1"><stop offset="0" stop-color="#A78BFA" stop-opacity="0"/><stop offset="1" stop-color="#A78BFA" stop-opacity=".55"/></linearGradient>
+      <linearGradient id="fr" x1="0" x2="1"><stop offset="0" stop-color="#2DD4BF" stop-opacity=".55"/><stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/></linearGradient>
+    </defs>
+    <path d="M300 96 C 340 110, 345 150, 372 166" stroke="url(#fl)" stroke-width="2" fill="none" stroke-dasharray="2 7" stroke-linecap="round"/>
+    <path d="M305 250 C 340 236, 345 196, 372 182" stroke="url(#fl)" stroke-width="2" fill="none" stroke-dasharray="2 7" stroke-linecap="round"/>
+    <path d="M896 166 C 922 150, 928 110, 966 96" stroke="url(#fr)" stroke-width="2" fill="none" stroke-dasharray="2 7" stroke-linecap="round"/>
+    <path d="M896 182 C 922 196, 928 236, 966 250" stroke="url(#fr)" stroke-width="2" fill="none" stroke-dasharray="2 7" stroke-linecap="round"/>
+  </svg>
+
+  <!-- chaos: the same nine imports, jumbled -->
+  <div class="chaos">
+    <div class="bar proj"    style="left:58px;  top:52px;  width:150px; transform:rotate(-9deg);  opacity:.75"><i></i><i></i></div>
+    <div class="bar dart"    style="left:150px; top:84px;  width:96px;  transform:rotate(13deg);  opacity:.9"><i></i><i></i></div>
+    <div class="bar pkg"     style="left:44px;  top:118px; width:178px; transform:rotate(4deg);   opacity:.8"><i></i><i></i></div>
+    <div class="bar flutter" style="left:120px; top:150px; width:120px; transform:rotate(-15deg); opacity:.85"><i></i><i></i></div>
+    <div class="bar proj"    style="left:70px;  top:186px; width:110px; transform:rotate(8deg);   opacity:.7"><i></i><i></i></div>
+    <div class="bar pkg"     style="left:168px; top:214px; width:132px; transform:rotate(-6deg);  opacity:.9"><i></i><i></i></div>
+    <div class="bar dart"    style="left:40px;  top:240px; width:84px;  transform:rotate(-18deg); opacity:.65"><i></i><i></i></div>
+    <div class="bar flutter" style="left:96px;  top:272px; width:160px; transform:rotate(11deg);  opacity:.8"><i></i><i></i></div>
+    <div class="bar pkg"     style="left:182px; top:300px; width:104px; transform:rotate(-3deg);  opacity:.6"><i></i><i></i></div>
+  </div>
+
+  <div class="center">
+    <div class="pill"><b>$</b> dart run tidy_imports</div>
+    <div class="word">tidy<span class="u">_</span><span class="g">imports</span></div>
+    <div class="tag">Every Dart &amp; Flutter import <em>sorted</em>, <em>grouped</em> and <em>labelled</em>.</div>
+  </div>
+
+  <!-- order: grouped, sorted, labelled -->
+  <div class="label" style="left:986px; top:44px">// Dart</div>
+  <div class="bar dart"    style="left:986px; top:66px;  width:96px"><i></i><i></i></div>
+  <div class="bar dart"    style="left:986px; top:84px;  width:84px"><i></i><i></i></div>
+  <div class="label" style="left:986px; top:108px">// Flutter</div>
+  <div class="bar flutter" style="left:986px; top:130px; width:160px"><i></i><i></i></div>
+  <div class="bar flutter" style="left:986px; top:148px; width:120px"><i></i><i></i></div>
+  <div class="label" style="left:986px; top:172px">// Package</div>
+  <div class="bar pkg"     style="left:986px; top:194px; width:178px"><i></i><i></i></div>
+  <div class="bar pkg"     style="left:986px; top:212px; width:132px"><i></i><i></i></div>
+  <div class="bar pkg"     style="left:986px; top:230px; width:104px"><i></i><i></i></div>
+  <div class="label" style="left:986px; top:254px">// Project</div>
+  <div class="bar proj"    style="left:986px; top:276px; width:150px"><i></i><i></i></div>
+  <div class="bar proj"    style="left:986px; top:294px; width:110px"><i></i><i></i></div>
+</div>
+</body>
+</html>
