@@ -98,6 +98,10 @@ ImportSortData sortImports(
     );
   }
 
+  // The loop reads a copy, which may split a line (#197).
+  final input = lines;
+  lines = [...input];
+
   // Asking for a folder depth is asking for folder grouping; requiring both
   // options only creates a way to set the depth and see nothing happen.
   final groupByFolder = groupProjectByFolder || groupProjectByFolderDepth > 0;
@@ -144,18 +148,20 @@ ImportSortData sortImports(
   }
 
   // The first line from [index] on that is not blank, a comment or an
-  // annotation: what a header above them stands over.
-  int pastNotes(int index) {
+  // annotation, and its code: what a header above them stands over. The code
+  // of a line a `/* */` closes on is what follows the `*/` (#197).
+  (int, String) pastNotes(int index) {
     final mask = _CommentMask();
     var i = index;
     while (i < lines.length) {
       final line = lines[i];
-      final step = mask.mask(line).trim().isEmpty
+      final code = mask.mask(line);
+      final step = code.trim().isEmpty
           ? 1
           : line.trimLeft().startsWith('@')
               ? _annotationSpan(lines, i)
               : 0;
-      if (step == 0) break;
+      if (step == 0) return (i, code);
       // The mask reads an annotation's other lines too, or a `/*` opened on
       // its first line and closed on a later one stays open to the end.
       for (var j = i + 1; j < i + step; j++) {
@@ -163,7 +169,7 @@ ImportSortData sortImports(
       }
       i += step;
     }
-    return i;
+    return (i, '');
   }
 
   // Whether a directive begins at [index], looking past the comment lines
@@ -185,10 +191,7 @@ ImportSortData sortImports(
   // header above the blank line that closed the group, and stopping there
   // kept it as text while a second copy was written (#116). A `/* */` line
   // too: one between an annotation and its import moves with them (#121).
-  bool directiveFollows(int index) {
-    final i = pastNotes(index);
-    return i < lines.length && startsDirective(lines[i]);
-  }
+  bool directiveFollows(int index) => startsDirective(pastNotes(index).$2);
 
   bool noDirectives() =>
       imports.isEmpty &&
@@ -211,8 +214,7 @@ ImportSortData sortImports(
     // Past an annotation or a note too: under one, `// Package exports:` was
     // taken for emptied and dropped, while `// Project exports:` stayed, and
     // a run with sort_exports put it back (#163).
-    final i = pastNotes(index + 1);
-    return i == lines.length || !_opensExport.hasMatch(_leadingCode(lines[i]));
+    return !_opensExport.hasMatch(_leadingCode(pastNotes(index + 1).$2));
   }
 
   void classify(_Directive directive, {required bool isExport}) {
@@ -302,6 +304,17 @@ ImportSortData sortImports(
   while (index < lines.length) {
     final line = lines[index];
 
+    // A directive on the line a `/* */` closes on is one all the same: it
+    // goes on a line of its own, and the comment's end stays (#197).
+    final code = scanner.codeStart(line);
+    if (code != null && code > 0 && startsDirective(line.substring(code))) {
+      final end = line.substring(0, code).trimRight();
+      (noDirectives() ? beforeLines : afterLines).add(end);
+      scanner.consume(end);
+      lines[index] = line.substring(code);
+      continue;
+    }
+
     // Only a line that *begins* in executable code can be a directive or a
     // header of ours. Inside a string literal or a `/* */` block it is text,
     // and moving it would change what the file means.
@@ -382,7 +395,7 @@ ImportSortData sortImports(
         // sorted into the imports (#160). Only at column 0: an indented
         // `part = 'x';` is a local named `part`, and stays code (#148).
         if (span == 0 && _anyDirective.hasMatch(lines[start])) {
-          return ImportSortData('${lines.join('\n')}\n', false,
+          return ImportSortData('${input.join('\n')}\n', false,
               unterminatedAt: start + 1);
         }
         final body = lines.sublist(start, start + span);
@@ -452,7 +465,7 @@ ImportSortData sortImports(
   }
 
   if (noDirectives()) {
-    var joinedLines = lines.join('\n');
+    var joinedLines = input.join('\n');
     if (!joinedLines.endsWith('\n')) {
       joinedLines += '\n';
     }
@@ -639,7 +652,7 @@ ImportSortData sortImports(
   sortedLines.add('');
 
   final sortedFile = sortedLines.join('\n');
-  final original = '${lines.join('\n')}\n';
+  final original = '${input.join('\n')}\n';
 
   if (original == sortedFile) {
     return ImportSortData(original, false);
@@ -729,7 +742,12 @@ List<String> rewriteForMove(
   final out = [...lines];
   for (final (start, body) in _fileDirectives(lines)) {
     final rewritten = _rewriteLines(body, retarget);
-    if (rewritten != null) out.setRange(start, start + body.length, rewritten);
+    if (rewritten == null) continue;
+    // The end of a `/* */` masked out of the first line goes back (#197).
+    final head = body.first.length - body.first.trimLeft().length;
+    rewritten.first =
+        lines[start].substring(0, head) + rewritten.first.substring(head);
+    out.setRange(start, start + body.length, rewritten);
   }
   return out;
 }
@@ -739,21 +757,26 @@ List<String> rewriteForMove(
 /// its first line, and its lines.
 ///
 /// Shares the sorter's scanner, so a directive inside a `/* */` block or a
-/// string literal is text here too.
+/// string literal is text here too. One on the line a `/* */` closes on is
+/// not (#197): the comment's end is masked to spaces in its first line.
 Iterable<(int, List<String>)> _fileDirectives(List<String> lines) sync* {
+  // Masked in place, so the copy, not [lines].
+  final view = [...lines];
   final scanner = _SourceScanner();
   var index = 0;
-  while (index < lines.length) {
-    if (scanner.startsInCode) {
+  while (index < view.length) {
+    final code = scanner.codeStart(lines[index]);
+    if (code != null) {
+      if (code > 0) view[index] = ' ' * code + lines[index].substring(code);
       var start = index;
-      while (start < lines.length && _isIgnorePragma(lines[start])) {
+      while (start < view.length && _isIgnorePragma(view[start])) {
         start++;
       }
-      if (start < lines.length &&
-          _fileDirective.hasMatch(_leadingCode(lines[start]))) {
-        final span = _scanDirective(lines, start);
+      if (start < view.length &&
+          _fileDirective.hasMatch(_leadingCode(view[start]))) {
+        final span = _scanDirective(view, start);
         if (span > 0) {
-          yield (start, lines.sublist(start, start + span));
+          yield (start, view.sublist(start, start + span));
           for (var i = index; i < start + span; i++) {
             scanner.consume(lines[i]);
           }
@@ -1330,6 +1353,18 @@ class _SourceScanner {
 
   /// Whether the next line to be consumed begins in executable code.
   bool get startsInCode => _stack.isEmpty && _commentDepth == 0;
+
+  /// Where the code of [line], the next to be consumed, begins: 0 when the
+  /// line begins in code; when it begins in a `/* */` that closes on it, the
+  /// first character after the comment with code in it (#197). Null when it
+  /// begins in a string, or holds no code.
+  int? codeStart(String line) {
+    if (startsInCode) return 0;
+    if (_stack.isNotEmpty) return null;
+    final code = (_CommentMask().._depth = _commentDepth).mask(line);
+    final at = code.length - code.trimLeft().length;
+    return at < line.length ? at : null;
+  }
 
   /// Advances the state past [line].
   void consume(String line) {
