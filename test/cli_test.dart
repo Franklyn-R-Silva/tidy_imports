@@ -556,6 +556,34 @@ tidy_imports:
       expect(report['unreachable'], ['apps/mobile/lib/src/dead.dart']);
       expect(result.exitCode, 0, reason: '${result.stderr}');
     });
+
+    test('a package nested in a walked folder is in the graph (#147)', () {
+      File('${temp.path}/src/server/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: server\n');
+      at('src/server/lib/server.dart', "export 'src/handler.dart';\n");
+      at('src/server/lib/src/handler.dart',
+          "import 'package:server/server.dart';\nclass Handler {}\n");
+      final main = at('src/server/bin/main.dart',
+          "import 'package:server/src/handler.dart';\nvoid main() {}\n");
+
+      final report =
+          jsonDecode(run(['--report', '--format=json']).stdout as String)
+              as Map;
+      expect(report['cycles'], [
+        ['src/server/lib/server.dart', 'src/server/lib/src/handler.dart'],
+      ]);
+
+      expect(
+          run([
+            '--move',
+            'src/server/lib/src/handler.dart',
+            'src/server/lib/src/http/handler.dart',
+          ]).exitCode,
+          0);
+      expect(main.readAsStringSync(),
+          contains("import 'package:server/src/http/handler.dart';\n"));
+    });
   });
 
   group('workspace members (#79)', () {
