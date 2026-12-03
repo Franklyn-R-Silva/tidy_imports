@@ -1393,6 +1393,14 @@ tidy_imports:
           reason: 'a part is referenced by the file that parts it');
     });
 
+    test('an indented import is an edge too (#148)', () {
+      libFile('main.dart')
+          .writeAsStringSync("  import 'src/a.dart';\n\nvoid main() {}\n");
+      at('lib/src/a.dart').writeAsStringSync('class A {}\n');
+
+      expect(out(['--report']), contains('0 findings'));
+    });
+
     test('sees through a dead barrel to what it exports', () {
       libFile('main.dart').writeAsStringSync('void main() {}\n');
       libFile('barrel.dart').writeAsStringSync("export 'inner.dart';\n");

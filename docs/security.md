@@ -1,0 +1,132 @@
+# Security
+
+What you can and cannot expect from tidy_imports in terms of security, and
+the argument (the *assurance case*) for why those expectations hold. To report
+a vulnerability, see [SECURITY.md](../SECURITY.md).
+
+## What you can expect
+
+These are the tool's security requirements. A way to break one is a
+vulnerability; please report it.
+
+1. **It stays inside the project.** It reads and writes only files under the
+   directory it runs in. A path argument that resolves outside it is refused,
+   and file discovery does not follow links out of it.
+2. **It writes only what it says.** Sorted Dart files; `pubspec.yaml` with
+   `--sort-pubspec`; the configuration with `--doctor --apply`; files moved and
+   the imports pointing at them with `--move`. `--dry-run` and
+   `--exit-if-changed` write nothing.
+3. **A failed write does not lose the file.** When a write fails partway (a
+   full disk), the original bytes are put back.
+4. **It runs no code from the project.** Dart files, `pubspec.yaml`,
+   `tidy_imports.yaml` and `analysis_options.yaml` are read as text and YAML
+   data, never evaluated.
+5. **It does not use the network** and handles no credentials: no telemetry,
+   no update checks, no downloads.
+6. **Releases are signed.** Every version published after 2.11.0 has a signed
+   provenance attestation you can check (see
+   [Verifying a release](../SECURITY.md#verifying-a-release)).
+
+## What you cannot expect
+
+- **It is not a sandbox.** It runs with your permissions, like any developer
+  tool.
+- **`--remove-unused` runs the Dart SDK on the project.** It calls
+  `dart fix --code=unused_import`, and the analyzer honours the project's
+  `analysis_options.yaml`, including analyzer plugins it enables. On a project
+  you do not trust, leave that flag off.
+- **Edits are not transactional across files.** A run that stops halfway
+  (killed, or a disk that fills) leaves some files sorted and some not. Keep
+  the project under version control.
+- **Pathological input can be slow.** A huge or crafted file is not guaranteed
+  to be processed in bounded time.
+- **Only the latest release gets security fixes** ([SECURITY.md](../SECURITY.md)).
+
+## Assurance case
+
+### Threat model
+
+What is worth protecting:
+
+- the files of the project tidy_imports runs on, and anything else on the
+  machine or CI runner it runs on;
+- the `GITHUB_TOKEN` and other secrets of a CI job that runs it;
+- the integrity of the package people install from pub.dev.
+
+Who might attack, and how:
+
+- **Someone who controls the project's content**, such as a pull request from
+  a fork that CI sorts or checks: crafted Dart files, file names, links and
+  configuration that try to make the tool write elsewhere, run code, or inject
+  commands into the CI log.
+- **Someone who compromises a dependency or a GitHub Action**, to get code into
+  the package or into the release pipeline.
+- **Someone who wants to publish a version that is not built from this
+  repository.**
+
+### Trust boundaries
+
+| # | Boundary | What crosses it |
+|---|---|---|
+| 1 | Project files → tool | Dart sources, file and directory names, links, `pubspec.yaml`, `pubspec.lock`, `tidy_imports.yaml`, `analysis_options.yaml`, stdin. All untrusted. |
+| 2 | Command line → tool | Flags and path arguments. Trusted as the user's intent, but paths are still checked against the project root. |
+| 3 | Tool → file system | Writes and renames, confined to the project. |
+| 4 | Tool → `dart fix` | One subprocess, only with `--remove-unused`. |
+| 5 | Tool → CI log | `--format=github` annotations and `--report --format=sarif`, read by GitHub. |
+| 6 | Repository → pub.dev | `publish.yml` on a `v*` tag, through an OIDC token. |
+| 7 | Third-party code → package and pipeline | Three runtime dependencies (`args`, `tint`, `yaml`), dev dependencies, GitHub Actions. |
+
+### Secure design principles
+
+Following Saltzer and Schroeder:
+
+- **Economy of mechanism.** `lib/` is pure functions over strings; only
+  `bin/tidy_imports.dart` touches files, the console and processes, so the
+  code that can do harm is small and in one place. Three runtime
+  dependencies.
+- **Fail-safe defaults.** The check modes write nothing; deleting an import is
+  opt-in; a path outside the project is refused rather than followed; an
+  unknown configuration key is reported, never silently obeyed.
+- **Complete mediation.** Every path argument (files, `--stdin`, `--move`)
+  goes through `projectRelative`, which normalises `..` and refuses what
+  lands outside the root; every directory walk goes through `_readDir`,
+  which does not follow links and skips a linked `lib/` (#69).
+- **Open design.** All code and CI are public; no security depends on a
+  secret.
+- **Separation of privilege.** A change needs a pull request with green
+  required checks; a release needs a tag, the `pub.dev` environment, and
+  pub.dev's own check that the upload comes from this repository.
+- **Least privilege.** Workflows get a read-only token by default and each job
+  asks only for what it uses; the tool asks for no network access and runs no
+  shell.
+- **Least common mechanism.** It is a local process with no server, daemon or
+  shared state.
+- **Psychological acceptability.** `--dry-run` and `--diff` show what would
+  change before anything is written.
+
+### Common weaknesses countered
+
+| Weakness | How it is countered |
+|---|---|
+| Path traversal (CWE-22) and link following (CWE-59) | `projectRelative` and `_readDir` above; `test/cli_test.dart` covers linked directories (#69, #104), `test/graph_test.dart` import URIs that climb above the root. |
+| OS command injection (CWE-78) | The only subprocess is `Process.runSync` on the running Dart SDK with a fixed argument list; no shell, no project text in the arguments. |
+| Code injection (CWE-94) and unsafe deserialisation (CWE-502) | Configuration is parsed by `package:yaml` into plain data; nothing is evaluated; no `dart:mirrors`. |
+| Workflow command injection in CI logs (CWE-74) | `--format=github` escapes `%`, `\r`, `\n`, `:` and `,` in GitHub workflow commands (`lib/graph_export.dart`); SARIF and JSON go through `jsonEncode`. |
+| Memory safety (CWE-119, CWE-416, CWE-787) | Dart is memory-safe, and the package uses no `dart:ffi`. |
+| Data loss on a failed write (CWE-460) | `rewrite` restores the original bytes when a write fails (#62). |
+| Vulnerable dependencies (CWE-1395) | Few dependencies; Dependabot alerts and monthly updates; `dependency review` blocks a pull request that adds a known-vulnerable package or action. |
+| Untrusted code in the pipeline (CWE-829) | Every action pinned to a commit SHA; OpenSSF Scorecard weekly; CodeQL on the workflows; OIDC publishing with no stored token; a signed provenance attestation on every release. |
+
+### Evidence
+
+- The test suite, including `test/cli_test.dart`, which runs the real binary
+  on temporary projects; line coverage of `lib/` is held at 85% or more in CI.
+- `dart analyze --fatal-infos` with the `package:lints` recommended set, on
+  every pull request.
+- [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/Franklyn-R-Silva/tidy_imports)
+  and CodeQL results in the repository's code scanning.
+- The [architecture notes](architecture.md), which record the bug behind each
+  of these invariants.
+
+New features update this page when they add a boundary; the MCP server
+planned for 3.0.0 ([roadmap](roadmap.md)) is the next one.

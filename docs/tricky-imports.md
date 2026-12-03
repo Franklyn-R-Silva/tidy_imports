@@ -56,6 +56,29 @@ at the top.
 used to be filed under **Dart imports** because of the word in the comment. The
 URI decides, so it goes to **Package imports**.
 
+**An indented directive, or one behind a block comment.** `dart format` never
+leaves one, but an unformatted, generated or hand-edited file can. Since 3.0.0
+it is read like any other: it is an edge for `--report`, `--move` rewrites it,
+and the sort writes it back at column 0, as `dart format` would — the comment
+kept in front of it. An annotation or an `// ignore:` above it goes with it.
+Before, it was invisible: `--report` called the file it imports dead, and
+`--move` left it pointing at the old path.
+
+```dart
+  import 'package:http/http.dart';
+/* legacy */ import 'dart:io';
+```
+
+is sorted to
+
+```dart
+// Dart imports:
+/* legacy */ import 'dart:io';
+
+// Package imports:
+import 'package:http/http.dart';
+```
+
 ## What is never moved
 
 Text that only *looks* like a directive stays where it is. A commented-out
@@ -80,7 +103,9 @@ life; moving one out of a string would change what the program prints.
 A directive that never ends — its `;` or a closing quote missing — leaves the
 whole file as it is, and the run reports it as a file it could not read, as
 `dart format` does with a syntax error. Read on to the next `;`, the code
-below it was sorted into the imports.
+below it was sorted into the imports. That is for a keyword at column 0. An
+indented line that does not read as a whole directive is code, not a broken
+one: `  part = 'x';` in a function body assigns a local named `part`.
 
 The body of the file below the imports is never reordered: exactly one blank
 line separates the directives from the first line of code, and every blank line

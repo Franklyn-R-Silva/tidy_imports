@@ -137,9 +137,11 @@ ImportSortData sortImports(
   final flatImports = <_Directive>[];
   final flatExports = <_Directive>[];
 
-  bool startsDirective(String line) =>
-      _opensImport.hasMatch(line) ||
-      (sortExports && _opensExport.hasMatch(line));
+  bool startsDirective(String line) {
+    final code = _leadingCode(line);
+    return _opensImport.hasMatch(code) ||
+        (sortExports && _opensExport.hasMatch(code));
+  }
 
   // The first line from [index] on that is not blank, a comment or an
   // annotation: what a header above them stands over.
@@ -150,7 +152,7 @@ ImportSortData sortImports(
       final line = lines[i];
       final step = mask.mask(line).trim().isEmpty
           ? 1
-          : line.startsWith('@')
+          : line.trimLeft().startsWith('@')
               ? _annotationSpan(lines, i)
               : 0;
       if (step == 0) break;
@@ -210,7 +212,7 @@ ImportSortData sortImports(
     // taken for emptied and dropped, while `// Project exports:` stayed, and
     // a run with sort_exports put it back (#163).
     final i = pastNotes(index + 1);
-    return i == lines.length || !_opensExport.hasMatch(lines[i]);
+    return i == lines.length || !_opensExport.hasMatch(_leadingCode(lines[i]));
   }
 
   void classify(_Directive directive, {required bool isExport}) {
@@ -358,12 +360,12 @@ ImportSortData sortImports(
                             (inComment || _isAttachedComment(current))) &&
                     (inComment || !strippable.contains(current.trimRight())))
             ? 1
-            : inBlock && current.startsWith('@')
+            : inBlock && current.trimLeft().startsWith('@')
                 ? _annotationSpan(lines, start)
                 : 0;
         if (step == 0) break;
         // An `@` inside a comment is text, not an annotation.
-        annotated = annotated || !noCode && current.startsWith('@');
+        annotated = annotated || !noCode && current.trimLeft().startsWith('@');
         // The mask reads an annotation's other lines too: a `/*` opened on its
         // first line and closed on a later one read as open to the end of the
         // file, and the annotation was left behind.
@@ -377,8 +379,9 @@ ImportSortData sortImports(
         final span = _scanDirective(lines, start);
         // A directive that never ends is a syntax error. The file is left as
         // it is, as `dart format` leaves it: read on, the code below it was
-        // sorted into the imports (#160).
-        if (span == 0) {
+        // sorted into the imports (#160). Only at column 0: an indented
+        // `part = 'x';` is a local named `part`, and stays code (#148).
+        if (span == 0 && _anyDirective.hasMatch(lines[start])) {
           return ImportSortData('${lines.join('\n')}\n', false,
               unterminatedAt: start + 1);
         }
@@ -387,6 +390,8 @@ ImportSortData sortImports(
         // `import` followed by the URI on the next line is legal Dart.
         final uri = _directiveTargets(body).firstOrNull;
         if (uri != null) {
+          // Written back at column 0, as `dart format` writes it (#148).
+          body[0] = body[0].trimLeft();
           // A doc comment or an `// ignore_for_file:` right above it
           // belongs to no directive. Left below the block, the doc comment
           // documented the first declaration (#164): it goes above the
@@ -426,7 +431,8 @@ ImportSortData sortImports(
               at += unit.length;
             }
           } else {
-            classify(directive, isExport: _opensExport.hasMatch(body.first));
+            classify(directive,
+                isExport: _opensExport.hasMatch(_leadingCode(body.first)));
           }
           // A directive can carry a `/*` or a string of its own, so the
           // scanner has to walk the lines the loop skips over.
@@ -743,7 +749,8 @@ Iterable<(int, List<String>)> _fileDirectives(List<String> lines) sync* {
       while (start < lines.length && _isIgnorePragma(lines[start])) {
         start++;
       }
-      if (start < lines.length && _fileDirective.hasMatch(lines[start])) {
+      if (start < lines.length &&
+          _fileDirective.hasMatch(_leadingCode(lines[start]))) {
         final span = _scanDirective(lines, start);
         if (span > 0) {
           yield (start, lines.sublist(start, start + span));
@@ -807,7 +814,8 @@ final _uriPattern = RegExp(r"'([^']+)'" '|' r'"([^"]+)"');
 /// The URI [match] of [_uriPattern] holds.
 String _uriOf(RegExpMatch match) => match.group(1) ?? match.group(2)!;
 
-/// Whether a line opens an `import` / an `export`.
+/// Whether a line, read through [_leadingCode], opens an `import` / an
+/// `export`.
 ///
 /// The keyword may *end* the line — `import` with its URI on the next one is
 /// legal Dart, and [_directiveTargets] reads the URI from anywhere in the body
@@ -970,7 +978,7 @@ Iterable<List<String>> _headUnits(List<String> head) sync* {
   final mask = _CommentMask();
   final opensAnnotation = <bool>[];
   for (final line in head) {
-    opensAnnotation.add(!mask.inComment && line.startsWith('@'));
+    opensAnnotation.add(!mask.inComment && line.trimLeft().startsWith('@'));
     mask.mask(line);
   }
   bool isNote(int i) => !opensAnnotation[i] && !_isIgnorePragma(head[i]);
@@ -998,17 +1006,25 @@ final _stringLiteral = RegExp(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*""" '"');
 /// The keyword may end the line — `import` with its URI on the next line is
 /// legal Dart — so it is matched up to whitespace or end of line, not up to a
 /// trailing space.
-bool _startsDirectiveKeyword(String line) => _anyDirective.hasMatch(line);
+bool _startsDirectiveKeyword(String line) =>
+    _anyDirective.hasMatch(_leadingCode(line));
 
+/// Matched against a raw line, it says the keyword sits at column 0.
 final _anyDirective = RegExp(r'^(?:import|export|part|library)(?:\s|$)');
 
-/// Whether a line opens an `import`, `export` or `part` directive — the kinds
-/// that name another file, plus `part of`, which [_partOf] tells apart once
-/// the whole directive is read.
+/// [line] with its comments masked out and its indentation dropped: where a
+/// directive keyword is looked for. `dart format` writes every directive at
+/// column 0, but one indented with spaces or a tab, or behind a comment
+/// (`/* legacy */ import …`), is a directive all the same (#148).
+String _leadingCode(String line) => _CommentMask().mask(line).trimLeft();
+
+/// Whether a line, read through [_leadingCode], opens an `import`, `export` or
+/// `part` directive — the kinds that name another file, plus `part of`, which
+/// [_partOf] tells apart once the whole directive is read.
 final _fileDirective = RegExp(r'^(?:import|export|part)(?:\s|$)');
 
 /// A `part of` directive, whatever whitespace separates its two words.
-final _partOf = RegExp(r'^part\s+of\b');
+final _partOf = RegExp(r'^\s*part\s+of\b');
 
 /// Whether the directive [body] is a `part of`, with its comments masked out
 /// so `part /* owner */ of` reads as one.
