@@ -171,6 +171,11 @@ ImportSortData sortImports(
               ? _annotationSpan(lines, i)
               : 0;
       if (step == 0) break;
+      // The mask reads an annotation's other lines too, or a `/*` opened on
+      // its first line and closed on a later one stays open to the end.
+      for (var j = i + 1; j < i + step; j++) {
+        mask.mask(lines[j]);
+      }
       i += step;
     }
     return i < lines.length && startsDirective(lines[i]);
@@ -346,7 +351,14 @@ ImportSortData sortImports(
                 ? _annotationSpan(lines, start)
                 : 0;
         if (step == 0) break;
-        annotated = annotated || current.startsWith('@');
+        // An `@` inside a comment is text, not an annotation.
+        annotated = annotated || !noCode && current.startsWith('@');
+        // The mask reads an annotation's other lines too: a `/*` opened on its
+        // first line and closed on a later one read as open to the end of the
+        // file, and the annotation was left behind.
+        for (var i = start + 1; i < start + step; i++) {
+          mask.mask(lines[i]);
+        }
         start += step;
       }
 
@@ -833,15 +845,24 @@ int _annotationSpan(List<String> lines, int start) {
 /// line, two wrapped annotations sharing a `)` line would lose it (#83), and a
 /// note any line another note also has, a bare `//` included (#87).
 Iterable<List<String>> _headUnits(List<String> head) sync* {
-  bool isNote(String line) => !line.startsWith('@') && !_isIgnorePragma(line);
+  // An `@` line inside a `/* */` is part of a note: measured as an annotation,
+  // an unclosed `(` in it gave a span of 0 and the loop never moved on.
+  final mask = _CommentMask();
+  final opensAnnotation = <bool>[];
+  for (final line in head) {
+    opensAnnotation.add(!mask.inComment && line.startsWith('@'));
+    mask.mask(line);
+  }
+  bool isNote(int i) => !opensAnnotation[i] && !_isIgnorePragma(head[i]);
   var start = 0;
   for (var i = 0; i < head.length;) {
     final pragma = _isIgnorePragma(head[i]);
-    final note = isNote(head[i]);
-    // The span is never 0 here: the parse already measured it to an end.
-    i += head[i].startsWith('@') ? _annotationSpan(head, i) : 1;
+    final note = isNote(i);
+    // The parse measured every annotation to an end; 1 is a guard all the same.
+    i +=
+        opensAnnotation[i] ? _annotationSpan(head, i).clamp(1, head.length) : 1;
     if (pragma) continue;
-    while (note && i < head.length && isNote(head[i])) {
+    while (note && i < head.length && isNote(i)) {
       i++;
     }
     yield head.sublist(start, i);

@@ -151,7 +151,8 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
 - Both paths are from the project root. `<from>` has to be a Dart file the
   run walks, and `<to>` a Dart file name inside the project that does not
   exist yet. Otherwise it prints one `Error:` line, exits 1 and writes
-  nothing. The folders of `<to>` are created as needed.
+  nothing, as it does when a file it has to rewrite cannot be written. The
+  folders of `<to>` are created as needed.
 - Every `import`, `export`, `part` and `part of` that points at `<from>` now
   points at `<to>`, each target of a conditional import too. Every file
   `--report` reads is searched, so `example/`, `tool/`, generated files and

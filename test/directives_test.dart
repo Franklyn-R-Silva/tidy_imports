@@ -2750,6 +2750,68 @@ void main() {}
       );
     });
 
+    test('a /* */ opened inside a wrapped annotation moves with it', () {
+      final result = twice([
+        "import 'package:demo/z.dart';",
+        '@Deprecated( /* why',
+        " */ 'x')",
+        "import 'dart:io';",
+        '',
+        'void main() {}',
+      ]);
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+@Deprecated( /* why
+ */ 'x')
+import 'dart:io';
+
+// Project imports:
+import 'package:demo/z.dart';
+
+void main() {}
+''',
+        reason: 'the scan read the comment as open to the end of the file and '
+            'left the annotation behind, annotating nothing',
+      );
+    });
+
+    for (final attachComments in [false, true]) {
+      test(
+          'an @ line inside a /* */ above a duplicate ends the run'
+          '${attachComments ? ' (--attach-comments)' : ''}', () {
+        final result = twice([
+          "import 'package:demo/z.dart';",
+          if (!attachComments) "@Deprecated('x')",
+          '/* usage:',
+          '@Foo(',
+          '*/',
+          "import 'package:demo/a.dart';",
+          "import 'package:demo/a.dart';",
+          '',
+          'void main() {}',
+        ], attachComments: attachComments, removeDuplicates: true);
+
+        expect(
+          result.sortedFile,
+          '''
+// Project imports:
+${attachComments ? '' : "@Deprecated('x')\n"}/* usage:
+@Foo(
+*/
+import 'package:demo/a.dart';
+import 'package:demo/z.dart';
+
+void main() {}
+''',
+          reason: 'the @ line was measured as an annotation that never closes, '
+              'a span of 0, and --remove-duplicates looped forever',
+        );
+      });
+    }
+
     test('an annotation on a declaration below the block stays there', () {
       final result = twice([
         "import 'package:demo/z.dart';",

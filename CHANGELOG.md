@@ -96,17 +96,18 @@ left wrong in a way that `--exit-if-changed` passed.
   #97, #99, #100, #129)
 * `--move <from> <to>` moves a Dart file and rewrites every `import`,
   `export`, `part` and `part of` that points at it, in every file `--report`
-  reads, each target of a conditional import included. A URI keeps the form
-  it was written in: relative stays relative, `package:` stays `package:`,
-  and a file in another package is reached with `package:`. The moved file's
-  own relative URIs are rewritten so they still reach the same files, and the
+  reads, each target of a conditional import included. A URI keeps the form it
+  was written in: relative stays relative, `package:` stays `package:`, and a
+  file in another package is reached with `package:`. The moved file's own
+  relative URIs are rewritten so they still reach the same files, and the
   files it touched are sorted with the run's options. A path outside the
   project, a `<from>` that is not a Dart file the run walks, and a `<to>` that
   exists or does not end in `.dart` are refused with one `Error:` line, exit 1
-  and nothing written. `--dry-run` writes nothing; `--diff` shows each change,
-  the moved file as a git rename that `git apply` replays. It moves one file:
-  no folder, no glob, no path inside YAML. It does not look for a cycle the
-  move creates; `--report` does (#106, #129)
+  and nothing written, and so is a file to rewrite that cannot be written.
+  `--dry-run` writes nothing; `--diff` shows each change, the moved file as a
+  git rename that `git apply` replays. It moves one file: no folder, no glob,
+  no path inside YAML. It does not look for a cycle the move creates;
+  `--report` does (#106, #129, #133)
 
 ### Bug Fixes
 
@@ -156,7 +157,7 @@ left wrong in a way that `--exit-if-changed` passed.
   `/* */` comment stayed behind when the import moved, and annotated `main()`
   or whatever followed the block, with `--exit-if-changed` passing. It now
   moves with the import, and the lines between them are kept as written
-  (#121, #122)
+  (#121, #122, #131, #132)
 * Under `--attach-comments`, a `/* */` note right above an import, on one
   line or several, stayed below the block while a `//` note in the same place
   moved. It now moves the same way. A doc comment (`///`, `/** */`) is still

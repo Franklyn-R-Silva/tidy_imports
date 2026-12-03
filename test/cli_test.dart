@@ -2667,6 +2667,32 @@ tidy_imports:
       expect(at('lib/b.dart').readAsStringSync(), "import 'a.dart';\n");
       expect(at('lib/c.dart').existsSync(), isFalse);
     });
+
+    test('refuses a file it cannot write before it moves anything', () {
+      at('lib/a.dart', 'class A {}\n');
+      at('lib/b.dart', "import 'a.dart';\n");
+      final locked = at('lib/c.dart', "import 'a.dart';\n");
+      Process.runSync('chmod', ['444', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['644', locked.path]));
+      try {
+        locked.openSync(mode: FileMode.append).closeSync();
+        markTestSkipped('chmod 444 does not stop this user from writing');
+        return;
+      } on FileSystemException {
+        // Read-only, as the test needs.
+      }
+
+      final result = run(['--move', 'lib/a.dart', 'lib/d/a.dart']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr, startsWith('Error: could not write lib/c.dart'));
+      expect(result.stderr, contains('nothing was moved'));
+      expect(at('lib/a.dart').readAsStringSync(), 'class A {}\n');
+      expect(at('lib/d/a.dart').existsSync(), isFalse);
+      expect(at('lib/b.dart').readAsStringSync(), "import 'a.dart';\n",
+          reason: 'the rename and the first rewrites ran before the write '
+              'that failed, and left the tree half moved');
+    }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
   });
 
   group('--sort-pubspec', () {
