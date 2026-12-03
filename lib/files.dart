@@ -177,7 +177,16 @@ bool walks(
   final scanned = standardDirectories.contains(segments.first) ||
       compilePatterns(includeFiles, 'include_files entry')
           .any((m) => m.hasMatch('/$relative'));
-  if (!scanned || !relative.endsWith('.dart')) return false;
+  return scanned &&
+      relative.endsWith('.dart') &&
+      reaches(currentPath, relative);
+}
+
+/// Whether the walk can get to [relative], a path from [currentPath], at all:
+/// no hidden directory, no package `build/` and no link on the way. `--move`
+/// asks it of `<to>`, which a link sent out of the project (#144).
+bool reaches(String currentPath, String relative) {
+  final segments = relative.split('/');
   var path = currentPath;
   for (final (index, segment) in segments.indexed) {
     final isDirectory = index < segments.length - 1;

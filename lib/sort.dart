@@ -616,9 +616,9 @@ ImportSortData sortImports(
 List<String> directiveUris(List<String> lines) => [
       for (final (_, body) in _fileDirectives(lines))
         // `part of` points the other way. Its words may be split by any
-        // whitespace, a line break too: `startsWith('part of')` made a part
-        // file import its owner, a phantom cycle (#118).
-        if (!_partOf.hasMatch(body.join('\n'))) ..._directiveTargets(body),
+        // whitespace, a line break or a comment too: `startsWith('part of')`
+        // made a part file import its owner, a phantom cycle (#118, #158).
+        if (!_isPartOf(body)) ..._directiveTargets(body),
     ];
 
 /// [lines], the source of the project file [file], with its directive URIs
@@ -895,6 +895,13 @@ final _fileDirective = RegExp(r'^(?:import|export|part)(?:\s|$)');
 
 /// A `part of` directive, whatever whitespace separates its two words.
 final _partOf = RegExp(r'^part\s+of\b');
+
+/// Whether the directive [body] is a `part of`, with its comments masked out
+/// so `part /* owner */ of` reads as one.
+bool _isPartOf(List<String> body) {
+  final mask = _CommentMask();
+  return _partOf.hasMatch(body.map(mask.mask).join('\n'));
+}
 
 /// Every URI a directive [body] names, in source order.
 ///

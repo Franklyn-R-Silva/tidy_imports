@@ -228,7 +228,7 @@ $ dart run tidy_imports --report --feature-depth=2
 ┃     4  lib/core/theme.dart
 ┃  Features at feature_depth 2 — files, imports in and out, instability:
 ┃     lib/core              3 files  in   7  out   0  I 0.00
-┃     lib/features/cart     1 files  in   1  out   3  I 0.75
+┃     lib/features/cart     1 file   in   1  out   3  I 0.75
 ┗━━ • 4 findings, 1 warning
 ```
 
