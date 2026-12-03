@@ -638,7 +638,14 @@ Future<void> main(List<String> args) async {
     // (#52).
     final firstBreak = rawContent.indexOf('\n');
     final usesCrlf = firstBreak > 0 && rawContent[firstBreak - 1] == '\r';
-    final lines = const LineSplitter().convert(rawContent);
+    // Split on \n alone: LineSplitter also breaks on a lone \r, and the join
+    // turned one inside a string literal into \n (#149). The \r of a \r\n
+    // still goes, so a stray CRLF line takes the first line's ending (#52).
+    final lines = [
+      for (final line in rawContent.split('\n'))
+        line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
+    ];
+    if (lines.last.isEmpty) lines.removeLast();
     if (sort.isGenerated(lines)) return null;
 
     final owner =

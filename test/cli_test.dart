@@ -2235,6 +2235,16 @@ ignored_files:
     );
   });
 
+  test('a lone \\r inside a string survives the sort (#149)', () {
+    final file = libFile('main.dart')
+      ..writeAsStringSync(
+          unsorted.replaceFirst('void', "const s = '''a\rb''';\nvoid"));
+
+    expect(run().exitCode, 0);
+    expect(file.readAsStringSync(),
+        sorted.replaceFirst('void', "const s = '''a\rb''';\nvoid"));
+  });
+
   test('a write that fails partway puts the old bytes back (#62)', () {
     final disk = _FullDisk(utf8.encode('original'));
 
