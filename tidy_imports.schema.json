@@ -92,7 +92,7 @@
     "attach_comments": {
       "type": "boolean",
       "default": false,
-      "description": "A // comment written directly above an import moves with it."
+      "description": "A // or /* */ comment written directly above an import moves with it."
     },
     "remove_duplicates": {
       "type": "boolean",
