@@ -2841,6 +2841,48 @@ void main() {}
       );
     });
 
+    test('a directive that never ends leaves the file as it is (#160)', () {
+      for (final (lines, at) in [
+        (
+          [
+            "import 'package:b/b.dart';",
+            "import 'dart:io'",
+            '',
+            'void main() {',
+            "  print('hi');",
+            '  exit(0);',
+            '}',
+          ],
+          2
+        ),
+        (["import 'package:b/b", "import 'dart:io';", 'void main() {}'], 1),
+        (["import 'dart:io';", "import 'package:b/b.dart'", 'late int x;'], 2),
+      ]) {
+        final result = sortImports(lines, 'demo', false, false, false);
+
+        expect(result.sortedFile, '${lines.join('\n')}\n', reason: '$lines');
+        expect(result.updated, isFalse);
+        expect(result.unterminatedAt, at, reason: '$lines');
+      }
+    });
+
+    test('a directive with a condition, a show list or deferred still ends',
+        () {
+      final result = sortImports([
+        "import 'package:b/b.dart'",
+        "    if (dart.library.js_interop == 'true') 'package:b/web.dart'",
+        '    show A,',
+        '        B;',
+        "import 'package:a/a.dart' deferred as a;",
+      ], 'demo', false, false, false);
+
+      expect(result.unterminatedAt, isNull);
+      expect(
+          result.sortedFile,
+          startsWith('// Package imports:\n'
+              "import 'package:a/a.dart' deferred as a;\n"));
+    });
+
     test('an annotation that never closes does not swallow an import', () {
       // A raw string ending in a backslash hides a `(` from the count, and in
       // a file that does not compile yet a stray `)` below can close it.

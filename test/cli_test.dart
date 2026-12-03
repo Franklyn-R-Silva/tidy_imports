@@ -2343,6 +2343,25 @@ ignored_files:
           ..createSync(recursive: true)
           ..writeAsStringSync(content);
 
+    test('a directive that never ends is an error, the buffer echoed (#160)',
+        () async {
+      const typing = "import 'package:b/b.dart';\nimport 'dart:io'\n\n"
+          "void main() {\n  print('hi');\n  exit(0);\n}\n";
+      final file = libFile('main.dart')..writeAsStringSync(typing);
+
+      final result = await filter('lib/main.dart', utf8.encode(typing));
+
+      expect(result.exitCode, 1);
+      expect(utf8.decode(result.stdout), typing);
+      expect(result.stderr, contains('line 2 never ends'));
+
+      final run_ = run(['--exit-if-changed']);
+      expect(run_.exitCode, 1);
+      expect(run_.stderr, contains('could not read /lib/main.dart'));
+      expect(run().exitCode, 1);
+      expect(file.readAsStringSync(), typing);
+    });
+
     test('sorts the buffer to stdout and writes nothing', () async {
       File('${temp.path}/pubspec.yaml')
           .writeAsStringSync('name: demo\ntidy_imports:\n  emojiz: true\n');
