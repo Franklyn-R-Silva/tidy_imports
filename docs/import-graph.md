@@ -197,6 +197,8 @@ dart run tidy_imports --report --feature-depth=2
 `--format` prints the graph for somewhere other than a terminal. Only the
 artifact goes to stdout; warnings go to stderr, so a redirect captures exactly
 the file. `--exit-if-changed` keeps its exit code in every format.
+`--report --format=json` is the document below, not the one the other runs
+print [for scripts and agents](ci.md#json-for-scripts-and-agents).
 
 | Format | For | Draws |
 |---|---|---|

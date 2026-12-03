@@ -114,6 +114,10 @@ Run modes
                                  adds a GitHub Actions annotation for each file
                                  that needs sorting, so the pull request marks
                                  it.
+                                 Any other run but --stdin takes json: one
+                                 JSON document instead of the text — what
+                                 changed or would change, the warnings and the
+                                 errors — and nothing else on stdout.
       --feature-depth=<n>        With --report: how many folders under lib/
                                  make a feature (lib/src/ is looked through).
                                  Default 1; lib/features/<name>/ wants 2.
@@ -165,6 +169,7 @@ Examples
   dart run tidy_imports --report          # cycles, dead files, coupling
   dart run tidy_imports --report --format=mermaid > imports.mmd
   dart run tidy_imports --exit-if-changed --format=github  # in GitHub Actions
+  dart run tidy_imports --dry-run --format=json  # for a script or an agent
   dart run tidy_imports --doctor          # which options your lints want
   dart run tidy_imports --doctor --apply  # ...and write them to the config
   dart run tidy_imports --flat            # satisfy directives_ordering
