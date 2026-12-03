@@ -1231,6 +1231,33 @@ tiers:
       expect(items['minLength'], 1);
     });
 
+    test(
+        'a blank ignored_files, include_files or report_roots entry is '
+        'skipped, with an issue (#156)', () {
+      final config = TidyConfig.fromYaml(
+          loadYaml('ignored_files: [""]\ninclude_files: ["", /tool/]\n'
+              'report_roots: ["", /boot]'));
+
+      expect(config.ignoredFiles, isEmpty,
+          reason: 'a blank regex matches every path');
+      expect(config.includeFiles, ['/tool/']);
+      expect(config.reportRoots, ['/boot']);
+      expect(config.issues, [
+        for (final key in ['ignored_files', 'include_files', 'report_roots'])
+          'option `$key` has a blank entry, which matches every file. '
+              'Skipping that entry.',
+      ]);
+
+      final properties = (jsonDecode(
+        File('tidy_imports.schema.json').readAsStringSync(),
+      ) as Map<String, dynamic>)['properties'] as Map<String, dynamic>;
+      for (final key in ['ignored_files', 'include_files', 'report_roots']) {
+        final items = (properties[key] as Map<String, dynamic>)['items']
+            as Map<String, dynamic>;
+        expect(items['minLength'], 1, reason: key);
+      }
+    });
+
     test('reads forbidden_imports rules', () {
       final config = TidyConfig.fromYaml(
         loadYaml('''

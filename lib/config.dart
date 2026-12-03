@@ -347,18 +347,9 @@ class TidyConfig {
 
     final comments = _readBool(config, 'comments', issues);
     final blankLines = _readBool(config, 'blank_lines', issues);
-    final allPrefixes = _readStrings(config, 'test_import_prefixes', issues);
     // Every file name starts with a blank prefix, so it took them all (#113).
-    final testPrefixes = [
-      for (final prefix in allPrefixes)
-        if (prefix.isNotEmpty) prefix,
-    ];
-    if (testPrefixes.length < allPrefixes.length) {
-      issues.add(
-        'option `test_import_prefixes` has a blank entry, which every file '
-        'name starts with. Skipping that entry.',
-      );
-    }
+    final testPrefixes = _readStrings(config, 'test_import_prefixes', issues,
+        blank: 'every file name starts with');
 
     // Each one undoes the other on every run, so honouring both is honouring
     // neither — and picking one would be guessing which the user meant.
@@ -386,8 +377,12 @@ class TidyConfig {
       testImports: _readBool(config, 'test_imports', issues) ?? false,
       testImportPrefixes:
           testPrefixes.isEmpty ? defaultTestImportPrefixes : testPrefixes,
-      ignoredFiles: _readStrings(config, 'ignored_files', issues),
-      includeFiles: _readStrings(config, 'include_files', issues),
+      // A blank regex matches every path: it ignored, included or rooted
+      // every file, without a word (#156).
+      ignoredFiles: _readStrings(config, 'ignored_files', issues,
+          blank: 'matches every file'),
+      includeFiles: _readStrings(config, 'include_files', issues,
+          blank: 'matches every file'),
       customTiers: _readTiers(config, issues),
       sortExports: _readBool(config, 'sort_exports', issues) ?? false,
       removeDuplicates: _readBool(config, 'remove_duplicates', issues) ?? false,
@@ -396,7 +391,8 @@ class TidyConfig {
       relativeImports: relativeImports,
       packageImports: packageImports,
       attachComments: _readBool(config, 'attach_comments', issues) ?? false,
-      reportRoots: _readStrings(config, 'report_roots', issues),
+      reportRoots: _readStrings(config, 'report_roots', issues,
+          blank: 'matches every file'),
       ignoredDependencies: _readStrings(config, 'ignored_dependencies', issues),
       featureDepth: _readFeatureDepth(config, issues),
       forbiddenImports: _readForbiddenImports(config, issues),
@@ -484,16 +480,26 @@ int _readFolderDepth(final YamlMap config, final List<String> issues) {
 /// Reads [key] as a list of strings, reporting both a value that is not a list
 /// and an entry inside it that is not text. A bad entry costs its own line,
 /// not the whole list.
+///
+/// With [blank], what an empty entry would do, an empty entry is skipped and
+/// reported too.
 List<String> _readStrings(
   final YamlMap config,
   final String key,
-  final List<String> issues,
-) {
+  final List<String> issues, {
+  final String? blank,
+}) {
   final value = _readTyped<YamlList>(config, key, 'a list', issues);
   if (value == null) return const [];
 
   final strings = <String>[];
   for (final entry in value) {
+    if (entry is String && blank != null && entry.isEmpty) {
+      issues.add(
+        'option `$key` has a blank entry, which $blank. Skipping that entry.',
+      );
+      continue;
+    }
     if (entry is String) {
       strings.add(entry);
       continue;
