@@ -3061,13 +3061,63 @@ void main() {}
               "import 'package:a/a.dart' deferred as a;\n"));
     });
 
+    test('a raw-string URI ends its directive like any other (#202)', () {
+      final lines = [
+        "import r'package:b/b.dart';",
+        "export r'src/c.dart';",
+        r"import 'package:a/a.dart' if (dart.library.io) r'package:a/io.dart';",
+        "import r\"dart:io\";",
+        '',
+        "part r'p.g.dart';",
+      ];
+      final result =
+          sortImports(lines, 'demo', false, false, false, sortExports: true);
+
+      expect(result.unterminatedAt, isNull);
+      expect(result.sortedFile, '''
+// Dart imports:
+import r"dart:io";
+
+// Package imports:
+import 'package:a/a.dart' if (dart.library.io) r'package:a/io.dart';
+import r'package:b/b.dart';
+
+// Project exports:
+export r'src/c.dart';
+
+part r'p.g.dart';
+''');
+      expect(directiveUris(lines), [
+        'package:b/b.dart',
+        'src/c.dart',
+        'package:a/a.dart',
+        'package:a/io.dart',
+        'dart:io',
+        'p.g.dart',
+      ]);
+
+      // A backslash escapes nothing in a raw string, so this one closes, and
+      // the annotation is whole on its line.
+      expect(
+        sortImports([
+          "import 'package:z/z.dart';",
+          r"@Foo(r'\')",
+          "import 'package:b/b.dart';",
+        ], 'demo', false, false, false)
+            .sortedFile,
+        "// Package imports:\n@Foo(r'\\')\nimport 'package:b/b.dart';\n"
+        "import 'package:z/z.dart';\n",
+      );
+    });
+
     test('an annotation that never closes does not swallow an import', () {
-      // A raw string ending in a backslash hides a `(` from the count, and in
-      // a file that does not compile yet a stray `)` below can close it.
+      // In a file that does not compile yet, a stray `)` below can close it.
+      // (`@Foo(r'(\')` used to stand in for one, but it closes: a backslash
+      // escapes nothing in a raw string, #202.)
       final result = sortImports(
         [
           "import 'package:z/z.dart';",
-          r"@Foo(r'(\')",
+          "@Foo('(',",
           "import 'package:b/b.dart';",
           'final x = f(1));',
           "import 'package:a/a.dart';",

@@ -539,6 +539,27 @@ void main() {
       );
     });
 
+    test('rewrites a raw-string URI and keeps its r (#202)', () {
+      expect(
+        move([
+          "import r'user.dart';",
+          r"export 'stub.dart' if (dart.library.io) r'package:app/auth/user.dart';",
+        ], file: 'lib/auth/login.dart'),
+        [
+          "import r'../core/user.dart';",
+          r"export 'stub.dart' if (dart.library.io) r'package:app/core/user.dart';",
+        ],
+      );
+      expect(
+        move(["part r'user.g.dart';"],
+            file: 'lib/auth/user.dart',
+            from: 'lib/auth/user.dart',
+            to: 'lib/core/user.dart'),
+        ["part r'../auth/user.g.dart';"],
+        reason: "the moved file's own raw URIs follow it",
+      );
+    });
+
     test('the moved file re-aims a URI that climbs above the project (#146)',
         () {
       expect(

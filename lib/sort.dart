@@ -993,8 +993,12 @@ Iterable<List<String>> _headUnits(List<String> head) sync* {
   }
 }
 
-/// A one-line string literal, quotes included.
-final _stringLiteral = RegExp(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*""" '"');
+/// A one-line string literal, quotes included, and the `r` of a raw one, in
+/// which a backslash escapes nothing. Left behind, that `r` read as a name, and
+/// `import r'a.dart';` as a directive that never ends (#202).
+final _stringLiteral = RegExp(r"""(?<![\w$])r(?:'[^']*'|"[^"]*")|"""
+    r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"""
+    '"');
 
 /// Whether [line] opens any directive kind, `part of` and `library` included.
 ///
