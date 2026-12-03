@@ -1,7 +1,9 @@
 // Dart imports:
 import 'dart:io';
 
-/// The directories the sorter walks by default.
+/// The directories the sorter walks by default, in the root and in every
+/// sub-package: below the root, a folder with a `pubspec.yaml` of its own is
+/// walked as a run inside it walks it, its standard directories alone (#152).
 const standardDirectories = [
   'lib',
   'src',
@@ -15,8 +17,9 @@ const standardDirectories = [
 
 /// Directories the import *report* reads on top of [standardDirectories].
 ///
-/// They are never sorted — nobody asked for `example/` to be reformatted — but
-/// a directive in them is still a reason for a `lib/` file to exist. `web/`
+/// They are never sorted, the root's or a sub-package's (#152) — nobody asked
+/// for `example/` to be reformatted — but a directive in them is still a
+/// reason for a `lib/` file to exist. `web/`
 /// holds the only entry point a Dart web project has; `example/` and `tool/`
 /// are pub conventions; `benchmark/` is common; `hook/` holds the build hooks
 /// pub runs for every package that depends on this one. Leaving them out made
@@ -24,7 +27,15 @@ const standardDirectories = [
 const reportDirectories = ['example', 'tool', 'web', 'benchmark', 'hook'];
 
 /// Returns all dart files found in [standardDirectories], plus any
-/// [extraDirectories] and files matching [includeFiles].
+/// [extraDirectories], the workspace [members] (project-relative folders such
+/// as `apps/mobile`) and files matching [includeFiles].
+///
+/// A sub-package — a folder with a `pubspec.yaml` below the root, a member
+/// too — is walked as a run inside it walks it: its [standardDirectories]
+/// alone, so its `tool/`, `example/` and the files beside its pubspec are left
+/// out, and a run from the root and one in each package (the way melos runs
+/// it) cover the same files (#152). The report, whose importers sit anywhere,
+/// reads it whole with [wholePackages].
 ///
 /// [includeFiles] extends discovery with regexes on project-relative POSIX
 /// paths including the leading slash (such as `/apps/mobile/lib/main.dart`).
@@ -45,7 +56,10 @@ Map<String, File> dartFiles(
   List<String> extraDirectories = const [],
   List<String> includeFiles = const [],
   List<String> includeFrom = const [''],
+  List<String> members = const [],
+  bool wholePackages = false,
 }) {
+  final enter = wholePackages ? null : standardDirectories;
   final includeMatchers = compilePatterns(includeFiles, 'include_files entry');
   final dartFiles = <String, File>{};
 
@@ -56,8 +70,8 @@ Map<String, File> dartFiles(
   }
 
   final allContents = [
-    for (final dir in standardDirectories) ..._readDir(currentPath, dir),
-    for (final dir in extraDirectories) ..._readDir(currentPath, dir),
+    for (final dir in [...standardDirectories, ...extraDirectories, ...members])
+      ..._readDir(currentPath, dir, enter: enter),
   ];
 
   for (final fileOrDir in allContents) {
@@ -166,15 +180,33 @@ String? projectRelative(
 ///
 /// Decided from the path, so a buffer not saved yet gets the answer its file
 /// will get (`--stdin`). The rules are the walk's: under a standard directory
-/// or matched by [includeFiles], with no hidden directory, no package
-/// `build/` and no link on the way.
+/// or one of the [members], with only a standard directory below each folder
+/// that holds a `pubspec.yaml` (#152), or matched by [includeFiles]; with no
+/// hidden directory, no package `build/` and no link on the way.
 bool walks(
   String currentPath,
   String relative, {
   List<String> includeFiles = const [],
+  List<String> members = const [],
 }) {
   final segments = relative.split('/');
-  final scanned = standardDirectories.contains(segments.first) ||
+  // Whether the walk goes on from the [from]th folder of the path to the file:
+  // a package's root enters its standard directories alone.
+  bool entered(int from) {
+    for (var i = from; i < segments.length; i++) {
+      final dir = segments.take(i).join('/');
+      if (File('$currentPath/$dir/pubspec.yaml').existsSync() &&
+          !standardDirectories.contains(segments[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  final scanned = standardDirectories.contains(segments.first) && entered(1) ||
+      members.any((member) =>
+          relative.startsWith('$member/') &&
+          entered(member.split('/').length)) ||
       compilePatterns(includeFiles, 'include_files entry')
           .any((m) => m.hasMatch('/$relative'));
   return scanned &&
@@ -202,8 +234,9 @@ bool reaches(String currentPath, String relative) {
 }
 
 /// Every file called [name] under `<currentPath>/<dir>`, found by the walk
-/// [dartFiles] uses — so no link is followed, and hidden directories and a
-/// package's `build/` output are skipped. The report finds sub-package
+/// [dartFiles] uses, though into every folder of a sub-package — so no link is
+/// followed, and hidden directories and a package's `build/` output are
+/// skipped. The report finds sub-package
 /// pubspecs with it: a walk of its own that followed links went through a
 /// Flutter app's `.plugin_symlinks/` into the pub cache.
 List<File> filesNamed(String currentPath, String dir, String name) => [
@@ -280,8 +313,18 @@ List<RegExp> compilePatterns(Iterable<String> patterns, String label) {
 /// Hidden directories (`.dart_tool/`, `.symlinks/`) and a package's `build/`
 /// output are generated, so they are pruned too — `build/` only where it sits
 /// beside a `pubspec.yaml`, since `lib/src/build/` is ordinary source.
-List<FileSystemEntity> _readDir(String currentPath, String name) {
-  final root = Directory('$currentPath/$name');
+///
+/// Given [enter], a folder that holds a `pubspec.yaml`, [name] too, yields
+/// only the folders [enter] names, and what is under them.
+List<FileSystemEntity> _readDir(
+  String currentPath,
+  String name, {
+  List<String>? enter,
+}) {
+  // A member's `packages/core` spelt as listing spells it, so a file another
+  // walk finds too is one key, sorted once (#79).
+  final root =
+      Directory('$currentPath/${name.replaceAll('/', Platform.pathSeparator)}');
   // A linked `lib/` or `packages/` leads out of the project as surely as a link
   // below it does (#69).
   if (!root.existsSync() || FileSystemEntity.isLinkSync(root.path)) return [];
@@ -292,6 +335,11 @@ List<FileSystemEntity> _readDir(String currentPath, String name) {
     final isPackageRoot =
         children.any((e) => e is File && _baseName(e.path) == 'pubspec.yaml');
     for (final child in children) {
+      if (enter != null &&
+          isPackageRoot &&
+          !(child is Directory && enter.contains(_baseName(child.path)))) {
+        continue;
+      }
       if (child is! Directory) {
         found.add(child);
         continue;

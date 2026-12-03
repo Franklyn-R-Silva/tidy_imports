@@ -486,15 +486,13 @@ Future<void> main(List<String> args) async {
   final Map<String, File> dartFiles;
   try {
     members = _workspaceMembers(currentPath, pubspecYaml['workspace']);
-    // Workspace members are include_files patterns (#79), for --stdin too.
-    final include = [...config.includeFiles, ..._under(members)];
     if (stdinPath == null) {
       dartFiles = files.dartFiles(
         currentPath,
         // Under --move they are its two paths, not patterns.
         move ? const [] : argResults.rest,
-        includeFiles: include,
-        includeFrom: _includeFrom(config.includeFiles, members),
+        includeFiles: config.includeFiles,
+        members: members,
       );
     } else {
       // The run's own file set, decided from the path: the buffer's file may
@@ -503,7 +501,8 @@ Future<void> main(List<String> args) async {
           files.projectRelative(currentPath, stdinPath, mustExist: false);
       dartFiles = {
         if (relative != null &&
-            files.walks(currentPath, relative, includeFiles: include))
+            files.walks(currentPath, relative,
+                includeFiles: config.includeFiles, members: members))
           '$currentPath/$relative': File('$currentPath/$relative'),
       };
     }
@@ -1658,8 +1657,8 @@ Map<String, String> _subPackages(
 /// The packages the root pubspec's `workspace:` lists (Dart 3.6+, #79), as
 /// project-relative directories: melos 7 and newer read the same list.
 ///
-/// An entry is matched against the packages the sorter's own walk reaches in
-/// the top folder the entry starts in, so a member behind a link, or above
+/// An entry is matched against the packages [files.filesNamed] reaches in the
+/// top folder the entry starts in, every folder of a package included, so a member behind a link, or above
 /// the project (`../shared`, which pub refuses too), is never one; nor is the
 /// root (`.`). An entry that names no package — missing, or
 /// with no pubspec — is left out without a word, as an `include_files` entry
@@ -1707,24 +1706,11 @@ List<String> _workspaceMembers(String currentPath, Object? workspace) {
   return members;
 }
 
-/// [members] as `include_files` patterns: their files join the run through
-/// the walk `include_files` uses, so one under `packages/` or matched by an
-/// `include_files` entry too is still one file, sorted once.
-List<String> _under(List<String> members) =>
-    [for (final dir in members) '^/${RegExp.escape(dir)}/'];
-
-/// Where the `include_files` walk starts: members alone need only their top
-/// folders, while an `include_files` entry may match anywhere, so it keeps the
-/// walk from the root. Walking every folder for members failed a run on one
-/// that cannot be listed, a Docker volume (#103).
-List<String> _includeFrom(List<String> includeFiles, List<String> members) =>
-    includeFiles.isNotEmpty
-        ? const ['']
-        : {for (final dir in members) dir.split('/').first}.toList();
-
 /// Every Dart file that may point at another: the sorter's directories, the
 /// report's ([files.reportDirectories]), `include_files` and the workspace
-/// [members]. Throws a [FileSystemException] on a folder it cannot list.
+/// [members], each sub-package read whole — its `tool/` and `example/` import
+/// too, though they are never sorted (#152). Throws a [FileSystemException] on
+/// a folder it cannot list.
 Map<String, File> _importers(
   String currentPath,
   List<String> includeFiles,
@@ -1734,8 +1720,9 @@ Map<String, File> _importers(
       currentPath,
       const [],
       extraDirectories: files.reportDirectories,
-      includeFiles: [...includeFiles, ..._under(members)],
-      includeFrom: _includeFrom(includeFiles, members),
+      includeFiles: includeFiles,
+      members: members,
+      wholePackages: true,
     );
 
 /// Moves the Dart file at [fromArg] to [toArg], rewrites every directive that
@@ -1768,14 +1755,14 @@ int _move(
     exit(1);
   }
 
-  final include = [...includeFiles, ..._under(members)];
   final from = files.projectRelative(currentPath, fromArg, mustExist: false);
   final to = files.projectRelative(currentPath, toArg, mustExist: false);
   if (from == null || to == null) {
     fail('--move takes paths inside the project, and '
         '${from == null ? fromArg : toArg} is outside it.');
   }
-  if (!files.walks(currentPath, from, includeFiles: include)) {
+  if (!files.walks(currentPath, from,
+      includeFiles: includeFiles, members: members)) {
     fail('--move moves a Dart file tidy_imports walks, and $from is not one.');
   }
   if (!File('$currentPath/$from').existsSync()) {
@@ -1808,7 +1795,8 @@ int _move(
   final sorted = {for (final path in runFiles.keys) relative(path)};
   // shortcut: a sub-package's own ignored_files are not read for <to>; read
   // them here if a move into an ignored folder of one gets sorted.
-  final sortsMoved = files.walks(currentPath, to, includeFiles: include) &&
+  final sortsMoved = files.walks(currentPath, to,
+          includeFiles: includeFiles, members: members) &&
       !ignoreMatchers.any((m) => m.hasMatch('/$to'));
 
   // Where each file ends up -> where it is, its byte order mark, its text and

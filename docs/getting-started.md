@@ -76,6 +76,15 @@ no pattern, the whole project is sorted. To leave files out permanently, use
 and `packages/` — the last one for pub workspaces and monorepos — plus every
 package the root pubspec's [`workspace:`](#monorepos-and-pub-workspaces) lists.
 
+A package inside the project — under `packages/`, listed in `workspace:`, or
+any folder in those with a `pubspec.yaml` of its own — is walked the way a run
+inside it walks it: the same folders under its own root, and nothing else. Its
+`tool/`, `web/`, `example/`, `benchmark/` and `hook/`, and Dart files beside
+its pubspec, are not sorted, from the root or from inside it, so the two runs
+cover the same files. `--report` still reads them, as it reads the root's.
+[`include_files`](configuration.md#the-configuration-block) sorts one anyway
+(`^/packages/core/tool/`).
+
 Links are never followed — not even a `lib/` or `packages/` that is itself a
 link — and hidden directories (`.dart_tool/`, `.symlinks/`)
 and a package's `build/` output are skipped: a Flutter app under `packages/`

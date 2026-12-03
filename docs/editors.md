@@ -153,9 +153,13 @@ root pubspec's [`workspace:`](getting-started.md#monorepos-and-pub-workspaces)
 lists (and anything [`include_files`](configuration.md#the-configuration-block)
 adds) and sorts each file as the package of the nearest `pubspec.yaml` above
 it, with that package's [own config](configuration.md#in-a-monorepo) when it
-has one. [`--sort-pubspec`](cleanup.md#sorting-pubspecyaml) sorts the pubspec of
-each of those packages too. A run inside such a package and a run from the root
-write the same thing.
+has one. In a package under `packages/` or listed in `workspace:` it walks the
+[standard folders](getting-started.md#directories-scanned) under that package's
+root and nothing else, so its `tool/`, `web/` and `example/` are left alone
+from the root as they are from inside it; an `include_files` entry takes every
+file it matches. [`--sort-pubspec`](cleanup.md#sorting-pubspecyaml) sorts the
+pubspec of each of those packages too. A run inside such a package and a run
+from the root cover the same files and write the same thing.
 
 ```yaml
 # pubspec.yaml at the workspace root (melos 7 and newer)
