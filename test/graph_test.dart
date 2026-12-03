@@ -487,6 +487,25 @@ void main() {
       );
     });
 
+    test('a file outside lib/ reaches lib/ by package:, never ../lib/ (#145)',
+        () {
+      expect(
+        move(["import 'helpers/fakes.dart';"],
+            file: 'test/model_test.dart',
+            from: 'test/helpers/fakes.dart',
+            to: 'lib/src/testing/fakes.dart'),
+        ["import 'package:app/src/testing/fakes.dart';"],
+      );
+      expect(
+        move(["import 'model.dart';", "import '../../test/util.dart';"],
+            file: 'lib/src/fake.dart',
+            from: 'lib/src/fake.dart',
+            to: 'test/fake.dart'),
+        ["import 'package:app/src/model.dart';", "import 'util.dart';"],
+        reason: 'and lib/ reaches outside it by the only form that works',
+      );
+    });
+
     test('every target of a conditional import, and a part of', () {
       expect(
         move([

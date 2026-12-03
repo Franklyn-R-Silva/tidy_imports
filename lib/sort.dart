@@ -633,10 +633,11 @@ List<String> directiveUris(List<String> lines) => [
 ///
 /// A URI keeps the form it was written in: relative stays relative,
 /// `package:` stays `package:`, root-relative (`/x.dart`) stays root-relative
-/// while its target stays in the same `lib/`. A target in another package
-/// than the file's is reached by `package:` — a relative path into another
-/// package is a second name for the same library — and one outside every
-/// `lib/` has no `package:` form, so it is reached by a relative path.
+/// while its target stays in the same `lib/`. A target in a `lib/` the file
+/// is not in — another package's, or its own from `test/` — is reached by
+/// `package:`: a relative path into it is a second name for the same library.
+/// One outside every `lib/` has no `package:` form, so it is reached by a
+/// relative path.
 List<String> rewriteForMove(
   List<String> lines, {
   required String file,
@@ -666,7 +667,12 @@ List<String> rewriteForMove(
     final lib = graph.libraryRoot(target);
     if (lib != null) {
       final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
-      if (uri.startsWith('package:') || packageOf(at) != dir) {
+      // A file outside that lib/ (test/, bin/, another package) reaches it
+      // only by `package:`: `../lib/` is a second name for the library, and
+      // what avoid_relative_lib_imports reports (#145).
+      if (uri.startsWith('package:') ||
+          packageOf(at) != dir ||
+          graph.libraryRoot(at) != lib) {
         return 'package:${graph.packages[dir]}/${target.substring(lib.length)}';
       }
       if (uri.startsWith('/') && graph.libraryRoot(at) == lib) {
