@@ -82,7 +82,10 @@ path and write none.
 
 The result is parsed back before it is written. If the reordered file would say
 anything other than the original — a value landing under the wrong dependency —
-nothing is written and the run fails with an error instead.
+nothing is written and the run fails with an error instead. A section where a
+YAML alias (`*v`) would sort above its anchor (`&v`) is the exception: that file
+would not load at all, so the section keeps its order, the run prints a warning
+naming it, and it passes.
 
 To check the dependencies *against the imports* — declared and never used,
 used from `lib/` while declared only for development, or declared for runtime
