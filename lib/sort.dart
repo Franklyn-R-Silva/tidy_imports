@@ -364,47 +364,52 @@ ImportSortData sortImports(
 
       if (start < lines.length && startsDirective(lines[start])) {
         final span = _scanDirective(lines, start);
-        if (span > 0) {
-          final body = lines.sublist(start, start + span);
-          // The first URI anywhere in the body, not on the first line only:
-          // `import` followed by the URI on the next line is legal Dart.
-          final uri = _directiveTargets(body).firstOrNull;
-          if (uri != null) {
-            // Rewrite first: a `package:` URI and its relative form are the
-            // same import, and only look like duplicates once both are
-            // written the same way.
-            final directive = rewrite(
-              _Directive(lines.sublist(index, start), body, uri, order++),
-            );
-            final kept = removeDuplicates
-                ? seen.putIfAbsent(directive.signature, () => directive)
-                : directive;
-            if (!identical(kept, directive)) {
-              duplicatesRemoved++;
-              // Its annotations and notes go onto the kept copy, above that
-              // one's pragmas: each one once, however many copies carry it.
-              var at = kept.pragmaStart;
-              final have = carried[kept] ??= {
-                for (final unit in _headUnits(kept.leading.sublist(0, at)))
-                  unit.join('\n'),
-              };
-              for (final unit in _headUnits(
-                  directive.leading.sublist(0, directive.pragmaStart))) {
-                if (!have.add(unit.join('\n'))) continue;
-                kept.leading.insertAll(at, unit);
-                at += unit.length;
-              }
-            } else {
-              classify(directive, isExport: _opensExport.hasMatch(body.first));
+        // A directive that never ends is a syntax error. The file is left as
+        // it is, as `dart format` leaves it: read on, the code below it was
+        // sorted into the imports (#160).
+        if (span == 0) {
+          return ImportSortData('${lines.join('\n')}\n', false,
+              unterminatedAt: start + 1);
+        }
+        final body = lines.sublist(start, start + span);
+        // The first URI anywhere in the body, not on the first line only:
+        // `import` followed by the URI on the next line is legal Dart.
+        final uri = _directiveTargets(body).firstOrNull;
+        if (uri != null) {
+          // Rewrite first: a `package:` URI and its relative form are the
+          // same import, and only look like duplicates once both are
+          // written the same way.
+          final directive = rewrite(
+            _Directive(lines.sublist(index, start), body, uri, order++),
+          );
+          final kept = removeDuplicates
+              ? seen.putIfAbsent(directive.signature, () => directive)
+              : directive;
+          if (!identical(kept, directive)) {
+            duplicatesRemoved++;
+            // Its annotations and notes go onto the kept copy, above that
+            // one's pragmas: each one once, however many copies carry it.
+            var at = kept.pragmaStart;
+            final have = carried[kept] ??= {
+              for (final unit in _headUnits(kept.leading.sublist(0, at)))
+                unit.join('\n'),
+            };
+            for (final unit in _headUnits(
+                directive.leading.sublist(0, directive.pragmaStart))) {
+              if (!have.add(unit.join('\n'))) continue;
+              kept.leading.insertAll(at, unit);
+              at += unit.length;
             }
-            // A directive can carry a `/*` or a string of its own, so the
-            // scanner has to walk the lines the loop skips over.
-            for (var i = index; i < start + span; i++) {
-              scanner.consume(lines[i]);
-            }
-            index = start + span;
-            continue;
+          } else {
+            classify(directive, isExport: _opensExport.hasMatch(body.first));
           }
+          // A directive can carry a `/*` or a string of its own, so the
+          // scanner has to walk the lines the loop skips over.
+          for (var i = index; i < start + span; i++) {
+            scanner.consume(lines[i]);
+          }
+          index = start + span;
+          continue;
         }
       }
     }
@@ -810,6 +815,7 @@ bool _isIgnorePragma(String line) {
 int _scanDirective(List<String> lines, int start) {
   final limit = start + _maxDirectiveLines;
   final mask = _CommentMask();
+  final code = <String>[];
   var terminated = false;
   for (var i = start; i < lines.length && i < limit; i++) {
     // A directive never contains the start of another one. Meeting one means
@@ -818,12 +824,52 @@ int _scanDirective(List<String> lines, int start) {
     if (i > start && !mask.inComment && _startsDirectiveKeyword(lines[i])) {
       return 0;
     }
-    final code = mask.mask(lines[i]).trimRight();
-    terminated = terminated || code.endsWith(';');
-    if (terminated && !mask.inComment) return i - start + 1;
+    code.add(mask.mask(lines[i]).trimRight());
+    terminated = terminated || code.last.endsWith(';');
+    if (terminated && !mask.inComment) {
+      // The `;` of a line of code below, `print('hi');`, is not this one's:
+      // taken for it, the code in between was sorted into the imports (#160).
+      return _isDirectiveCode(code
+              .join(' ')
+              .replaceAll(_stringLiteral, '')
+              .replaceAll(_condition, ''))
+          ? i - start + 1
+          : 0;
+    }
   }
   return 0;
 }
+
+/// Whether [code], a directive with its strings and `if (…)` conditions
+/// taken out, holds only what one can: its keywords, `,`, `.`, `;`, and a name
+/// after `as`, `show`, `hide`, `of`, `,` or `.`. A `{`, a call, a `=` or a
+/// declaration (`late int x`) means its own `;` never came.
+bool _isDirectiveCode(String code) {
+  final tokens = [for (final m in _token.allMatches(code)) m[0]!];
+  for (final (i, token) in tokens.indexed) {
+    if (_directiveWords.contains(token) || '.,;'.contains(token)) continue;
+    final named = i > 0 && _namePrecedes.contains(tokens[i - 1]);
+    if (!named || !_name.hasMatch(token)) return false;
+  }
+  return true;
+}
+
+final _token = RegExp(r'[\w$]+|\S');
+final _name = RegExp(r'^[\w$]+$');
+const _directiveWords = {
+  'import',
+  'export',
+  'part',
+  'of',
+  'as',
+  'show',
+  'hide',
+  'deferred',
+};
+const _namePrecedes = {'as', 'show', 'hide', 'of', ',', '.'};
+
+/// A conditional import's `if (dart.library.io)`, its string already out.
+final _condition = RegExp(r'\bif\s*\([\w$\s.=]*\)');
 
 /// How many lines the annotation opening at [lines]`[start]` spans: one for
 /// `@override`, more once `dart format` wraps its arguments. 0 when its
@@ -1391,9 +1437,14 @@ class ImportSortData {
   /// is off, so a caller can report it without checking the flag.
   final int duplicatesRemoved;
 
+  /// The 1-based line of a directive that never ends, a `;` or a quote
+  /// missing, or null. The file is then [sortedFile] as it was, not [updated].
+  final int? unterminatedAt;
+
   const ImportSortData(
     this.sortedFile,
     this.updated, {
     this.duplicatesRemoved = 0,
+    this.unterminatedAt,
   });
 }

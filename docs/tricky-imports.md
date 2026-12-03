@@ -76,6 +76,11 @@ line by line, so only a line that *begins* in executable code can be a
 directive at all. Moving one out of a comment would bring dead code back to
 life; moving one out of a string would change what the program prints.
 
+A directive that never ends — its `;` or a closing quote missing — leaves the
+whole file as it is, and the run reports it as a file it could not read, as
+`dart format` does with a syntax error. Read on to the next `;`, the code
+below it was sorted into the imports.
+
 The body of the file below the imports is never reordered: exactly one blank
 line separates the directives from the first line of code, and every blank line
 after that is yours.
