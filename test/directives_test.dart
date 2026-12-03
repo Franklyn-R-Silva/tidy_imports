@@ -3478,7 +3478,9 @@ export 'a.dart';
           'src/b.dart',
           '../e.dart',
         ]);
-        final open = "${export ? 'export' : 'import'} '$uri'";
+        // Indented, or behind a comment, it is a directive all the same (#148).
+        final indent = chance(10) ? pick(const ['  ', '\t', '/* c */ ']) : '';
+        final open = "$indent${export ? 'export' : 'import'} '$uri'";
         // `as` is for imports only.
         return switch (random.nextInt(export ? 5 : 6)) {
           0 => ['$open;'],
@@ -3506,6 +3508,7 @@ export 'a.dart';
             if (chance(15))
               ...pick(const [
                 ['@A()'],
+                ['  @A()'],
                 ["@Deprecated('x')"],
                 ['@A(', '  1,', ')'],
               ]),
@@ -3558,6 +3561,92 @@ export 'a.dart';
           }
         }
       }
+    });
+  });
+
+  group('indented directives (#148)', () {
+    test('are sorted and written back at column 0', () {
+      final result = sortImports([
+        "  import 'package:b/b.dart';",
+        "\timport 'dart:io';",
+        "/* legacy */ import 'dart:async';",
+        '',
+        'void main() {}',
+      ], 'demo', false, false, false);
+
+      expect(result.sortedFile, '''
+// Dart imports:
+/* legacy */ import 'dart:async';
+import 'dart:io';
+
+// Package imports:
+import 'package:b/b.dart';
+
+void main() {}
+''');
+      final again = sortImports(const LineSplitter().convert(result.sortedFile),
+          'demo', false, false, false);
+      expect(again.updated, isFalse);
+    });
+
+    test('an indented annotation moves with its import', () {
+      final result = sortImports([
+        "import 'package:b/b.dart';",
+        "  @Deprecated('x')",
+        "  import 'package:a/a.dart';",
+        '',
+        'void main() {}',
+      ], 'demo', false, false, false);
+
+      expect(result.sortedFile, '''
+// Package imports:
+  @Deprecated('x')
+import 'package:a/a.dart';
+import 'package:b/b.dart';
+
+void main() {}
+''');
+    });
+
+    test('inside a string, a template or a block comment are text', () {
+      const tq = "'''";
+      final lines = [
+        "import 'dart:io';",
+        '',
+        'const s = $tq',
+        "  import 'package:x/x.dart';",
+        '$tq;',
+        'const t = $tq',
+        "\${$tq",
+        "  import 'package:y/y.dart';",
+        '$tq}',
+        '$tq;',
+        '/*',
+        "  import 'package:z/z.dart';",
+        '*/',
+        "  // import 'package:w/w.dart';",
+      ];
+
+      expect(sortImports(lines, 'demo', false, false, true).updated, isFalse);
+      expect(directiveUris(lines), ['dart:io']);
+    });
+
+    test('a local named part is code, not a directive missing its ;', () {
+      final lines = [
+        "import 'dart:io';",
+        '',
+        'void main() {',
+        "  var part = '';",
+        "  part = 'x';",
+        '  part',
+        "      += 'y';",
+        '}',
+      ];
+      final result = sortImports(lines, 'demo', false, false, true);
+
+      expect(result.unterminatedAt, isNull);
+      expect(result.updated, isFalse);
+      expect(directiveUris(lines), ['dart:io']);
     });
   });
 }
