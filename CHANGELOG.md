@@ -4,8 +4,8 @@
 `--report` checks architecture rules, the sort check can print its diff and
 mark unsorted files in a pull request, `--stdin` sorts an editor's buffer, and
 the packages a pub `workspace:` lists are found wherever they sit. Also fixes
-to the sorter, the config reader and `--report`. Three of them left a file
-wrong in a way that `--exit-if-changed` passed.
+to the sorter, the config reader and `--report`, several of them for a file
+left wrong in a way that `--exit-if-changed` passed.
 
 ### Behaviour changes
 
