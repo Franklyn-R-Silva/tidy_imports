@@ -27,10 +27,10 @@ dart run tidy_imports --report
 ┃     3  lib/features/cart/cart_page.dart
 ┃     3  lib/features/home/home_page.dart
 ┃  Features at feature_depth 2 — files, imports in and out, instability:
-┃     lib                   1 files  in   0  out   2  I 1.00
+┃     lib                   1 file   in   0  out   2  I 1.00
 ┃     lib/core              3 files  in   7  out   0  I 0.00
-┃     lib/features/auth     1 files  in   1  out   2  I 0.67
-┃     lib/features/cart     1 files  in   1  out   3  I 0.75
+┃     lib/features/auth     1 file   in   1  out   2  I 0.67
+┃     lib/features/cart     1 file   in   1  out   3  I 0.75
 ┃     lib/features/home     2 files  in   2  out   4  I 0.67
 ┃  Strongest coupling:
 ┃     lib/features/auth → lib/core  (2 imports)

@@ -216,6 +216,22 @@ void main() {}
     expect(file.readAsStringSync(), unsorted);
   });
 
+  test('--report and --doctor refuse what only the sort reads (#157)', () {
+    libFile('main.dart').writeAsStringSync(unsorted);
+
+    for (final (args, says) in [
+      (['--report', '--sort-pubspec'], '--report does not sort'),
+      (['--report', '--no-flat'], 'not take --flat'),
+      (['--doctor', '--group-by-folder-depth=abc'], '--doctor does not sort'),
+      (['--doctor', '('], 'not take a file argument'),
+    ]) {
+      final result = run(args);
+
+      expect(result.exitCode, 1, reason: '$args');
+      expect(result.stderr, contains(says), reason: '$args');
+    }
+  });
+
   test('a file named as an argument is the only file sorted (#47)', () {
     File('${temp.path}/packages/app/pubspec.yaml')
       ..createSync(recursive: true)
@@ -867,6 +883,33 @@ tidy_imports:
     expect(result.exitCode, 1);
     expect(result.stderr, contains('invalid ignored_files entry'));
     expect(result.stderr, isNot(contains('#0 ')), reason: 'no stack trace');
+  });
+
+  test(
+      'a malformed report_roots or forbidden_imports regex stops every mode '
+      '(#153)', () {
+    final main = libFile('main.dart')..writeAsStringSync(unsorted);
+    for (final (key, message) in [
+      ('report_roots:\n    - "(bootstrap"', 'invalid report_roots entry'),
+      (
+        'forbidden_imports:\n    - from: "[domain"\n      to: /data/',
+        'invalid forbidden_imports pattern'
+      ),
+    ]) {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\ntidy_imports:\n  $key\n');
+      for (final mode in [
+        <String>[],
+        ['--doctor'],
+        ['--report']
+      ]) {
+        final result = run(mode);
+
+        expect(result.exitCode, 1, reason: '$mode $key');
+        expect(result.stderr, contains(message), reason: '$mode $key');
+        expect(main.readAsStringSync(), unsorted, reason: '$mode $key');
+      }
+    }
   });
 
   test('--no-emojis overrides emojis: true in the config', () {
@@ -2131,6 +2174,19 @@ void main() {}
       expect(inside.exitCode, 0, reason: '${inside.stdout}${inside.stderr}');
     });
 
+    test('an empty tidy_imports: key is no config of its own (#154)', () {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\ntidy_imports:\n  flat: true\n');
+      at('packages/util/pubspec.yaml',
+          'name: util\ntidy_imports:\n  # flat: false\n');
+      final util = at('packages/util/lib/a.dart');
+
+      final result = run(['--strict-config']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(util.readAsStringSync(), flat, reason: "the root's config");
+    });
+
     test('a flag typed at the root still wins over it', () {
       final core = at('packages/core/lib/a.dart');
 
@@ -2205,6 +2261,16 @@ ignored_files:
       reason: 'one CRLF line turned the whole LF file into CRLF, and '
           'dart format, which reads the first line break, turned it back',
     );
+  });
+
+  test('a lone \\r inside a string survives the sort (#149)', () {
+    final file = libFile('main.dart')
+      ..writeAsStringSync(
+          unsorted.replaceFirst('void', "const s = '''a\rb''';\nvoid"));
+
+    expect(run().exitCode, 0);
+    expect(file.readAsStringSync(),
+        sorted.replaceFirst('void', "const s = '''a\rb''';\nvoid"));
   });
 
   test('a write that fails partway puts the old bytes back (#62)', () {
@@ -2326,7 +2392,7 @@ ignored_files:
     expect(result.exitCode, 0);
     expect(
       result.stdout,
-      contains('Checked 1 files, 0 need sorting, 1 generated left alone'),
+      contains('Checked 1 file, 0 need sorting, 1 generated left alone'),
     );
   });
 
@@ -2338,7 +2404,7 @@ ignored_files:
     expect(result.exitCode, 0);
     expect(
       result.stdout,
-      contains('Checked 1 files, 0 need sorting'),
+      contains('Checked 1 file, 0 need sorting'),
       reason: 'a clean run used to say "Checked 0 files"',
     );
   });
@@ -2669,9 +2735,14 @@ tidy_imports:
       at('lib/b.dart', "import 'a.dart';\n");
       at('lib/notes.txt', 'notes\n');
       at('tool/t.dart', 'void main() {}\n');
+      final outside = Directory.systemTemp.createTempSync('tidy_outside_');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      Link('${temp.path}/lib/out').createSync(outside.path);
 
       for (final (args, says) in [
         (['lib/a.dart', 'lib/b.dart'], 'lib/b.dart already exists'),
+        (['lib/a.dart', 'lib/out/a.dart'], 'goes through a link'),
+        (['lib/a.dart', 'lib/.gen/a.dart'], 'a hidden folder'),
         (['lib/a.dart', '../a.dart'], '../a.dart is outside it'),
         (['../x/a.dart', 'lib/c.dart'], '../x/a.dart is outside it'),
         (['lib/notes.txt', 'lib/c.dart'], 'lib/notes.txt is not one'),
@@ -2694,6 +2765,7 @@ tidy_imports:
       expect(at('lib/a.dart').readAsStringSync(), 'class A {}\n');
       expect(at('lib/b.dart').readAsStringSync(), "import 'a.dart';\n");
       expect(at('lib/c.dart').existsSync(), isFalse);
+      expect(outside.listSync(), isEmpty, reason: 'nothing left the project');
     });
 
     test('refuses a file it cannot write before it moves anything', () {
@@ -2758,6 +2830,37 @@ dependencies:
 
       expect(result.exitCode, 0);
       expect(result.stdout, isNot(contains('pubspec.yaml')));
+    });
+
+    test('sorts a pubspec holding .inf and .nan (#150)', () {
+      pubspec().writeAsStringSync('name: demo\ndependencies:\n  zeta: any\n'
+          '  alpha: any\nmy_tool:\n  timeout: .inf\n  ratio: .nan\n');
+      libFile('main.dart').writeAsStringSync(sorted);
+
+      final result = run(['--sort-pubspec']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(pubspec().readAsStringSync(),
+          contains('dependencies:\n  alpha: any\n  zeta: any\n'));
+    });
+
+    test('warns about a section an alias holds back, and passes (#151)', () {
+      const yaml = 'name: demo\nenvironment:\n  sdk: ^3.5.0\n'
+          'dependencies:\n  zeta: &v ^1.0.0\n  alpha: *v\n';
+      pubspec().writeAsStringSync(yaml);
+      libFile('main.dart').writeAsStringSync(sorted);
+
+      for (final args in [
+        ['--sort-pubspec'],
+        ['--sort-pubspec', '--exit-if-changed'],
+      ]) {
+        final result = run(args);
+
+        expect(result.exitCode, 0, reason: '$args ${result.stderr}');
+        expect(result.stderr, contains('alias in `dependencies`'));
+        expect(result.stderr, isNot(contains('could not be read')));
+      }
+      expect(pubspec().readAsStringSync(), yaml);
     });
   });
 

@@ -619,6 +619,42 @@ dependencies:
       );
     });
 
+    test('keeps a section whose alias would sort above its anchor (#151)', () {
+      const input = 'name: demo\n'
+          'dependencies:\n'
+          '  zeta: &v ^1.0.0\n'
+          '  alpha: *v\n'
+          'dev_dependencies:\n'
+          '  d: *v\n'
+          '  c: any\n'
+          'dependency_overrides:\n'
+          '  y: &w\n'
+          '    git: https://example.com/a.git?x=1&b=2\n'
+          '  x: any\n';
+      final unsortable = <String>[];
+
+      final result = sortPubspec(input, onUnsortable: unsortable.add);
+
+      expect(unsortable, ['dependencies']);
+      expect(
+        result,
+        'name: demo\n'
+        'dependencies:\n'
+        '  zeta: &v ^1.0.0\n'
+        '  alpha: *v\n'
+        'dev_dependencies:\n'
+        '  c: any\n'
+        '  d: *v\n'
+        'dependency_overrides:\n'
+        '  x: any\n'
+        '  y: &w\n'
+        '    git: https://example.com/a.git?x=1&b=2\n',
+        reason: 'an alias of an anchor in another section, and a & in a URL, '
+            'do not hold a section back',
+      );
+      expect(loadYaml(result), isA<YamlMap>());
+    });
+
     test('a comment after the section header does not hide the section', () {
       const input = 'name: demo\n'
           'dependencies: # runtime\n'
@@ -1080,6 +1116,26 @@ tidy_imports:
       expect(config.emojis, isFalse, reason: 'and the run goes on');
     });
 
+    test('an empty tidy_imports: key is reported, naming stray options (#154)',
+        () {
+      final temp = Directory.systemTemp.createTempSync('tidy_imports_cfg_');
+      addTearDown(() => temp.deleteSync(recursive: true));
+
+      TidyConfig load(String pubspec) =>
+          TidyConfig.load(temp.path, loadYaml(pubspec) as YamlMap);
+
+      expect(
+        load('name: demo\ntidy_imports:\nflat: true\nignored_files: [x]\n')
+            .issues
+            .single,
+        allOf(contains('`tidy_imports:` in pubspec.yaml is empty'),
+            contains('`flat`, `ignored_files`')),
+      );
+      expect(load('name: demo\ntidy_imports:\n').issues.single,
+          contains('remove the key'));
+      expect(load('name: demo\n').issues, isEmpty);
+    });
+
     test('a standalone file written at the top level reports nothing', () {
       final config = TidyConfig.fromStandalone(loadYaml('emojis: true'));
 
@@ -1209,6 +1265,37 @@ tiers:
       expect(config.issues.first, contains('`Mine`'));
     });
 
+    test(
+        'a key with no value and an unknown key in an entry are reported '
+        '(#155)', () {
+      final config = TidyConfig.fromYaml(loadYaml('''
+emojis:
+ignored_files:
+tiers:
+  - name: Co
+    patern: package:b
+    emoji: x
+forbidden_imports:
+  - from: a
+    to: b
+    why: c
+'''));
+
+      expect(config.issues, [
+        'option `emojis` has no value. Using the default.',
+        'option `ignored_files` has no value. Using the default.',
+        'unknown key `patern` in the `tiers` entry at position 1. Did you '
+            'mean `pattern`? It is being ignored.',
+        'unknown key `emoji` in the `tiers` entry at position 1. It is being '
+            'ignored.',
+        'each `tiers` entry needs `name` and `pattern`, both text. Skipping '
+            'the entry named `Co`.',
+        'unknown key `why` in the `forbidden_imports` entry at position 1. It '
+            'is being ignored.',
+      ]);
+      expect(config.forbiddenImports, hasLength(1));
+    });
+
     test('a blank test_import_prefixes entry is skipped, with an issue (#113)',
         () {
       final config =
@@ -1229,6 +1316,33 @@ tiers:
               as Map<String, dynamic>)['test_import_prefixes']
           as Map<String, dynamic>)['items'] as Map<String, dynamic>;
       expect(items['minLength'], 1);
+    });
+
+    test(
+        'a blank ignored_files, include_files or report_roots entry is '
+        'skipped, with an issue (#156)', () {
+      final config = TidyConfig.fromYaml(
+          loadYaml('ignored_files: [""]\ninclude_files: ["", /tool/]\n'
+              'report_roots: ["", /boot]'));
+
+      expect(config.ignoredFiles, isEmpty,
+          reason: 'a blank regex matches every path');
+      expect(config.includeFiles, ['/tool/']);
+      expect(config.reportRoots, ['/boot']);
+      expect(config.issues, [
+        for (final key in ['ignored_files', 'include_files', 'report_roots'])
+          'option `$key` has a blank entry, which matches every file. '
+              'Skipping that entry.',
+      ]);
+
+      final properties = (jsonDecode(
+        File('tidy_imports.schema.json').readAsStringSync(),
+      ) as Map<String, dynamic>)['properties'] as Map<String, dynamic>;
+      for (final key in ['ignored_files', 'include_files', 'report_roots']) {
+        final items = (properties[key] as Map<String, dynamic>)['items']
+            as Map<String, dynamic>;
+        expect(items['minLength'], 1, reason: key);
+      }
     });
 
     test('reads forbidden_imports rules', () {
