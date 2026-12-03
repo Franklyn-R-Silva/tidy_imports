@@ -383,6 +383,11 @@ ImportSortData sortImports(
           // Rewrite first: a `package:` URI and its relative form are the
           // same import, and only look like duplicates once both are
           // written the same way.
+          // The blank lines above it separated directives. Left below a
+          // comment between them, they piled up under the block (#165).
+          while (afterLines.lastOrNull?.trim().isEmpty ?? false) {
+            afterLines.removeLast();
+          }
           final directive = rewrite(
             _Directive(lines.sublist(index, start), body, uri, order++),
           );
@@ -509,12 +514,18 @@ ImportSortData sortImports(
       // Folder grouping already breaks at the package-form/relative-form
       // boundary (a relative URI can never start with `package:`), so the two
       // features never stack up two blank lines.
-      String? previousKey;
+      //
+      // One group per folder, in the order the folders first appear: a plain
+      // URI sort puts `a/models/user.dart` between `a/models.dart` and
+      // `a/widgets.dart`, and split `a/` in two (#165).
+      final groups = <String, List<_Directive>>{};
       for (final directive in [...packageForm, ...relative]) {
         final key = _folderKey(directive.uri, groupProjectByFolderDepth);
-        if (previousKey != null && key != previousKey) sortedLines.add('');
-        put(directive);
-        previousKey = key;
+        (groups[key] ??= []).add(directive);
+      }
+      for (final (index, group) in groups.values.indexed) {
+        if (index > 0) sortedLines.add('');
+        group.forEach(put);
       }
     } else {
       emit(packageForm);

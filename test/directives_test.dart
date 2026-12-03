@@ -921,6 +921,31 @@ void main() {}
       expect(directiveUris(lines), ['package:b/b.dart', 'dart:io']);
     });
 
+    test('blank lines between imports do not pile up under a comment (#165)',
+        () {
+      final result = sortImports(
+        [
+          "import 'package:b/b.dart';",
+          '// TODO: drop b',
+          '',
+          "import 'dart:io';",
+          '',
+          "import 'a.dart';",
+          '',
+          'void main() {}',
+        ],
+        'demo',
+        false,
+        false,
+        false,
+      );
+
+      expect(
+          result.sortedFile,
+          endsWith("import 'a.dart';\n\n"
+              '// TODO: drop b\n\nvoid main() {}\n'));
+    });
+
     test('a // comment never opens a block comment', () {
       final lines = [
         '// mind the /* in this sentence',
@@ -2064,6 +2089,36 @@ void main() {}
   });
 
   group('group_project_by_folder_depth', () {
+    test('a sub-folder named like a file does not split its folder (#165)', () {
+      final result = sortImports(
+        [
+          "import 'package:demo/a/models.dart';",
+          "import 'package:demo/a/widgets.dart';",
+          "import 'package:demo/a/models/user.dart';",
+          "import '../up.dart';",
+          "import 'here.dart';",
+        ],
+        'demo',
+        false,
+        false,
+        false,
+        groupProjectByFolder: true,
+      );
+
+      expect(
+        result.sortedFile,
+        '// Project imports:\n'
+        "import 'package:demo/a/models.dart';\n"
+        "import 'package:demo/a/widgets.dart';\n"
+        '\n'
+        "import 'package:demo/a/models/user.dart';\n"
+        '\n'
+        "import '../up.dart';\n"
+        '\n'
+        "import 'here.dart';\n",
+      );
+    });
+
     test('depth 0 keeps one group per full folder path', () {
       final lines = [
         "import 'package:demo/features/pedidos/presentation/a.dart';",
