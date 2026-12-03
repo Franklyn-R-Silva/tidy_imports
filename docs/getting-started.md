@@ -159,8 +159,10 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   `--report` reads is searched, so `example/`, `tool/`, generated files and
   `ignored_files` too: a directive left behind breaks the build.
 - A URI keeps the form it was written in: relative stays relative,
-  `package:` stays `package:`. A file in another package is reached with
-  `package:`, and a file outside every `lib/` with a relative path.
+  `package:` stays `package:`. A file in a `lib/` is reached with `package:`
+  from anywhere outside that `lib/` (another package, or `test/` and `bin/`
+  of its own), never with `../lib/`. A file outside every `lib/` is reached
+  with a relative path.
 - The moved file's own relative URIs are rewritten so they still reach the
   same files from its new folder, `part` and `part of` included.
 - The files it changed are then sorted with your usual options, unless the
