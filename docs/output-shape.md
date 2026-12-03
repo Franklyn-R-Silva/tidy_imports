@@ -202,8 +202,8 @@ Four comments are never attached, in either mode:
 | Comment | Where it stays | Why |
 |---|---|---|
 | The note above the **first** directive | On top | It is the file's header — a licence, an authorship note |
-| `// ignore_for_file:` | On top | It applies to the whole file |
-| `///` and `/** */` doc comments, unless under an annotation | Where they are | They document a declaration, never a directive |
+| `// ignore_for_file:` | On top, above the block when it sat between imports | It applies to the whole file |
+| `///` and `/** */` doc comments, unless under an annotation | Where they are; above the block when they sat between imports | They document a declaration, never a directive. Left below the block, one would document the first declaration |
 | A note above a group header (`// Project imports:`) | Below the block | It sits above the group, not above an import |
 
 Under `--flat` or `--no-comments` no header sits above the block. So when the

@@ -946,6 +946,52 @@ void main() {}
               '// TODO: drop b\n\nvoid main() {}\n'));
     });
 
+    test('ignore_for_file and a doc comment between imports go above (#164)',
+        () {
+      for (final (above, attach) in [
+        (['// ignore_for_file: unused_import'], true),
+        (['// ignore_for_file: unused_import'], false),
+        (['/// Talks to the platform.'], false),
+        (['/**', ' * Talks to the platform.', ' */'], true),
+      ]) {
+        final lines = [
+          "import 'package:b/b.dart';",
+          ...above,
+          "import 'dart:io';",
+          '',
+          'class Api {}',
+        ];
+        final result = sortImports(lines, 'demo', false, false, false,
+            attachComments: attach);
+
+        expect(
+          result.sortedFile,
+          '${above.join('\n')}\n\n'
+          "// Dart imports:\nimport 'dart:io';\n\n"
+          "// Package imports:\nimport 'package:b/b.dart';\n\n"
+          'class Api {}\n',
+          reason: '$above, attach $attach',
+        );
+        expect(
+          sortImports(result.sortedFile.split('\n')..removeLast(), 'demo',
+                  false, false, false,
+                  attachComments: attach)
+              .updated,
+          isFalse,
+          reason: 'settles in one run',
+        );
+      }
+
+      final code = sortImports([
+        "import 'package:b/b.dart';",
+        '/// Documents f.',
+        'void f() {} /* why */',
+        "import 'dart:io';",
+      ], 'demo', false, false, false);
+      expect(code.sortedFile,
+          endsWith('/// Documents f.\nvoid f() {} /* why */\n'));
+    });
+
     test('a // comment never opens a block comment', () {
       final lines = [
         '// mind the /* in this sentence',

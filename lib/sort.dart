@@ -380,14 +380,23 @@ ImportSortData sortImports(
         // `import` followed by the URI on the next line is legal Dart.
         final uri = _directiveTargets(body).firstOrNull;
         if (uri != null) {
-          // Rewrite first: a `package:` URI and its relative form are the
-          // same import, and only look like duplicates once both are
-          // written the same way.
+          // A doc comment or an `// ignore_for_file:` right above it
+          // belongs to no directive. Left below the block, the doc comment
+          // documented the first declaration (#164): it goes above the
+          // block, with the file's own comments.
+          final at = beforeLines.length;
+          for (final run in _fileCommentsAtEnd(afterLines).reversed) {
+            beforeLines.insertAll(at, afterLines.sublist(run.$1, run.$2));
+            afterLines.removeRange(run.$1, run.$2);
+          }
           // The blank lines above it separated directives. Left below a
           // comment between them, they piled up under the block (#165).
           while (afterLines.lastOrNull?.trim().isEmpty ?? false) {
             afterLines.removeLast();
           }
+          // Rewrite first: a `package:` URI and its relative form are the
+          // same import, and only look like duplicates once both are
+          // written the same way.
           final directive = rewrite(
             _Directive(lines.sublist(index, start), body, uri, order++),
           );
@@ -799,13 +808,43 @@ final _opensExport = RegExp(r'^export(?:\s|$)');
 /// Whether [line], a line with no code on it, opens a note that belongs to the
 /// directive below it: a `//` or a `/* */` comment, not a blank line. Only `//`
 /// once, and a `/* why */` above an import was left below the block (#123).
-bool _isAttachedComment(String line) {
+bool _isAttachedComment(String line) =>
+    line.trim().isNotEmpty && !_isFileComment(line);
+
+/// Whether [line] opens a comment that belongs to the file or to a
+/// declaration, never to a directive: a doc comment, which documents the
+/// declaration below it, and `// ignore_for_file:`, which applies to the whole
+/// file and was glued under a group header (#164).
+bool _isFileComment(String line) {
   final trimmed = line.trimLeft();
-  // A doc comment documents a declaration, never a directive, so it is left
-  // where it is rather than dragged into the block.
-  return trimmed.isNotEmpty &&
-      !trimmed.startsWith('///') &&
-      !trimmed.startsWith('/**');
+  return trimmed.startsWith('///') ||
+      trimmed.startsWith('/**') ||
+      trimmed.startsWith('// ignore_for_file:') ||
+      trimmed.startsWith('//ignore_for_file:');
+}
+
+/// The runs of [lines] that are file comments ([_isFileComment], a `/** */`
+/// whose lines start with `*` whole), with only blank lines after them, as
+/// `(start, end)` ranges, last first.
+List<(int, int)> _fileCommentsAtEnd(List<String> lines) {
+  final runs = <(int, int)>[];
+  var end = lines.length;
+  while (end > 0) {
+    final last = lines[end - 1];
+    if (last.trim().isEmpty) {
+      end--;
+      continue;
+    }
+    // The ` * ` and ` */` lines of a `/** */` are walked back to its opening.
+    var start = end - 1;
+    while (start > 0 && lines[start].trimLeft().startsWith('*')) {
+      start--;
+    }
+    if (!_isFileComment(lines[start])) break;
+    runs.add((start, end));
+    end = start;
+  }
+  return runs;
 }
 
 /// Whether [line] is an `// ignore:` pragma, which suppresses a lint on the
