@@ -61,6 +61,7 @@ export 'files.dart'
         filePatterns,
         filesNamed,
         projectRelative,
+        reaches,
         reportDirectories,
         rewrite,
         standardDirectories,

@@ -616,9 +616,9 @@ ImportSortData sortImports(
 List<String> directiveUris(List<String> lines) => [
       for (final (_, body) in _fileDirectives(lines))
         // `part of` points the other way. Its words may be split by any
-        // whitespace, a line break too: `startsWith('part of')` made a part
-        // file import its owner, a phantom cycle (#118).
-        if (!_partOf.hasMatch(body.join('\n'))) ..._directiveTargets(body),
+        // whitespace, a line break or a comment too: `startsWith('part of')`
+        // made a part file import its owner, a phantom cycle (#118, #158).
+        if (!_isPartOf(body)) ..._directiveTargets(body),
     ];
 
 /// [lines], the source of the project file [file], with its directive URIs
@@ -633,10 +633,11 @@ List<String> directiveUris(List<String> lines) => [
 ///
 /// A URI keeps the form it was written in: relative stays relative,
 /// `package:` stays `package:`, root-relative (`/x.dart`) stays root-relative
-/// while its target stays in the same `lib/`. A target in another package
-/// than the file's is reached by `package:` — a relative path into another
-/// package is a second name for the same library — and one outside every
-/// `lib/` has no `package:` form, so it is reached by a relative path.
+/// while its target stays in the same `lib/`. A target in a `lib/` the file
+/// is not in — another package's, or its own from `test/` — is reached by
+/// `package:`: a relative path into it is a second name for the same library.
+/// One outside every `lib/` has no `package:` form, so it is reached by a
+/// relative path.
 List<String> rewriteForMove(
   List<String> lines, {
   required String file,
@@ -667,7 +668,12 @@ List<String> rewriteForMove(
     final lib = graph.libraryRoot(target);
     if (lib != null) {
       final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
-      if (uri.startsWith('package:') || packageOf(at) != dir) {
+      // A file outside that lib/ (test/, bin/, another package) reaches it
+      // only by `package:`: `../lib/` is a second name for the library, and
+      // what avoid_relative_lib_imports reports (#145).
+      if (uri.startsWith('package:') ||
+          packageOf(at) != dir ||
+          graph.libraryRoot(at) != lib) {
         return 'package:${graph.packages[dir]}/${target.substring(lib.length)}';
       }
       if (uri.startsWith('/') && graph.libraryRoot(at) == lib) {
@@ -890,6 +896,13 @@ final _fileDirective = RegExp(r'^(?:import|export|part)(?:\s|$)');
 
 /// A `part of` directive, whatever whitespace separates its two words.
 final _partOf = RegExp(r'^part\s+of\b');
+
+/// Whether the directive [body] is a `part of`, with its comments masked out
+/// so `part /* owner */ of` reads as one.
+bool _isPartOf(List<String> body) {
+  final mask = _CommentMask();
+  return _partOf.hasMatch(body.map(mask.mask).join('\n'));
+}
 
 /// Every URI a directive [body] names, in source order.
 ///

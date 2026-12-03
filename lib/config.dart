@@ -44,10 +44,10 @@ const _knownKeys = {
 /// Two edits is the ceiling: it catches the plausible slips (`sort_export`,
 /// `ignored_file`, `emoji`) without turning an unrelated word into a confident
 /// wrong suggestion, which reads as the tool misunderstanding the file.
-String? _closestKey(String name) {
+String? _closestKey(String name, [Set<String> keys = _knownKeys]) {
   String? closest;
   var best = 3;
-  for (final key in _knownKeys) {
+  for (final key in keys) {
     final distance = _editDistance(name, key);
     if (distance < best) {
       best = distance;
@@ -266,6 +266,23 @@ class TidyConfig {
       }
       return TidyConfig.fromStandalone(parsed);
     }
+    // An empty key read as no config at all, in silence; often its options
+    // lost their indentation and sit at the top level, configuring nothing
+    // (#154).
+    if (pubspecYaml.containsKey('tidy_imports') &&
+        pubspecYaml['tidy_imports'] == null) {
+      final stray = [
+        for (final key in pubspecYaml.keys)
+          if (_knownKeys.contains('$key')) '`$key`',
+      ];
+      final fix = stray.isEmpty
+          ? 'Put the options under it, or remove the key.'
+          : 'Indent under it the options at the top level of pubspec.yaml, '
+              'where nothing reads them: ${stray.join(', ')}.';
+      return TidyConfig.fromYaml(null, [
+        '`tidy_imports:` in pubspec.yaml is empty, so the defaults apply. $fix',
+      ]);
+    }
     return TidyConfig.fromYaml(pubspecYaml['tidy_imports']);
   }
 
@@ -347,18 +364,9 @@ class TidyConfig {
 
     final comments = _readBool(config, 'comments', issues);
     final blankLines = _readBool(config, 'blank_lines', issues);
-    final allPrefixes = _readStrings(config, 'test_import_prefixes', issues);
     // Every file name starts with a blank prefix, so it took them all (#113).
-    final testPrefixes = [
-      for (final prefix in allPrefixes)
-        if (prefix.isNotEmpty) prefix,
-    ];
-    if (testPrefixes.length < allPrefixes.length) {
-      issues.add(
-        'option `test_import_prefixes` has a blank entry, which every file '
-        'name starts with. Skipping that entry.',
-      );
-    }
+    final testPrefixes = _readStrings(config, 'test_import_prefixes', issues,
+        blank: 'every file name starts with');
 
     // Each one undoes the other on every run, so honouring both is honouring
     // neither — and picking one would be guessing which the user meant.
@@ -386,8 +394,12 @@ class TidyConfig {
       testImports: _readBool(config, 'test_imports', issues) ?? false,
       testImportPrefixes:
           testPrefixes.isEmpty ? defaultTestImportPrefixes : testPrefixes,
-      ignoredFiles: _readStrings(config, 'ignored_files', issues),
-      includeFiles: _readStrings(config, 'include_files', issues),
+      // A blank regex matches every path: it ignored, included or rooted
+      // every file, without a word (#156).
+      ignoredFiles: _readStrings(config, 'ignored_files', issues,
+          blank: 'matches every file'),
+      includeFiles: _readStrings(config, 'include_files', issues,
+          blank: 'matches every file'),
       customTiers: _readTiers(config, issues),
       sortExports: _readBool(config, 'sort_exports', issues) ?? false,
       removeDuplicates: _readBool(config, 'remove_duplicates', issues) ?? false,
@@ -396,7 +408,8 @@ class TidyConfig {
       relativeImports: relativeImports,
       packageImports: packageImports,
       attachComments: _readBool(config, 'attach_comments', issues) ?? false,
-      reportRoots: _readStrings(config, 'report_roots', issues),
+      reportRoots: _readStrings(config, 'report_roots', issues,
+          blank: 'matches every file'),
       ignoredDependencies: _readStrings(config, 'ignored_dependencies', issues),
       featureDepth: _readFeatureDepth(config, issues),
       forbiddenImports: _readForbiddenImports(config, issues),
@@ -432,7 +445,13 @@ T? _readTyped<T>(
   final List<String> issues,
 ) {
   final value = config[key];
-  if (value == null) return null;
+  if (value == null) {
+    // `emojis:` with nothing after it: the schema rejects the null (#155).
+    if (config.containsKey(key)) {
+      issues.add('option `$key` has no value. Using the default.');
+    }
+    return null;
+  }
   if (value is T) return value;
   issues.add(
     'option `$key` expects $expected, but the value is a '
@@ -484,16 +503,26 @@ int _readFolderDepth(final YamlMap config, final List<String> issues) {
 /// Reads [key] as a list of strings, reporting both a value that is not a list
 /// and an entry inside it that is not text. A bad entry costs its own line,
 /// not the whole list.
+///
+/// With [blank], what an empty entry would do, an empty entry is skipped and
+/// reported too.
 List<String> _readStrings(
   final YamlMap config,
   final String key,
-  final List<String> issues,
-) {
+  final List<String> issues, {
+  final String? blank,
+}) {
   final value = _readTyped<YamlList>(config, key, 'a list', issues);
   if (value == null) return const [];
 
   final strings = <String>[];
   for (final entry in value) {
+    if (entry is String && blank != null && entry.isEmpty) {
+      issues.add(
+        'option `$key` has a blank entry, which $blank. Skipping that entry.',
+      );
+      continue;
+    }
     if (entry is String) {
       strings.add(entry);
       continue;
@@ -521,7 +550,7 @@ List<CustomTier> _readTiers(final YamlMap config, final List<String> issues) {
   if (value == null) return const [];
 
   final tiers = <CustomTier>[];
-  for (final entry in value) {
+  for (final (index, entry) in value.indexed) {
     if (entry is! YamlMap) {
       issues.add(
         'each `tiers` entry needs `name` and `pattern`, but one entry is a '
@@ -529,6 +558,7 @@ List<CustomTier> _readTiers(final YamlMap config, final List<String> issues) {
       );
       continue;
     }
+    _readEntryKeys(entry, 'tiers', index, const {'name', 'pattern'}, issues);
     final name = entry['name'];
     final pattern = entry['pattern'];
     // A blank pattern is in every import line (#68), so it would take them all.
@@ -546,7 +576,7 @@ List<CustomTier> _readTiers(final YamlMap config, final List<String> issues) {
     issues.add(
       'each `tiers` entry needs `name` and `pattern`, both text. Skipping the '
       'entry ${name is String ? 'named `$name`' : 'at position '
-          '${value.indexOf(entry) + 1}'}.',
+          '${index + 1}'}.',
     );
   }
   return tiers;
@@ -568,6 +598,10 @@ List<ForbiddenImport> _readForbiddenImports(
 
   final rules = <ForbiddenImport>[];
   for (final (index, entry) in value.indexed) {
+    if (entry is YamlMap) {
+      _readEntryKeys(
+          entry, 'forbidden_imports', index, const {'from', 'to'}, issues);
+    }
     final from = entry is YamlMap ? entry['from'] : null;
     final to = entry is YamlMap ? entry['to'] : null;
     if (from is String && to is String) {
@@ -591,4 +625,26 @@ List<ForbiddenImport> _readForbiddenImports(
     );
   }
   return rules;
+}
+
+/// Reports each key of the [list] entry at [index] that is not one of
+/// [known], the way an unknown top-level option is. The schema refuses them,
+/// and the reader dropped them in silence, a typo (`patern`) included (#155).
+void _readEntryKeys(
+  final YamlMap entry,
+  final String list,
+  final int index,
+  final Set<String> known,
+  final List<String> issues,
+) {
+  for (final key in entry.keys) {
+    final name = '$key';
+    if (known.contains(name)) continue;
+    final closest = _closestKey(name, known);
+    issues.add(
+      'unknown key `$name` in the `$list` entry at position ${index + 1}.'
+      '${closest == null ? '' : ' Did you mean `$closest`?'} It is being '
+      'ignored.',
+    );
+  }
 }
