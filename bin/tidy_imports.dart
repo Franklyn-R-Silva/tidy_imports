@@ -693,7 +693,7 @@ Future<void> main(List<String> args) async {
   }
 
   final label = readOnly ? 'Checking' : 'Sorting';
-  stdout.write('┏━━ $label ${dartFiles.length} dart files');
+  stdout.write('┏━━ $label ${_plural(dartFiles.length, 'dart file')}');
   if (dryRun) stdout.write(' (dry run — no files will be written)');
 
   final stopwatch = Stopwatch()..start();
@@ -783,8 +783,8 @@ Future<void> main(List<String> args) async {
   // the unsorted ones under that word, so a clean run said "Checked 0 files".
   // Generated files are left out: the loop never looks at them (#82).
   final summary = exitOnChange
-      ? 'Checked $checked files, ${sortedFiles.length} need sorting'
-      : '${dryRun ? 'Would sort' : 'Sorted'} ${sortedFiles.length} files';
+      ? 'Checked ${_plural(checked, 'file')}, ${sortedFiles.length} need sorting'
+      : '${dryRun ? 'Would sort' : 'Sorted'} ${_plural(sortedFiles.length, 'file')}';
   final folded = duplicatesRemoved == 0
       ? ''
       : ', ${dryRun || exitOnChange ? 'found' : 'dropped'} $duplicatesRemoved '
@@ -1350,7 +1350,7 @@ void _printReport(
   required int featureDepth,
   required int findings,
 }) {
-  stdout.writeln('┏━━ Reading the import graph of $files files');
+  stdout.writeln('┏━━ Reading the import graph of ${_plural(files, 'file')}');
 
   if (groups.isEmpty) {
     stdout.writeln('┃  ${'✔'.green()} No import cycles');
@@ -1491,7 +1491,8 @@ void _printMetrics(
     for (final feature in shown) {
       final instability = feature.instability?.toStringAsFixed(2) ?? '—';
       stdout.writeln('┃     ${feature.name.padRight(width)}  '
-          '${'${feature.files}'.padLeft(4)} files  '
+          '${'${feature.files}'.padLeft(4)} '
+          '${feature.files == 1 ? 'file ' : 'files'}  '
           'in ${'${feature.afferent}'.padLeft(3)}  '
           'out ${'${feature.efferent}'.padLeft(3)}  I $instability');
     }
@@ -1826,7 +1827,8 @@ int _move(
   }
   stdout.writeln('┗━━ $success ${dryRun ? 'Would move' : 'Moved'} $from to '
       '$to and ${dryRun ? 'rewrite' : 'rewrote'} '
-      '${_plural(rewritten.length, 'file')} that point at it');
+      '${_plural(rewritten.length, 'file')} that '
+      '${rewritten.length == 1 ? 'points' : 'point'} at it');
   stdout.write(diffs);
 
   if (failed > 0) {
