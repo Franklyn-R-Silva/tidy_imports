@@ -1157,34 +1157,26 @@ CustomTier? _matchTier(String code, List<CustomTier> tiers) {
 /// import used to come back to life, and a group comment inside a string used
 /// to be stripped.
 ///
-/// Known limit: a quote nested inside a `${...}` interpolation can end the
-/// string early here. It costs nothing unless that line also opens a block
-/// comment that never closes, and it is strictly less wrong than the single
-/// toggle this replaced.
+/// Strings nest: a `${…}` in a string that is not raw is code again, and a
+/// string can open inside it. A generator's template holds exactly that, and
+/// reading the inner `'''` as the outer one's end pulled the `import` lines of
+/// the template out of the string (#161).
 class _SourceScanner {
-  /// Delimiter of a triple-quoted string an earlier line left open.
-  String? _openString;
+  /// What the source is inside of, innermost last: a string, or the code of
+  /// an interpolation in one.
+  final _stack = <_Nesting>[];
 
   /// Nesting depth of `/* … */`. Dart block comments nest, so a plain
   /// "look for the next `*/`" closes one level too early.
   int _commentDepth = 0;
 
   /// Whether the next line to be consumed begins in executable code.
-  bool get startsInCode => _openString == null && _commentDepth == 0;
+  bool get startsInCode => _stack.isEmpty && _commentDepth == 0;
 
   /// Advances the state past [line].
   void consume(String line) {
     var i = 0;
     while (i < line.length) {
-      final open = _openString;
-      if (open != null) {
-        final end = line.indexOf(open, i);
-        if (end < 0) return; // The string runs on into the next line.
-        i = end + open.length;
-        _openString = null;
-        continue;
-      }
-
       if (_commentDepth > 0) {
         final close = line.indexOf('*/', i);
         final nested = line.indexOf('/*', i);
@@ -1193,16 +1185,34 @@ class _SourceScanner {
           i = nested + 2;
           continue;
         }
-        if (close < 0) return; // The comment runs on into the next line.
+        if (close < 0) break; // The comment runs on into the next line.
         _commentDepth--;
         i = close + 2;
+        continue;
+      }
+
+      final top = _stack.lastOrNull;
+      final quote = top?.quote;
+      if (top != null && quote != null) {
+        // In a string: its end, an escape, or a `${` that opens code.
+        if (line.startsWith(quote, i)) {
+          _stack.removeLast();
+          i += quote.length;
+        } else if (!top.raw && line[i] == r'\') {
+          i += 2;
+        } else if (!top.raw && line.startsWith(r'${', i)) {
+          _stack.add(_Nesting.code());
+          i += 2;
+        } else {
+          i++;
+        }
         continue;
       }
 
       final char = line[i];
       if (char == '/' && i + 1 < line.length) {
         final next = line[i + 1];
-        if (next == '/') return; // Rest of the line is a comment.
+        if (next == '/') break; // Rest of the line is a comment.
         if (next == '*') {
           _commentDepth++;
           i += 2;
@@ -1211,19 +1221,37 @@ class _SourceScanner {
       }
 
       if (char == "'" || char == '"') {
-        final triple = char * 3;
-        if (line.startsWith(triple, i)) {
-          _openString = triple;
-          i += 3;
-          continue;
-        }
-        i = _skipString(line, i, char, raw: _isRawPrefix(line, i));
+        final opens = line.startsWith(char * 3, i) ? char * 3 : char;
+        _stack.add(_Nesting.string(opens, raw: _isRawPrefix(line, i)));
+        i += opens.length;
         continue;
       }
 
+      // The code of an interpolation ends at the `}` that matches its `${`.
+      if (top != null && char == '{') top.braces++;
+      if (top != null && char == '}' && top.braces-- == 0) _stack.removeLast();
       i++;
     }
+    // A one-line string still open at the end of its line never closes. Only
+    // malformed source does that, and it is read as closed.
+    while (_stack.lastOrNull?.quote?.length == 1) {
+      _stack.removeLast();
+    }
   }
+}
+
+/// One level of [_SourceScanner]'s nesting: a string, by its [quote] (one
+/// character or three) and whether it is [raw], or the code of a `${…}`,
+/// with [braces] counting the `{` open inside it.
+class _Nesting {
+  _Nesting.string(String this.quote, {required this.raw});
+  _Nesting.code()
+      : quote = null,
+        raw = false;
+
+  final String? quote;
+  final bool raw;
+  var braces = 0;
 }
 
 /// Whether the quote at [quoteIndex] is preceded by the `r` of a raw string,
@@ -1233,24 +1261,6 @@ bool _isRawPrefix(String line, int quoteIndex) {
   if (quoteIndex == 1) return true;
   final before = line[quoteIndex - 2];
   return !RegExp(r'[A-Za-z0-9_$]').hasMatch(before);
-}
-
-/// The index just past the single-line string opening at [start], or the end
-/// of the line when it never closes — which only happens in malformed source.
-int _skipString(String line, int start, String quote, {required bool raw}) {
-  var i = start + 1;
-  while (i < line.length) {
-    final char = line[i];
-    // A backslash escapes the next character, except in a raw string, where
-    // it is just a backslash.
-    if (!raw && char == r'\') {
-      i += 2;
-      continue;
-    }
-    if (char == quote) return i + 1;
-    i++;
-  }
-  return i;
 }
 
 /// One `import`/`export` directive, kept whole.

@@ -876,6 +876,32 @@ void main() {}
       );
     });
 
+    test('an import in a string nested in a template stays there (#161)', () {
+      const tq = "'''";
+      final template = [
+        'String header(List<String> uris) => $tq',
+        '// Generated.',
+        r"${uris.map((uri) => '''",
+        r"import '$uri';",
+        "$tq).join()}",
+        '$tq;',
+        r"final raw = r'${';",
+        r"final braces = '${{'a': '}'}['a']}';",
+      ];
+      final lines = [
+        "import 'package:b/b.dart';",
+        "import 'dart:io';",
+        '',
+        ...template,
+      ];
+
+      final result = sortImports(lines, 'demo', false, false, false);
+
+      expect(result.sortedFile, endsWith('\n${template.join('\n')}\n'));
+      expect(result.sortedFile, isNot(contains(r"// Project imports:")));
+      expect(directiveUris(lines), ['package:b/b.dart', 'dart:io']);
+    });
+
     test('a // comment never opens a block comment', () {
       final lines = [
         '// mind the /* in this sentence',
