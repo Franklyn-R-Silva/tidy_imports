@@ -1754,6 +1754,10 @@ int _move(
     fail('--move moves a Dart file to a Dart file, and $to does not end in '
         '.dart.');
   }
+  if (!files.reaches(currentPath, to)) {
+    fail('$to goes through a link, a hidden folder or a package\'s build/, '
+        'where no run looks for it, so --move does not put a file there.');
+  }
   if (FileSystemEntity.typeSync('$currentPath/$to', followLinks: false) !=
       FileSystemEntityType.notFound) {
     fail('$to already exists, and --move never writes over it.');

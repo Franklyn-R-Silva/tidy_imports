@@ -2697,9 +2697,14 @@ tidy_imports:
       at('lib/b.dart', "import 'a.dart';\n");
       at('lib/notes.txt', 'notes\n');
       at('tool/t.dart', 'void main() {}\n');
+      final outside = Directory.systemTemp.createTempSync('tidy_outside_');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      Link('${temp.path}/lib/out').createSync(outside.path);
 
       for (final (args, says) in [
         (['lib/a.dart', 'lib/b.dart'], 'lib/b.dart already exists'),
+        (['lib/a.dart', 'lib/out/a.dart'], 'goes through a link'),
+        (['lib/a.dart', 'lib/.gen/a.dart'], 'a hidden folder'),
         (['lib/a.dart', '../a.dart'], '../a.dart is outside it'),
         (['../x/a.dart', 'lib/c.dart'], '../x/a.dart is outside it'),
         (['lib/notes.txt', 'lib/c.dart'], 'lib/notes.txt is not one'),
@@ -2722,6 +2727,7 @@ tidy_imports:
       expect(at('lib/a.dart').readAsStringSync(), 'class A {}\n');
       expect(at('lib/b.dart').readAsStringSync(), "import 'a.dart';\n");
       expect(at('lib/c.dart').existsSync(), isFalse);
+      expect(outside.listSync(), isEmpty, reason: 'nothing left the project');
     });
 
     test('refuses a file it cannot write before it moves anything', () {
