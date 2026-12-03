@@ -216,6 +216,22 @@ void main() {}
     expect(file.readAsStringSync(), unsorted);
   });
 
+  test('--report and --doctor refuse what only the sort reads (#157)', () {
+    libFile('main.dart').writeAsStringSync(unsorted);
+
+    for (final (args, says) in [
+      (['--report', '--sort-pubspec'], '--report does not sort'),
+      (['--report', '--no-flat'], 'not take --flat'),
+      (['--doctor', '--group-by-folder-depth=abc'], '--doctor does not sort'),
+      (['--doctor', '('], 'not take a file argument'),
+    ]) {
+      final result = run(args);
+
+      expect(result.exitCode, 1, reason: '$args');
+      expect(result.stderr, contains(says), reason: '$args');
+    }
+  });
+
   test('a file named as an argument is the only file sorted (#47)', () {
     File('${temp.path}/packages/app/pubspec.yaml')
       ..createSync(recursive: true)
