@@ -106,8 +106,8 @@ with hundreds of `export` lines, is the one file no formatter orders for you.
 
 ## Grouping by folder
 
-`--group-by-folder` (or `group_project_by_folder: true`) puts a blank line in
-the Project group wherever the folder changes:
+`--group-by-folder` (or `group_project_by_folder: true`) splits the Project
+group into one group per folder, a blank line between them:
 
 ```dart
 // Project imports:
@@ -117,6 +117,10 @@ import 'package:myapp/data/user_service.dart';
 import 'package:myapp/ui/home_page.dart';
 import 'package:myapp/ui/settings_page.dart';
 ```
+
+The folders come in the order they first appear alphabetically, and each
+keeps all its files: `a/models.dart` and `a/widgets.dart` stay together above
+`a/models/user.dart`, although the URI of that file sorts between them.
 
 ### Limiting the depth
 
@@ -198,8 +202,8 @@ Four comments are never attached, in either mode:
 | Comment | Where it stays | Why |
 |---|---|---|
 | The note above the **first** directive | On top | It is the file's header — a licence, an authorship note |
-| `// ignore_for_file:` | On top | It applies to the whole file |
-| `///` and `/** */` doc comments, unless under an annotation | Where they are | They document a declaration, never a directive |
+| `// ignore_for_file:` | On top, above the block when it sat between imports | It applies to the whole file |
+| `///` and `/** */` doc comments, unless under an annotation | Where they are; above the block when they sat between imports | They document a declaration, never a directive. Left below the block, one would document the first declaration |
 | A note above a group header (`// Project imports:`) | Below the block | It sits above the group, not above an import |
 
 Under `--flat` or `--no-comments` no header sits above the block. So when the
