@@ -619,6 +619,42 @@ dependencies:
       );
     });
 
+    test('keeps a section whose alias would sort above its anchor (#151)', () {
+      const input = 'name: demo\n'
+          'dependencies:\n'
+          '  zeta: &v ^1.0.0\n'
+          '  alpha: *v\n'
+          'dev_dependencies:\n'
+          '  d: *v\n'
+          '  c: any\n'
+          'dependency_overrides:\n'
+          '  y: &w\n'
+          '    git: https://example.com/a.git?x=1&b=2\n'
+          '  x: any\n';
+      final unsortable = <String>[];
+
+      final result = sortPubspec(input, onUnsortable: unsortable.add);
+
+      expect(unsortable, ['dependencies']);
+      expect(
+        result,
+        'name: demo\n'
+        'dependencies:\n'
+        '  zeta: &v ^1.0.0\n'
+        '  alpha: *v\n'
+        'dev_dependencies:\n'
+        '  c: any\n'
+        '  d: *v\n'
+        'dependency_overrides:\n'
+        '  x: any\n'
+        '  y: &w\n'
+        '    git: https://example.com/a.git?x=1&b=2\n',
+        reason: 'an alias of an anchor in another section, and a & in a URL, '
+            'do not hold a section back',
+      );
+      expect(loadYaml(result), isA<YamlMap>());
+    });
+
     test('a comment after the section header does not hide the section', () {
       const input = 'name: demo\n'
           'dependencies: # runtime\n'

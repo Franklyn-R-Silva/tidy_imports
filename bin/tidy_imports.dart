@@ -853,6 +853,9 @@ Future<void> main(List<String> args) async {
   // the root's, and each covered sub-package's under its own config when it
   // has one, so a root run and a run inside the package agree (#74).
   var pubspecsUnsorted = 0;
+  // A sort refused because it would change what the pubspec says: the file
+  // was read fine, so it is not one that "could not be read or written".
+  var refused = 0;
   for (final pubspecFile in [
     for (final root in seen)
       if (ownSortPubspec[root] ?? sortPubspec) File('$root/pubspec.yaml'),
@@ -861,7 +864,14 @@ Future<void> main(List<String> args) async {
         .toPosix(pubspecFile.path.replaceFirst(currentPath, ''))
         .substring(1);
     final original = pubspecFile.readAsStringSync();
-    final sorted = pubspec_sort.sortPubspec(original);
+    final sorted = pubspec_sort.sortPubspec(
+      original,
+      onUnsortable: (section) => stderr.writeln(
+        'Warning: $name: an alias in `$section` would sort above its '
+        'anchor, and the file would no longer load. That section was left in '
+        'its order.',
+      ),
+    );
     if (sorted != original && !_samePubspec(original, sorted)) {
       // The sort moves lines, so a layout it misreads moves a value from one
       // dependency to another. It did, once, and wrote a pubspec that no
@@ -870,7 +880,7 @@ Future<void> main(List<String> args) async {
       stderr.writeln('Error: $name is laid out in a way --sort-pubspec '
           'cannot reorder without changing what it says. It was left as it '
           'is — please open an issue with the dependency section.');
-      failed++;
+      refused++;
     } else if (sorted != original) {
       pubspecsUnsorted++;
       if (showDiff) {
@@ -904,8 +914,8 @@ Future<void> main(List<String> args) async {
 
   if (failed > 0) {
     stderr.writeln('\n🚨 $failed file(s) could not be read or written.');
-    exit(1);
   }
+  if (failed > 0 || refused > 0) exit(1);
 
   // In CI mode, fail after reporting everything that needs attention.
   if (exitOnChange && (sortedFiles.isNotEmpty || pubspecsUnsorted > 0)) {
