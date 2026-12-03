@@ -1080,6 +1080,26 @@ tidy_imports:
       expect(config.emojis, isFalse, reason: 'and the run goes on');
     });
 
+    test('an empty tidy_imports: key is reported, naming stray options (#154)',
+        () {
+      final temp = Directory.systemTemp.createTempSync('tidy_imports_cfg_');
+      addTearDown(() => temp.deleteSync(recursive: true));
+
+      TidyConfig load(String pubspec) =>
+          TidyConfig.load(temp.path, loadYaml(pubspec) as YamlMap);
+
+      expect(
+        load('name: demo\ntidy_imports:\nflat: true\nignored_files: [x]\n')
+            .issues
+            .single,
+        allOf(contains('`tidy_imports:` in pubspec.yaml is empty'),
+            contains('`flat`, `ignored_files`')),
+      );
+      expect(load('name: demo\ntidy_imports:\n').issues.single,
+          contains('remove the key'));
+      expect(load('name: demo\n').issues, isEmpty);
+    });
+
     test('a standalone file written at the top level reports nothing', () {
       final config = TidyConfig.fromStandalone(loadYaml('emojis: true'));
 

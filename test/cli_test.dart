@@ -2130,6 +2130,19 @@ void main() {}
       expect(inside.exitCode, 0, reason: '${inside.stdout}${inside.stderr}');
     });
 
+    test('an empty tidy_imports: key is no config of its own (#154)', () {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\ntidy_imports:\n  flat: true\n');
+      at('packages/util/pubspec.yaml',
+          'name: util\ntidy_imports:\n  # flat: false\n');
+      final util = at('packages/util/lib/a.dart');
+
+      final result = run(['--strict-config']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(util.readAsStringSync(), flat, reason: "the root's config");
+    });
+
     test('a flag typed at the root still wins over it', () {
       final core = at('packages/core/lib/a.dart');
 

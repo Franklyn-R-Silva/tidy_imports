@@ -266,6 +266,23 @@ class TidyConfig {
       }
       return TidyConfig.fromStandalone(parsed);
     }
+    // An empty key read as no config at all, in silence; often its options
+    // lost their indentation and sit at the top level, configuring nothing
+    // (#154).
+    if (pubspecYaml.containsKey('tidy_imports') &&
+        pubspecYaml['tidy_imports'] == null) {
+      final stray = [
+        for (final key in pubspecYaml.keys)
+          if (_knownKeys.contains('$key')) '`$key`',
+      ];
+      final fix = stray.isEmpty
+          ? 'Put the options under it, or remove the key.'
+          : 'Indent under it the options at the top level of pubspec.yaml, '
+              'where nothing reads them: ${stray.join(', ')}.';
+      return TidyConfig.fromYaml(null, [
+        '`tidy_imports:` in pubspec.yaml is empty, so the defaults apply. $fix',
+      ]);
+    }
     return TidyConfig.fromYaml(pubspecYaml['tidy_imports']);
   }
 

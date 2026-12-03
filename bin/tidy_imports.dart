@@ -1033,7 +1033,8 @@ String? _pubspecName(String dir) {
 
 /// The config the package in [dir] declares for itself — a
 /// `tidy_imports.yaml` beside its pubspec, or a `tidy_imports:` block in it —
-/// or null when it declares none and the root's applies.
+/// or null when it declares none and the root's applies. An empty block
+/// declares none: it used to reset the package to the defaults (#154).
 TidyConfig? _ownConfig(String dir) {
   final YamlMap pubspec;
   try {
@@ -1042,7 +1043,7 @@ TidyConfig? _ownConfig(String dir) {
     return null;
   }
   final declared = File('$dir/tidy_imports.yaml').existsSync() ||
-      pubspec.containsKey('tidy_imports');
+      pubspec['tidy_imports'] != null;
   return declared ? TidyConfig.load(dir, pubspec) : null;
 }
 
