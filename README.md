@@ -198,8 +198,8 @@ $ dart run tidy_imports --doctor
 ```
 
 `--doctor --apply` writes those keys into your config — keeping its comments and
-line endings — and `--doctor --exit-if-changed` fails CI while a fight is left
-standing. It also flags two lints that contradict each other.
+line endings — and `--doctor --exit-if-changed` fails CI while a fight, or two
+lints that contradict each other, is left standing.
 
 | Lint | Option |
 |---|---|
@@ -288,8 +288,8 @@ tidy_imports:
 ## Configuration
 
 Every option is a flag and a key in a `tidy_imports:` block of `pubspec.yaml`
-(or a standalone `tidy_imports.yaml`). A flag you type wins over the file, in
-either direction — every one is negatable.
+(or a standalone `tidy_imports.yaml`), except the lists, which are keys only. A
+flag you type wins over the file, in either direction — every one is negatable.
 
 ```yaml
 tidy_imports:
@@ -299,7 +299,7 @@ tidy_imports:
   include_files:
     - /apps/
   ignored_files:
-    - \.g\.dart$
+    - /lib/generated/
   tiers:
     - name: "Company imports:"
       pattern: "package:acme_"
@@ -330,6 +330,14 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
+
+The lists, with no flag:
+
+| Key | What it holds |
+|---|---|
+| `include_files` · `ignored_files` | Regexes on the path from the project root: files outside the scanned folders to sort too · files never sorted nor reported |
+| `tiers` · `test_import_prefixes` | Groups of your own, between Package and Project imports · the file-name prefixes `--test-imports` looks for |
+| `report_roots` · `forbidden_imports` · `ignored_dependencies` | For `--report`: extra entry points · imports that are a finding · dependencies it never flags |
 
 → [Every flag and config key](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/configuration.md)
 
@@ -391,7 +399,9 @@ The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 ## Coming from import_sorter
 
 The default output is the same — same groups, same labels, same order — so
-switching is a dependency swap and a renamed config block.
+switching is a dependency swap and a renamed config block. The first run adds
+one line import_sorter never wrote: the blank line `dart format` 3.13+ puts
+between your `package:` imports and the relative ones.
 → [What changed, and how to switch](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/migrating-from-import_sorter.md)
 
 ## FAQ
@@ -440,8 +450,8 @@ generator, list its files as regular expressions under `ignored_files`:
 ```yaml
 tidy_imports:
   ignored_files:
-    - \.g\.dart$
-    - \.freezed\.dart$
+    - /lib/generated/     # intl_utils
+    - \.pb\w*\.dart$      # protoc
 ```
 
 ### Does it remove unused imports?
