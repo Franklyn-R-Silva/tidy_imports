@@ -221,6 +221,40 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  // --report and --doctor do not sort, so an option that shapes the sort, or
+  // a file for --doctor to judge, did nothing there and said nothing (#157).
+  // --report reads its positional patterns as its scope.
+  if (doctor || report) {
+    final clash = [
+      if (doctor && argResults.rest.isNotEmpty) 'a file argument',
+      for (final flag in const [
+        'emojis',
+        'comments',
+        'blank-lines',
+        'sort-pubspec',
+        'sort-exports',
+        'remove-duplicates',
+        'flat',
+        'relative-imports',
+        'package-imports',
+        'attach-comments',
+        'remove-unused',
+        'group-by-folder',
+        'group-by-folder-depth',
+        'separate-relative-imports',
+        'test-imports',
+      ])
+        if (argResults.wasParsed(flag)) '--$flag',
+    ];
+    if (clash.isNotEmpty) {
+      stderr.writeln(
+        'Error: --${doctor ? 'doctor' : 'report'} does not sort, so it does '
+        'not take ${clash.first}.',
+      );
+      exit(1);
+    }
+  }
+
   final currentPath = Directory.current.path;
 
   final pubspecYamlFile = File('$currentPath/pubspec.yaml');
@@ -309,6 +343,18 @@ Future<void> main(List<String> args) async {
   }
 
   sayIssues(config.issues);
+
+  // Compiled here as well as in _report, so a malformed one stops every mode
+  // before anything is written, not only --report (#153).
+  try {
+    files.compilePatterns(config.reportRoots, 'report_roots entry');
+    for (final rule in config.forbiddenImports) {
+      files.compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
+    }
+  } on FormatException catch (e) {
+    stderr.writeln('Error: ${e.message}');
+    exit(1);
+  }
 
   // `--doctor` judges the configuration — what every future run reads — so it
   // runs before any flag is resolved against it, and touches no Dart file.
@@ -693,7 +739,7 @@ Future<void> main(List<String> args) async {
   }
 
   final label = readOnly ? 'Checking' : 'Sorting';
-  stdout.write('┏━━ $label ${dartFiles.length} dart files');
+  stdout.write('┏━━ $label ${_plural(dartFiles.length, 'dart file')}');
   if (dryRun) stdout.write(' (dry run — no files will be written)');
 
   final stopwatch = Stopwatch()..start();
@@ -783,8 +829,8 @@ Future<void> main(List<String> args) async {
   // the unsorted ones under that word, so a clean run said "Checked 0 files".
   // Generated files are left out: the loop never looks at them (#82).
   final summary = exitOnChange
-      ? 'Checked $checked files, ${sortedFiles.length} need sorting'
-      : '${dryRun ? 'Would sort' : 'Sorted'} ${sortedFiles.length} files';
+      ? 'Checked ${_plural(checked, 'file')}, ${sortedFiles.length} need sorting'
+      : '${dryRun ? 'Would sort' : 'Sorted'} ${_plural(sortedFiles.length, 'file')}';
   final folded = duplicatesRemoved == 0
       ? ''
       : ', ${dryRun || exitOnChange ? 'found' : 'dropped'} $duplicatesRemoved '
@@ -906,9 +952,13 @@ bool _samePubspec(String before, String after) {
     return node;
   }
 
+  // A YAML .inf or .nan has no JSON form, and threw past the catch (#150);
+  // its text compares just as well.
+  String encode(String yaml) =>
+      jsonEncode(canonical(loadYaml(yaml)), toEncodable: (value) => '$value');
+
   try {
-    return jsonEncode(canonical(loadYaml(before))) ==
-        jsonEncode(canonical(loadYaml(after)));
+    return encode(before) == encode(after);
   } on YamlException {
     return false;
   }
@@ -1027,7 +1077,8 @@ String? _pubspecName(String dir) {
 
 /// The config the package in [dir] declares for itself — a
 /// `tidy_imports.yaml` beside its pubspec, or a `tidy_imports:` block in it —
-/// or null when it declares none and the root's applies.
+/// or null when it declares none and the root's applies. An empty block
+/// declares none: it used to reset the package to the defaults (#154).
 TidyConfig? _ownConfig(String dir) {
   final YamlMap pubspec;
   try {
@@ -1036,7 +1087,7 @@ TidyConfig? _ownConfig(String dir) {
     return null;
   }
   final declared = File('$dir/tidy_imports.yaml').existsSync() ||
-      pubspec.containsKey('tidy_imports');
+      pubspec['tidy_imports'] != null;
   return declared ? TidyConfig.load(dir, pubspec) : null;
 }
 
@@ -1141,21 +1192,15 @@ int _report(
     return 0;
   }
 
-  // Positional patterns were compiled once already in main(); a bad one has
-  // exited by now, so this cannot throw.
+  // Positional patterns, report_roots and forbidden_imports were compiled
+  // once already in main(); a bad one has exited by now, so none can throw.
   final scopeMatchers = files.filePatterns(currentPath, patterns);
-  final List<RegExp> rootMatchers;
+  final rootMatchers = files.compilePatterns(reportRoots, 'report_roots entry');
   final rules = <(RegExp, RegExp)>[];
-  try {
-    rootMatchers = files.compilePatterns(reportRoots, 'report_roots entry');
-    for (final rule in forbiddenImports) {
-      final [from, to] = files
-          .compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
-      rules.add((from, to));
-    }
-  } on FormatException catch (e) {
-    stderr.writeln('Error: ${e.message}');
-    return 1;
+  for (final rule in forbiddenImports) {
+    final [from, to] = files
+        .compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
+    rules.add((from, to));
   }
 
   // Node names: project-relative, '/'-separated, no leading slash.
@@ -1360,7 +1405,7 @@ void _printReport(
   required int featureDepth,
   required int findings,
 }) {
-  stdout.writeln('┏━━ Reading the import graph of $files files');
+  stdout.writeln('┏━━ Reading the import graph of ${_plural(files, 'file')}');
 
   if (groups.isEmpty) {
     stdout.writeln('┃  ${'✔'.green()} No import cycles');
@@ -1501,7 +1546,8 @@ void _printMetrics(
     for (final feature in shown) {
       final instability = feature.instability?.toStringAsFixed(2) ?? '—';
       stdout.writeln('┃     ${feature.name.padRight(width)}  '
-          '${'${feature.files}'.padLeft(4)} files  '
+          '${'${feature.files}'.padLeft(4)} '
+          '${feature.files == 1 ? 'file ' : 'files'}  '
           'in ${'${feature.afferent}'.padLeft(3)}  '
           'out ${'${feature.efferent}'.padLeft(3)}  I $instability');
     }
@@ -1836,7 +1882,8 @@ int _move(
   }
   stdout.writeln('┗━━ $success ${dryRun ? 'Would move' : 'Moved'} $from to '
       '$to and ${dryRun ? 'rewrite' : 'rewrote'} '
-      '${_plural(rewritten.length, 'file')} that point at it');
+      '${_plural(rewritten.length, 'file')} that '
+      '${rewritten.length == 1 ? 'points' : 'point'} at it');
   stdout.write(diffs);
 
   if (failed > 0) {

@@ -216,6 +216,22 @@ void main() {}
     expect(file.readAsStringSync(), unsorted);
   });
 
+  test('--report and --doctor refuse what only the sort reads (#157)', () {
+    libFile('main.dart').writeAsStringSync(unsorted);
+
+    for (final (args, says) in [
+      (['--report', '--sort-pubspec'], '--report does not sort'),
+      (['--report', '--no-flat'], 'not take --flat'),
+      (['--doctor', '--group-by-folder-depth=abc'], '--doctor does not sort'),
+      (['--doctor', '('], 'not take a file argument'),
+    ]) {
+      final result = run(args);
+
+      expect(result.exitCode, 1, reason: '$args');
+      expect(result.stderr, contains(says), reason: '$args');
+    }
+  });
+
   test('a file named as an argument is the only file sorted (#47)', () {
     File('${temp.path}/packages/app/pubspec.yaml')
       ..createSync(recursive: true)
@@ -839,6 +855,33 @@ tidy_imports:
     expect(result.exitCode, 1);
     expect(result.stderr, contains('invalid ignored_files entry'));
     expect(result.stderr, isNot(contains('#0 ')), reason: 'no stack trace');
+  });
+
+  test(
+      'a malformed report_roots or forbidden_imports regex stops every mode '
+      '(#153)', () {
+    final main = libFile('main.dart')..writeAsStringSync(unsorted);
+    for (final (key, message) in [
+      ('report_roots:\n    - "(bootstrap"', 'invalid report_roots entry'),
+      (
+        'forbidden_imports:\n    - from: "[domain"\n      to: /data/',
+        'invalid forbidden_imports pattern'
+      ),
+    ]) {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\ntidy_imports:\n  $key\n');
+      for (final mode in [
+        <String>[],
+        ['--doctor'],
+        ['--report']
+      ]) {
+        final result = run(mode);
+
+        expect(result.exitCode, 1, reason: '$mode $key');
+        expect(result.stderr, contains(message), reason: '$mode $key');
+        expect(main.readAsStringSync(), unsorted, reason: '$mode $key');
+      }
+    }
   });
 
   test('--no-emojis overrides emojis: true in the config', () {
@@ -2103,6 +2146,19 @@ void main() {}
       expect(inside.exitCode, 0, reason: '${inside.stdout}${inside.stderr}');
     });
 
+    test('an empty tidy_imports: key is no config of its own (#154)', () {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\ntidy_imports:\n  flat: true\n');
+      at('packages/util/pubspec.yaml',
+          'name: util\ntidy_imports:\n  # flat: false\n');
+      final util = at('packages/util/lib/a.dart');
+
+      final result = run(['--strict-config']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(util.readAsStringSync(), flat, reason: "the root's config");
+    });
+
     test('a flag typed at the root still wins over it', () {
       final core = at('packages/core/lib/a.dart');
 
@@ -2298,7 +2354,7 @@ ignored_files:
     expect(result.exitCode, 0);
     expect(
       result.stdout,
-      contains('Checked 1 files, 0 need sorting, 1 generated left alone'),
+      contains('Checked 1 file, 0 need sorting, 1 generated left alone'),
     );
   });
 
@@ -2310,7 +2366,7 @@ ignored_files:
     expect(result.exitCode, 0);
     expect(
       result.stdout,
-      contains('Checked 1 files, 0 need sorting'),
+      contains('Checked 1 file, 0 need sorting'),
       reason: 'a clean run used to say "Checked 0 files"',
     );
   });
@@ -2730,6 +2786,18 @@ dependencies:
 
       expect(result.exitCode, 0);
       expect(result.stdout, isNot(contains('pubspec.yaml')));
+    });
+
+    test('sorts a pubspec holding .inf and .nan (#150)', () {
+      pubspec().writeAsStringSync('name: demo\ndependencies:\n  zeta: any\n'
+          '  alpha: any\nmy_tool:\n  timeout: .inf\n  ratio: .nan\n');
+      libFile('main.dart').writeAsStringSync(sorted);
+
+      final result = run(['--sort-pubspec']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(pubspec().readAsStringSync(),
+          contains('dependencies:\n  alpha: any\n  zeta: any\n'));
     });
 
     test('warns about a section an alias holds back, and passes (#151)', () {

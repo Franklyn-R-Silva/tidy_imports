@@ -375,6 +375,12 @@ void main() {
       expect(directiveUris(['part', "of 'parent.dart';"]), isEmpty);
     });
 
+    test('skips `part of` with a comment between its words (#158)', () {
+      expect(directiveUris(["part /* owner */ of 'parent.dart';"]), isEmpty);
+      expect(directiveUris(['part // owner', "of 'parent.dart';"]), isEmpty);
+      expect(directiveUris(["part /* of */ 'child.dart';"]), ['child.dart']);
+    });
+
     test('does not read a directive out of a block comment', () {
       final uris = directiveUris([
         "import 'real.dart';",
