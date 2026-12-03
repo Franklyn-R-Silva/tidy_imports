@@ -17,6 +17,9 @@ option, every configuration key, and the reasoning behind the defaults.
 | [Using it as a library](library-api.md) | The pure functions behind the CLI |
 | [Coming from import_sorter](migrating-from-import_sorter.md) | What changed, and how to switch |
 | [Architecture](architecture.md) | For contributors: how the code is laid out, and the invariants past bugs taught |
+| [Security](security.md) | What the tool promises about security, and the assurance case behind it |
+| [Governance](governance.md) | Who decides, the roles, and how the project carries on without its maintainer |
+| [Roadmap](roadmap.md) | Where the project is going over the next year, and what it will not do |
 
 Something missing or wrong? [Open an issue](https://github.com/Franklyn-R-Silva/tidy_imports/issues)
 — a page that says the wrong thing is a bug like any other.
