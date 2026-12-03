@@ -56,6 +56,9 @@ is a dependency swap.
   finds import cycles, dead files and coupling between features, checks the
   boundaries you set in `forbidden_imports`, and draws it all as Mermaid, DOT
   or JSON, or hands the findings to GitHub code scanning as SARIF.
+- **Move a file, keep its imports** — [`--move`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file)
+  moves a Dart file and rewrites every import, export and part that points at
+  it, as your editor does on rename, for a `git mv`, a script or an agent.
 - **Your `pubspec.yaml`, checked against your imports** — dependencies nothing
   imports, dev dependencies your `lib/` quietly ships, and dependencies only
   your tests use.
@@ -77,7 +80,7 @@ your app imports:
 
 ```yaml
 dev_dependencies:
-  tidy_imports: ^2.10.1
+  tidy_imports: ^2.11.0
 ```
 
 ### Before
@@ -323,7 +326,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT, JSON or SARIF · feature size |
 | `--dry-run` · `--exit-if-changed` · `--diff` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) · show the change as a diff |
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
-| `--move <from> <to>` | [Move a Dart file](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file) and rewrite every import, export and part that points at it |
+| `--move <from> <to>` | Move a Dart file and rewrite every import, export and part that points at it |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 
@@ -365,7 +368,7 @@ findings to code scanning.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/Franklyn-R-Silva/tidy_imports
-    rev: 'v2.10.1'
+    rev: 'v2.11.0'
     hooks:
       - id: dart-import-sorter      # sorts the staged Dart files
 ```
@@ -379,15 +382,15 @@ The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 
 | | |
 |---|---|
-| [Getting started](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md) | Installing, running, choosing files, what is on by default |
+| [Getting started](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md) | Installing, running, choosing files, moving a file, what is on by default |
 | [Configuration](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/configuration.md) | Every flag and config key, the standalone file, diagnostics |
 | [Shaping the output](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/output-shape.md) | Groups, custom tiers, exports, folders, test doubles |
 | [Agreeing with your lints](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/lint-agreement.md) | `--doctor`, `--flat`, relative and package imports, `dart format` |
 | [Cleaning up](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/cleanup.md) | Duplicates, unused imports, `pubspec.yaml` |
-| [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md) | Cycles, forbidden imports, dead files, dependencies, coupling, Mermaid / DOT / JSON |
+| [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md) | Cycles, forbidden imports, dead files, dependencies, coupling, Mermaid / DOT / JSON / SARIF |
 | [Tricky imports](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/tricky-imports.md) | Multi-line, conditional and commented directives |
-| [CI](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md) | GitHub Actions, exit codes, pre-commit |
-| [Editors, git hooks and melos](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/editors.md) | VS Code, Android Studio / IntelliJ, lefthook, melos |
+| [CI](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md) | GitHub Actions, exit codes, pull request annotations, pre-commit |
+| [Editors, git hooks and melos](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/editors.md) | VS Code, format on save, Android Studio / IntelliJ, lefthook, melos |
 | [Using it as a library](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/library-api.md) | The pure functions behind the CLI |
 
 **With an AI assistant:** these docs are indexed on [Context7](https://context7.com/franklyn-r-silva/tidy_imports) as `/franklyn-r-silva/tidy_imports`, so an agent with the Context7 MCP (Claude Code, Cursor, VS Code) answers from the current docs instead of guessing flags. Without it, point the agent at [`llms.txt`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/llms.txt).
@@ -449,6 +452,14 @@ tidy_imports:
     - /lib/generated/     # intl_utils
     - \.pb\w*\.dart$      # protoc
 ```
+
+### How do I move a Dart file without breaking its imports?
+
+`dart run tidy_imports --move lib/old.dart lib/core/old.dart` moves it and
+rewrites every import, export and part that points at it, in the form each was
+written: relative stays relative, `package:` stays `package:`. Add
+`--dry-run --diff` to see the change first —
+[details](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file).
 
 ### Does it remove unused imports?
 

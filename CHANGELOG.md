@@ -1,3 +1,177 @@
+## 2.11.0 (2026-12-03)
+
+`--move` moves a Dart file and rewrites every import that points at it,
+`--report` checks architecture rules, the sort check can print its diff and
+mark unsorted files in a pull request, `--stdin` sorts an editor's buffer, and
+the packages a pub `workspace:` lists are found wherever they sit. Also fixes
+to the sorter, the config reader and `--report`, several of them for a file
+left wrong in a way that `--exit-if-changed` passed.
+
+### Behaviour changes
+
+* The packages the root pubspec's `workspace:` lists (Dart 3.6+, read by melos
+  7+) are found wherever they sit, not only under `packages/`. Each one is
+  sorted as its own package, with its own config and, under `--sort-pubspec`,
+  its own pubspec. `--report` resolves it, including an `example/` app the
+  list names. A member a run used to skip, such as `apps/mobile`, is now
+  checked, so `--exit-if-changed` and `--report --exit-if-changed` can fail
+  on it. A member that is also under `packages/` or in `include_files` is
+  sorted once. Of pub's glob syntax, only `*` within one folder name is read
+  (`apps/*`). An entry that names no package, or one outside the project or
+  behind a link, is left out without a warning. Members are looked for only
+  in the folders the entries name, so a folder elsewhere that cannot be
+  listed, such as a Docker volume, does not fail the run (#79, #98, #103)
+* `--report --exit-if-changed` fails when the patterns or `ignored_files` leave
+  no file in scope. It prints the report, then `🚨 --exit-if-changed with no
+  file in scope. Check the patterns and ignored_files.`, and exits 1. Before,
+  a pattern with a typo (`"lib/fetaures/"`) printed check marks and passed,
+  as the sort did before #64. Files named one by one that the report leaves
+  out still pass, as #91 decided for the sort (#111, #120)
+* Three of the fixes below change what a run writes for files that 2.10.1
+  passed, so `--exit-if-changed` can fail once after the upgrade. The three
+  cases are a group header with a blank line under it (#116), a group header
+  written a second time inside its group under `--attach-comments` (#115),
+  and, under `--sort-pubspec`, a pubspec with a quoted dependency name
+  (#112). Run once without `--exit-if-changed` to rewrite them
+
+### Features
+
+* `forbidden_imports` in the config: a list of `{from, to}` regular
+  expressions on the project-relative path with a leading slash, the path
+  `ignored_files` sees (`from: /domain/`, `to: /data/`). `--report` lists
+  each import, export or `part` from a file matching `from` to a file
+  matching `to` (`✖ 1 import breaks a forbidden_imports rule:`, then
+  `lib/domain/user.dart → lib/data/user_dto.dart`), draws it red in Mermaid
+  and DOT, and fails `--report --exit-if-changed` on it. The JSON gains a
+  top-level `forbidden` list of `{from, to}`, empty when no import breaks a
+  rule. `schemaVersion` stays 1. A rule without both keys, or with a
+  back-reference (`\1`, `\k<name>`, which Dart reads as another character),
+  is skipped with a warning, or an error under `--strict-config`, and the
+  JSON Schema rejects it. A malformed pattern stops the run with exit 1 (#76,
+  #96, #110, #114)
+* `--diff`, beside `--dry-run` or `--exit-if-changed`, prints a unified diff
+  of each file that would change after the summary, so a failing CI job shows
+  the fix without a local run. Under `--sort-pubspec`, `pubspec.yaml` is
+  diffed too. The diff shows what a write would change: CRLF, a missing final
+  newline (`\ No newline at end of file`) and a byte order mark appear as they
+  are. Paths are project-relative with git's `a/` and `b/` prefixes. The
+  output applies with `patch -p1` or `git apply`, including a file name with
+  a space. `--remove-unused` fixes are not diffed. Without one of the two
+  flags, or beside `--report` or `--doctor`, `--diff` is an error (exit 1)
+  (#77, #97, #101, #102)
+* `--format=github`, beside `--exit-if-changed` or `--dry-run`, keeps the
+  usual output and adds a GitHub Actions annotation for each file that needs
+  sorting (`::error file=<absolute path>,line=1::Imports are not sorted. Run
+  dart run tidy_imports.`). A `pubspec.yaml` that `--sort-pubspec` would
+  reorder gets one too. The runner makes the absolute path relative to the
+  checkout, so a package checked from a subfolder is marked on the right
+  file. With `--dry-run`, the files are marked and the step passes (#78, #99)
+* `--report --format=sarif` writes the findings as a SARIF 2.1.0 log for
+  `github/codeql-action/upload-sarif`, one result on line 1 of a file for
+  each finding. There are four rules: `import-cycle`, `forbidden-import` and
+  `dev-only-import` (errors), and `unreachable-file` (a warning). Unused and
+  test-only dependencies stay out of the log, as they stay out of the exit
+  code. Paths are absolute `file:` URIs, so a package in a subfolder is
+  placed right. `docs/ci.md` has a recipe for this and for `--format=github`.
+  A `--format` outside its mode is an error: `github` with `--report`,
+  `--doctor` or a run that writes, and `sarif` without `--report`.
+  `--format=text`, which was an error without `--report`, is now accepted
+  (#78, #99)
+* `--stdin=<path>` reads a file from stdin and writes it sorted to stdout,
+  writing nothing to disk, for an editor's format on save. The path, saved or
+  not, picks the package, its config, `lib/` and `ignored_files` as the file
+  on disk would, also when it is spelled through a link above the project. A
+  file a run would leave alone (outside the scanned folders, ignored,
+  generated or already sorted) comes back byte for byte, with exit 0. Input
+  that is not UTF-8 comes back unchanged, with `Error: could not read
+  <path>` and exit 1. A file argument, `--report`, `--doctor`,
+  `--exit-if-changed`, `--diff`, `--format`, or a typed `--sort-pubspec` or
+  `--remove-unused` is an error. `sort_pubspec` and `remove_unused` set in
+  the config are skipped. `docs/editors.md` has a VS Code recipe (#80, #100,
+  #104)
+* The library exports what the new flags are built on: `ForbiddenImport`,
+  `ImportGraph.forbidden()`, `unifiedDiff`, `reportSarif`, `githubError`,
+  `walks`, `byteOrderMark` and `rewriteForMove`. `reportJson`, `toMermaid`
+  and `toDot` take `forbidden:`, and `unifiedDiff` takes `renamedTo:` (#96,
+  #97, #99, #100, #129)
+* `--move <from> <to>` moves a Dart file and rewrites every `import`,
+  `export`, `part` and `part of` that points at it, in every file `--report`
+  reads, each target of a conditional import included. A URI keeps the form it
+  was written in: relative stays relative, `package:` stays `package:`, and a
+  file in another package is reached with `package:`. The moved file's own
+  relative URIs are rewritten so they still reach the same files, and the
+  files it touched are sorted with the run's options. A path outside the
+  project, a `<from>` that is not a Dart file the run walks, and a `<to>` that
+  exists or does not end in `.dart` are refused with one `Error:` line, exit 1
+  and nothing written, and so is a file to rewrite that cannot be written.
+  `--dry-run` writes nothing; `--diff` shows each change, the moved file as a
+  git rename that `git apply` replays. It moves one file: no folder, no glob,
+  no path inside YAML. It does not look for a cycle the move creates;
+  `--report` does (#106, #129, #133)
+
+### Bug Fixes
+
+* `filePatterns`, `projectRelative`, `rewrite`, `isGenerated` and
+  `isAppPackage` are exported from `package:tidy_imports/tidy_imports.dart`.
+  The CLI used them, but a library user had to import them from the
+  individual `lib/` files. A test now fails on any public `lib/` name that
+  the barrel leaves out (#95, #105)
+* A file argument given as an absolute path through a link above the project
+  (`$PWD/lib/a.dart`, where `$PWD` is a linked folder) now names that file.
+  It was read as a pattern that matched nothing, so `--exit-if-changed`
+  failed with `no Dart file to check` and a plain run sorted nothing (#104,
+  #100)
+* `--doctor` reads `analyzer: errors: <rule>: false` as off, and `ignore` in
+  any case (`IGNORE`), as the analyzer does. It reported a fight on a lint
+  the analyzer had silenced, `--doctor --exit-if-changed` failed, and
+  `--apply` wrote `flat: true`, which nobody needed (#107, #114)
+* A `tiers` name ending in whitespace, or a blank one, added one more header
+  line on every run once `dart format` had trimmed it, so `--exit-if-changed`
+  never passed. The header is now written trimmed, and an untrimmed one that
+  an earlier version wrote is still read as the tool's own (#108, #114)
+* `--sort-pubspec` sorted a quoted dependency (`"path":`) by its quote
+  character, which put it at the top of the section. That is the order the
+  `sort_pub_dependencies` lint reports, so a pubspec that passed the lint was
+  rewritten into one that fails it. A quoted dependency is now sorted by its
+  name (#112, #114)
+* An empty `test_import_prefixes` entry made every project import a test
+  double, because every file name starts with it. It is now skipped with a
+  warning, or an error under `--strict-config`, and the JSON Schema rejects
+  it (#113, #114)
+* Under `--attach-comments`, a note above a group header took the header
+  along, so the header was written a second time inside the group. A note
+  above a group header is no longer attached. It goes below the block, as
+  `docs/output-shape.md` lists (#115, #119)
+* A group header with a blank line under it, which is what deleting the
+  group's only import leaves, was not read as the tool's own. It was doubled
+  above its import, moved below the block into the code, or left above the
+  code, and `--exit-if-changed` passed. It is now dropped, or written once
+  above its import (#116, #119)
+* An annotation with a `//` note between it and its import stayed behind
+  when the import moved. It then annotated whatever followed the block
+  (`main()`), or nothing, and the file no longer compiled. The annotation and
+  the note now move with the import, with `--attach-comments` on or off. A
+  file that an earlier version already broke this way is not repaired (#117,
+  #119)
+* An annotation separated from its import by a blank line, a `///` line or a
+  `/* */` comment stayed behind when the import moved, and annotated `main()`
+  or whatever followed the block, with `--exit-if-changed` passing. It now
+  moves with the import, and the lines between them are kept as written
+  (#121, #122, #131, #132)
+* Under `--attach-comments`, a `/* */` note right above an import, on one
+  line or several, stayed below the block while a `//` note in the same place
+  moved. It now moves the same way. A doc comment (`///`, `/** */`) is still
+  never attached (#123, #128)
+* `--report` read a `part of` split by a tab, two spaces or a line break
+  (`part\tof`, `part  of`, `part` / `of '…'`) as an import of the file that
+  owns the part. That showed up as a cycle, a finding that fails `--report
+  --exit-if-changed` (#118, #120)
+
+### Docs
+
+* README checked against the CLI; it lists the keys that have no flag (#109)
+* The README opens on a banner, with the demo GIF back at the top (#124)
+
 ## 2.10.1 (2026-12-01)
 
 The pre-commit hooks sort only the staged files, and a test now guards the

@@ -1764,6 +1764,22 @@ int _move(
     );
   }
 
+  // A write refused after the rename left the tree half moved, so every file
+  // to rewrite is opened for writing first, the moved one at its old path.
+  // shortcut: a write that fails past this check (a full disk) still leaves it
+  // half moved; undo the earlier writes and the rename if that shows up.
+  for (final change in changes.values) {
+    if (dryRun || change.after == change.before) continue;
+    try {
+      File('$currentPath/${change.path}')
+          .openSync(mode: FileMode.append)
+          .closeSync();
+    } on FileSystemException catch (e) {
+      fail('could not write ${change.path}: '
+          '${e.osError?.message ?? e.message}, so nothing was moved.');
+    }
+  }
+
   stdout.writeln('┏━━ Moving $from to $to'
       '${dryRun ? ' (dry run — no files will be written)' : ''}');
   if (!dryRun) {
