@@ -310,6 +310,18 @@ Future<void> main(List<String> args) async {
 
   sayIssues(config.issues);
 
+  // Compiled here as well as in _report, so a malformed one stops every mode
+  // before anything is written, not only --report (#153).
+  try {
+    files.compilePatterns(config.reportRoots, 'report_roots entry');
+    for (final rule in config.forbiddenImports) {
+      files.compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
+    }
+  } on FormatException catch (e) {
+    stderr.writeln('Error: ${e.message}');
+    exit(1);
+  }
+
   // `--doctor` judges the configuration — what every future run reads — so it
   // runs before any flag is resolved against it, and touches no Dart file.
   if (doctor) {
@@ -1135,21 +1147,15 @@ int _report(
     return 0;
   }
 
-  // Positional patterns were compiled once already in main(); a bad one has
-  // exited by now, so this cannot throw.
+  // Positional patterns, report_roots and forbidden_imports were compiled
+  // once already in main(); a bad one has exited by now, so none can throw.
   final scopeMatchers = files.filePatterns(currentPath, patterns);
-  final List<RegExp> rootMatchers;
+  final rootMatchers = files.compilePatterns(reportRoots, 'report_roots entry');
   final rules = <(RegExp, RegExp)>[];
-  try {
-    rootMatchers = files.compilePatterns(reportRoots, 'report_roots entry');
-    for (final rule in forbiddenImports) {
-      final [from, to] = files
-          .compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
-      rules.add((from, to));
-    }
-  } on FormatException catch (e) {
-    stderr.writeln('Error: ${e.message}');
-    return 1;
+  for (final rule in forbiddenImports) {
+    final [from, to] = files
+        .compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
+    rules.add((from, to));
   }
 
   // Node names: project-relative, '/'-separated, no leading slash.
