@@ -74,6 +74,26 @@ void main() {
         reason: 'from outside both, the first one still answers',
       );
     });
+
+    test('a nested package named like the root reads its own lib/ (#199)', () {
+      const packages = {'test/fixtures/app': 'app'};
+      String? from(String file) => resolveUri('package:app/a.dart',
+          from: file, packageName: 'app', packages: packages);
+
+      expect(from('test/fixtures/app/lib/main.dart'),
+          'test/fixtures/app/lib/a.dart');
+      expect(from('bin/main.dart'), 'lib/a.dart');
+      expect(
+        rewriteForMove(["import 'package:app/a.dart';"],
+            file: 'test/fixtures/app/lib/main.dart',
+            from: 'lib/a.dart',
+            to: 'lib/b.dart',
+            packageName: 'app',
+            packages: packages),
+        ["import 'package:app/a.dart';"],
+        reason: "the fixture's own a.dart did not move",
+      );
+    });
   });
 
   group('resolveUri edge cases', () {
