@@ -1,8 +1,9 @@
 // Project imports:
-import 'package:tidy_imports/graph.dart';
+import 'package:tidy_imports/src/graph.dart';
 import 'package:tidy_imports/src/version.dart' show packageVersion;
 
-/// Version of the document [reportJson] builds. Bumped only when a field
+/// Version of the document [reportJson] builds, and of the JSON document every
+/// CLI mode writes, which `--report`'s keys go into. Bumped only when a field
 /// changes meaning or goes away; a new field is not a new version.
 const reportSchemaVersion = 1;
 

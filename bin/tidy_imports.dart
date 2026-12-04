@@ -10,18 +10,18 @@ import 'package:tint/tint.dart';
 import 'package:yaml/yaml.dart';
 
 // Project imports:
-import 'package:tidy_imports/args.dart' as local_args;
-import 'package:tidy_imports/config.dart';
-import 'package:tidy_imports/config_edit.dart';
-import 'package:tidy_imports/dependencies.dart';
-import 'package:tidy_imports/diff.dart';
-import 'package:tidy_imports/doctor.dart';
-import 'package:tidy_imports/files.dart' as files;
-import 'package:tidy_imports/graph.dart';
-import 'package:tidy_imports/graph_export.dart';
-import 'package:tidy_imports/pubspec_sort.dart' as pubspec_sort;
-import 'package:tidy_imports/sort.dart' as sort;
+import 'package:tidy_imports/src/args.dart' as local_args;
+import 'package:tidy_imports/src/config.dart';
+import 'package:tidy_imports/src/config_edit.dart';
+import 'package:tidy_imports/src/dependencies.dart';
+import 'package:tidy_imports/src/diff.dart';
+import 'package:tidy_imports/src/doctor.dart';
 import 'package:tidy_imports/src/edit_distance.dart';
+import 'package:tidy_imports/src/files.dart' as files;
+import 'package:tidy_imports/src/graph.dart';
+import 'package:tidy_imports/src/graph_export.dart';
+import 'package:tidy_imports/src/pubspec_sort.dart' as pubspec_sort;
+import 'package:tidy_imports/src/sort.dart' as sort;
 import 'package:tidy_imports/src/version.dart' as version;
 
 Future<void> main(List<String> args) async {
@@ -138,9 +138,8 @@ Future<void> main(List<String> args) async {
         ? mode.json
         : (exitOnChange ? 'check' : (dryRun ? 'dry-run' : 'sort'));
     _json = {
-      // Bumped only when a field changes meaning or goes away, as the
-      // report's is; a new field is not a new version.
-      'schemaVersion': 1,
+      // One version with --report's, whose keys go into this document.
+      'schemaVersion': reportSchemaVersion,
       'tool': version.packageName,
       'version': version.packageVersion,
       'mode': name,
@@ -1337,7 +1336,7 @@ void _add(String key, Object entry) => (_json?[key] as List?)?.add(entry);
 
 /// Puts the keys of `--report`'s [document] into the run's (#135), before
 /// `warnings` and `errors`, which stay last as in every other mode. Both have
-/// `schemaVersion` 1, which keeps its place.
+/// the one [reportSchemaVersion], which keeps its place.
 void _putReport(Map<String, Object?> document) {
   final json = _json!;
   final last = {
@@ -1843,7 +1842,7 @@ Set<String> _roots(
   };
   final flavourMain = RegExp(r'^(?:.*/)?lib/main_[a-z0-9_]+\.dart$');
   for (final path in directives.keys) {
-    final libRoot = graph.libraryRoot(path);
+    final libRoot = libraryRoot(path, graph.packages);
     if (libRoot == null) continue;
     if (flavourMain.hasMatch(path)) roots.add(path);
     // A sub-package's app-ness is unknown; treating it as a library is the
@@ -1905,7 +1904,8 @@ List<_Misplaced> _misplaced(
   final composing = <String, bool>{};
   bool composes(String file) => composing[file] ??= {
         for (final target in graph.edges[file]!)
-          if (graph.libraryRoot(target) == graph.libraryRoot(file) &&
+          if (libraryRoot(target, graph.packages) ==
+                  libraryRoot(file, graph.packages) &&
               (sharedFolder == null || !target.startsWith('$sharedFolder/')))
             featureOf(target),
       }.difference({null, featureOf(file)}).length >
@@ -1929,12 +1929,14 @@ List<_Misplaced> _misplaced(
     final own = featureOf(path);
     if (own == null || roots.contains(path) || !inScope(path)) continue;
     if (sharedFolder != null && path.startsWith('$sharedFolder/')) continue;
-    final root = graph.libraryRoot(path);
+    final root = libraryRoot(path, graph.packages);
     // Tests and files outside a feature use a file wherever it is, and
     // another package uses its public API (#286).
     final users = [
       for (final file in importers[path] ?? const <String>{})
-        if (featureOf(file) != null && graph.libraryRoot(file) == root) file,
+        if (featureOf(file) != null &&
+            libraryRoot(file, graph.packages) == root)
+          file,
     ]..sort();
     // A file that composes other features is left out, or a router sent every
     // page into its own folder (#287), and hid the one feature that does use
@@ -1964,7 +1966,8 @@ List<_Misplaced> _misplaced(
     }
     final at = into == null ? null : '$into${path.substring(own.length)}';
     // A --move out of the file's own lib/ breaks its package (#286).
-    final to = at != null && graph.libraryRoot(at) == root ? at : null;
+    final to =
+        at != null && libraryRoot(at, graph.packages) == root ? at : null;
     // The suggestion must not add a finding.
     bool breaksRule(String to) =>
         users.any((file) => forbids(file, to) && !forbids(file, path)) ||
@@ -2502,7 +2505,7 @@ int _where(
     (found, d) => d.length > found.length && path.startsWith('$d/') ? d : found,
   );
   final name = graph.packages[dir]!;
-  final lib = graph.libraryRoot(path);
+  final lib = libraryRoot(path, graph.packages);
   final uri =
       lib == null ? null : 'package:$name/${path.substring(lib.length)}';
 
@@ -2516,13 +2519,13 @@ int _where(
     int lean(bool Function(String file, String target) counts) {
       var lean = 0;
       for (final MapEntry(key: file, value: uris) in directives.entries) {
-        final own = graph.libraryRoot(file);
+        final own = libraryRoot(file, graph.packages);
         for (final written in uris) {
           final target = resolveUri(written,
               from: file, packageName: packageName, packages: packages);
           if (own == null ||
               target == null ||
-              graph.libraryRoot(target) != own ||
+              libraryRoot(target, graph.packages) != own ||
               !counts(file, target)) {
             continue;
           }
@@ -4109,9 +4112,12 @@ final _tools = <String, _Tool>{
     required: [],
     writes: true,
     args: (a) {
-      final dryRun = [
-        if (a['dry_run'] != false) ...['--dry-run', '--diff']
-      ];
+      // A string "false" ran a dry run without a word.
+      final dryRun = switch (a['dry_run']) {
+        false => const <String>[],
+        null || true => const ['--dry-run', '--diff'],
+        _ => throw const FormatException('"dry_run" must be true or false.'),
+      };
       if (!a.containsKey('moves')) {
         return [
           '--move',

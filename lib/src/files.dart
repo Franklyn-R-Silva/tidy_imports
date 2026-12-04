@@ -41,9 +41,6 @@ const reportDirectories = ['example', 'tool', 'web', 'benchmark', 'hook'];
 /// paths including the leading slash (such as `/apps/mobile/lib/main.dart`).
 /// An empty list keeps the standard walk. Links, hidden directories and package
 /// build output stay excluded even when an inclusion pattern matches them.
-/// The walk for them starts in the [includeFrom] folders, the root by default:
-/// a caller that knows where its patterns lead walks less, and a folder
-/// elsewhere that cannot be listed does not fail the run (#103).
 ///
 /// Positional [args] are treated as regular expressions matched against the
 /// same project-relative path (#65): matched against the absolute path, a
@@ -55,7 +52,6 @@ Map<String, File> dartFiles(
   List<String> args, {
   List<String> extraDirectories = const [],
   List<String> includeFiles = const [],
-  List<String> includeFrom = const [''],
   List<String> members = const [],
   bool wholePackages = false,
 }) {
@@ -83,9 +79,7 @@ Map<String, File> dartFiles(
   // Inclusions add files outside the standard directories (issue #24).
   // Reuse the existing walk so hidden directories and build output stay out.
   if (includeMatchers.isNotEmpty) {
-    for (final entity in [
-      for (final dir in includeFrom) ..._readDir(currentPath, dir),
-    ]) {
+    for (final entity in _readDir(currentPath, '')) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (includeMatchers.any((m) => m.hasMatch(relative(entity.path)))) {
         dartFiles[entity.path] = entity;

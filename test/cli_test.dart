@@ -4,14 +4,13 @@ library;
 // Dart imports:
 import 'dart:convert';
 import 'dart:io';
-import 'dart:mirrors'; // ignore: deprecated_member_use
 import 'dart:typed_data';
 
 // Package imports:
 import 'package:test/test.dart';
 
 // Project imports:
-import 'package:tidy_imports/files.dart' show rewrite;
+import 'package:tidy_imports/src/files.dart' as files;
 import 'package:tidy_imports/tidy_imports.dart' as tidy;
 
 /// End-to-end tests for `bin/tidy_imports.dart`.
@@ -283,7 +282,7 @@ tidy_imports:
       final included = at('apps/main.dart');
       at('unselected/main.dart');
       for (final root in [temp.path, '${temp.path}/']) {
-        final discovered = tidy.dartFiles(
+        final discovered = files.dartFiles(
           root,
           [],
           extraDirectories: ['tool'],
@@ -297,7 +296,7 @@ tidy_imports:
             included.resolveSymbolicLinksSync(),
           ]),
         );
-        final filtered = tidy.dartFiles(
+        final filtered = files.dartFiles(
           root,
           ['apps/'],
           extraDirectories: ['tool'],
@@ -314,8 +313,8 @@ tidy_imports:
         File('${root.path}/$path').createSync(recursive: true);
       }
       List<String> matched(String pattern) => [
-            for (final file in tidy.dartFiles(root.path, [pattern]).keys)
-              tidy.toPosix(file).split('/').last,
+            for (final file in files.dartFiles(root.path, [pattern]).keys)
+              files.toPosix(file).split('/').last,
           ];
 
       expect(matched('test'), ['b_test.dart'],
@@ -2797,47 +2796,47 @@ ignored_files:
   test('a write that fails partway puts the old bytes back (#62)', () {
     final disk = _FullDisk(utf8.encode('original'));
 
-    expect(() => rewrite(disk, 'sorted'), throwsA(isA<FileSystemException>()));
+    expect(() => files.rewrite(disk, 'sorted'),
+        throwsA(isA<FileSystemException>()));
     expect(utf8.decode(disk.bytes), 'original');
   });
 
-  // bin/ reaches lib/ through direct imports, so a name the barrel leaves out
-  // never fails a build: five drifted out of it unnoticed (#95).
-  test('the barrel exports every public name in lib/ (#95)', () {
-    // shortcut: dart:mirrors is deprecated since Dart 3.14 but still runs in
-    // the VM; read lib/ with package:analyzer if a release removes it.
-    final libraries = currentMirrorSystem().libraries;
-    final barrel =
-        libraries[Uri.parse('package:tidy_imports/tidy_imports.dart')]!;
+  // The barrel is the public API, and docs/library-api.md says what is in it:
+  // a name in one and not the other fails (#95, #328). Everything else lives
+  // in lib/src/, which bin/ imports directly.
+  test('the barrel exports what docs/library-api.md documents, no more', () {
+    final barrel = File('lib/tidy_imports.dart').readAsStringSync();
+    final exports =
+        RegExp(r"^export '[^']+'(\s+show\s+([^;]+))?;", multiLine: true)
+            .allMatches(barrel)
+            .toList();
+    expect(exports, isNotEmpty);
+    expect([
+      for (final e in exports)
+        if (e[1] == null) e[0]
+    ], isEmpty, reason: 'an export without show makes every name in it public');
     final shown = {
-      for (final export in barrel.libraryDependencies)
-        if (export.isExport)
-          export.targetLibrary!.uri: {
-            for (final combinator in export.combinators)
-              ...combinator.identifiers.map(MirrorSystem.getName),
-          },
+      for (final e in exports)
+        for (final name in e[2]!.split(',')) name.trim(),
     };
-    final missing = <String>[];
-    for (final file in Directory('lib').listSync().whereType<File>()) {
-      final name = file.uri.pathSegments.last;
-      // The help and version output print and exit: the CLI's, not a library's.
-      if (name == 'args.dart' || name == 'tidy_imports.dart') continue;
-      final uri = Uri.parse('package:tidy_imports/$name');
-      final library = libraries[uri];
-      if (library == null) {
-        missing.add('$name, which the barrel does not export');
-        continue;
-      }
-      for (final symbol in library.declarations.keys) {
-        final declared = MirrorSystem.getName(symbol);
-        if (!declared.startsWith('_') &&
-            !(shown[uri]?.contains(declared) ?? false)) {
-          missing.add('$name: $declared');
-        }
-      }
-    }
+    // The first cell of each table row: `name(…)`, `Type.member(…)`.
+    final page = File('docs/library-api.md').readAsStringSync();
+    final documented = {
+      for (final row
+          in RegExp(r'^\| (.+?) \|', multiLine: true).allMatches(page))
+        for (final name in RegExp(r'`([A-Za-z_]\w*)').allMatches(row[1]!))
+          name[1]!,
+    };
 
-    expect(missing, isEmpty);
+    expect(shown, documented);
+    expect(
+      [
+        for (final entry in Directory('lib').listSync())
+          entry.uri.pathSegments.lastWhere((segment) => segment.isNotEmpty)
+      ]..sort(),
+      ['src', 'tidy_imports.dart'],
+      reason: 'a library beside the barrel is public too',
+    );
   });
 
   test('--sort-pubspec and --doctor --apply keep a byte order mark (#54)', () {
@@ -3040,6 +3039,7 @@ ignored_files:
         move,
         batch,
         both,
+        stringly,
         sort
       ] = await session([
         {
@@ -3084,6 +3084,11 @@ ignored_files:
             ['lib/z.dart', 'lib/core/z.dart'],
           ],
           'from': 'lib/z.dart',
+        }),
+        call(16, 'move_files', {
+          'from': 'lib/z.dart',
+          'to': 'lib/core/z.dart',
+          'dry_run': 'false',
         }),
         call(8, 'sort_imports', {}),
       ]);
@@ -3166,6 +3171,13 @@ ignored_files:
         'isError': true,
       });
       expect(scratch(), scratchBefore, reason: 'the --moves file is deleted');
+      // A string ran a dry run, never the move asked for.
+      expect(stringly['result'], {
+        'content': [
+          {'type': 'text', 'text': '"dry_run" must be true or false.'}
+        ],
+        'isError': true,
+      });
 
       expect((sort['result'] as Map)['isError'], false);
       expect(libFile('main.dart').readAsStringSync(), sorted);
@@ -3554,22 +3566,22 @@ tidy_imports:
       } on FileSystemException {
         // Windows only lets an elevated or developer-mode shell make a link.
       }
-      final root = tidy.toPosix(temp.path);
+      final root = files.toPosix(temp.path);
       final found = {
-        for (final key in tidy
+        for (final key in files
             .dartFiles(temp.path, [], includeFiles: include, members: members)
             .keys)
-          tidy.toPosix(key).substring(root.length + 1),
+          files.toPosix(key).substring(root.length + 1),
       };
 
       for (final path in paths) {
         expect(
-          tidy.walks(temp.path, path, includeFiles: include, members: members),
+          files.walks(temp.path, path, includeFiles: include, members: members),
           found.contains(path),
           reason: path,
         );
       }
-      expect(tidy.walks(temp.path, 'lib/not/saved.dart'), isTrue);
+      expect(files.walks(temp.path, 'lib/not/saved.dart'), isTrue);
       expect(
         found,
         containsAll([

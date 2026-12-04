@@ -5,9 +5,9 @@ import 'dart:convert';
 import 'package:test/test.dart';
 
 // Project imports:
-import 'package:tidy_imports/graph.dart';
-import 'package:tidy_imports/graph_export.dart';
-import 'package:tidy_imports/sort.dart';
+import 'package:tidy_imports/src/graph.dart';
+import 'package:tidy_imports/src/graph_export.dart';
+import 'package:tidy_imports/src/sort.dart';
 
 void main() {
   group('resolveUri', () {
@@ -84,10 +84,9 @@ void main() {
           'test/fixtures/app/lib/a.dart');
       expect(from('bin/main.dart'), 'lib/a.dart');
       expect(
-        rewriteForMove(["import 'package:app/a.dart';"],
+        rewriteForMoves(["import 'package:app/a.dart';"],
             file: 'test/fixtures/app/lib/main.dart',
-            from: 'lib/a.dart',
-            to: 'lib/b.dart',
+            moves: {'lib/a.dart': 'lib/b.dart'},
             packageName: 'app',
             packages: packages),
         ["import 'package:app/a.dart';"],
@@ -112,10 +111,9 @@ void main() {
       expect(from('packages/foo/lib/main.dart'), 'packages/foo/lib/a.dart');
       expect(from('lib/main.dart'), 'packages/foo/lib/a.dart');
       expect(
-        rewriteForMove(["import 'package:foo/a.dart';"],
+        rewriteForMoves(["import 'package:foo/a.dart';"],
             file: 'packages/foo/test/fixtures/foo/lib/main.dart',
-            from: 'packages/foo/lib/a.dart',
-            to: 'packages/foo/lib/b.dart',
+            moves: {'packages/foo/lib/a.dart': 'packages/foo/lib/b.dart'},
             packageName: 'app',
             packages: packages),
         ["import 'package:foo/a.dart';"],
@@ -282,7 +280,7 @@ void main() {
           'app',
           packages: {'packages/core': 'core'});
 
-      expect(graph.libraryRoot('packages/core/lib/src/dead.dart'),
+      expect(libraryRoot('packages/core/lib/src/dead.dart', graph.packages),
           'packages/core/lib/');
       expect(
         graph.unreachable(
@@ -428,53 +426,6 @@ void main() {
     });
   });
 
-  group('unreferenced', () {
-    test('reports a file nothing imports', () {
-      final graph = ImportGraph.build({
-        'lib/main.dart': ['used.dart'],
-        'lib/used.dart': [],
-        'lib/dead.dart': [],
-      }, 'app');
-
-      expect(graph.unreferenced(roots: {'lib/main.dart'}), ['lib/dead.dart']);
-    });
-
-    test('never reports a root', () {
-      final graph = ImportGraph.build({
-        'lib/main.dart': [],
-      }, 'app');
-
-      expect(graph.unreferenced(roots: {'lib/main.dart'}), isEmpty);
-    });
-
-    test('a barrel keeps what it exports alive', () {
-      final graph = ImportGraph.build({
-        'lib/app.dart': ['src/foo.dart'],
-        'lib/src/foo.dart': [],
-      }, 'app');
-
-      expect(graph.unreferenced(roots: {'lib/app.dart'}), isEmpty);
-    });
-
-    test('a part keeps its generated file alive', () {
-      final graph = ImportGraph.build({
-        'lib/model.dart': ['model.g.dart'],
-        'lib/model.g.dart': [],
-      }, 'app');
-
-      expect(graph.unreferenced(roots: {'lib/model.dart'}), isEmpty);
-    });
-
-    test('ignores files outside lib/, which are entry points', () {
-      final graph = ImportGraph.build({
-        'bin/tool.dart': [],
-        'test/a_test.dart': [],
-      }, 'app');
-
-      expect(graph.unreferenced(roots: const {}), isEmpty);
-    });
-  });
-
   group('directiveUris', () {
     test('reads import, export and part', () {
       final uris = directiveUris([
@@ -592,7 +543,7 @@ void main() {
     });
   });
 
-  group('rewriteForMove (#106)', () {
+  group('rewriteForMoves, one move (#106)', () {
     List<String> move(
       List<String> lines, {
       required String file,
@@ -600,10 +551,9 @@ void main() {
       String to = 'lib/core/user.dart',
       Map<String, String> packages = const {},
     }) =>
-        rewriteForMove(lines,
+        rewriteForMoves(lines,
             file: file,
-            from: from,
-            to: to,
+            moves: {from: to},
             packageName: 'app',
             packages: packages);
 

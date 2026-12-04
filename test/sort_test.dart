@@ -2,7 +2,7 @@
 import 'package:test/test.dart';
 
 // Project imports:
-import 'package:tidy_imports/sort.dart';
+import 'package:tidy_imports/src/sort.dart';
 
 const packageName = 'tidy_imports_test';
 

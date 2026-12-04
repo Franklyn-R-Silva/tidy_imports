@@ -6,7 +6,7 @@ import 'dart:math';
 import 'package:test/test.dart';
 
 // Project imports:
-import 'package:tidy_imports/sort.dart';
+import 'package:tidy_imports/src/sort.dart';
 
 void main() {
   group('multi-line directives', () {
