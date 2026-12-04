@@ -56,6 +56,7 @@ you type still win over both.
 | — | `ignored_files` | `[]` | Regexes on the project-relative path: files never sorted nor reported |
 | — | `report_roots` | `[]` | [Extra entry points](import-graph.md#what-counts-as-an-entry-point) for `--report` |
 | `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report` |
+| — | `shared_folder` | none | Where `--report` suggests moving [a file several features import](import-graph.md#files-in-another-features-folder), such as `lib/core`: a path from the project root, a `/` at either end dropped |
 | — | `forbidden_imports` | `[]` | [Imports `--report` treats as findings](import-graph.md#imports-a-rule-forbids): `from` and `to` regexes on the project-relative path |
 | — | `ignored_dependencies` | `[]` | [Dependencies `--report` never flags](import-graph.md#checking-imports-against-pubspecyaml) |
 
@@ -69,13 +70,16 @@ Run modes — these describe one invocation and have no config key:
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
 | `--apply` | With `--doctor`: write the keys it suggests |
 | `--report` | [Read the import graph](import-graph.md). Writes nothing |
-| `--format=<text\|mermaid\|dot\|json\|sarif\|github>` | With `--report`: the output format, `github` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request). With any other run but `--stdin`: `json` prints [one JSON document](ci.md#json-for-scripts-and-agents) instead of the text |
+| `--format=<text\|mermaid\|dot\|json\|sarif\|github\|paths>` | With `--report`: the output format, `github` and `paths` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request). With `--affected`: `paths` prints one test per line. With any other run but `--stdin`: `json` prints [one JSON document](ci.md#json-for-scripts-and-agents) instead of the text |
 | `--stdin=<path>` | Read the file at `<path>` from stdin, write it sorted to stdout, write nothing to disk — [for format on save](editors.md#format-on-save) |
 | `--where <uri-or-path>` | [The file a `package:` URI names](getting-started.md#finding-a-file-and-the-import-that-reaches-it), or a path's `package:` URI, with its package. Writes nothing |
 | `--from <file>` | With `--where`: read a relative URI from `<file>`, or print the import `<file>` needs to reach the path |
-| `--move <from> <to>` | [Move a Dart file](getting-started.md#moving-a-file) and rewrite every import, export and part that points at it, then sort the files it touched. With `--dry-run` (and `--diff`), write nothing |
+| `--move <from> <to>` | [Move a Dart file or a folder](getting-started.md#moving-a-file) and rewrite every import, export and part that points at it, then sort the files it touched. With `--dry-run` (and `--diff`), write nothing |
+| `--moves <file>` | [Several moves in one run](getting-started.md#several-moves-at-once---moves), all or nothing: one `<from> <to>` pair a line, `#` for a comment, `-` for stdin |
 | `--deps <path>...` | [One file's neighbourhood](import-graph.md#one-file---deps): the project files and packages it imports, the files that import it, the tests that reach it and its cycle. Writes nothing |
 | `--depth=<n\|all>` | With `--deps`: how many steps it follows imports and importers. Default `1`; `all` goes to the end |
+| `--affected <path>...` | [The tests a change reaches](import-graph.md#the-tests-a-change-reaches---affected), each with the reason, for the changed files given as paths from the project root. Writes nothing |
+| `--since=<git-ref>` | With `--affected`: read the changed files from git instead, everything since the commit `<git-ref>` and `HEAD` share, uncommitted and untracked files included |
 | `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where` and `--move` as tools. Takes no other option |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |
@@ -113,6 +117,7 @@ tidy_imports:
   report_roots:
     - /lib/app/bootstrap\.dart
   feature_depth: 1
+  shared_folder: lib/core    # where code several features import goes
   forbidden_imports:
     - from: /domain/         # no file under domain/
       to: /data/             # imports one under data/

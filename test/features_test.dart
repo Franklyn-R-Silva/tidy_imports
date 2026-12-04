@@ -877,6 +877,16 @@ include_files:
       expect(config.issues.single, contains('feature_depth'));
     });
 
+    test('shared_folder is a path from the root, its slashes dropped', () {
+      String? read(String value) =>
+          TidyConfig.fromYaml(loadYaml('shared_folder: $value')).sharedFolder;
+
+      expect(read('lib/core'), 'lib/core');
+      expect(read('/lib/core/'), 'lib/core');
+      expect(read('/'), isNull);
+      expect(read("''"), isNull);
+    });
+
     test('a negative group_project_by_folder_depth is reported, not obeyed',
         () {
       final config = TidyConfig.fromYaml(
@@ -1377,6 +1387,7 @@ report_roots:
 ignored_dependencies:
   - flutter_native_splash
 feature_depth: 2
+shared_folder: lib/core
 forbidden_imports:
   - from: /domain/
     to: /data/
