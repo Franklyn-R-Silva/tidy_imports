@@ -1920,6 +1920,46 @@ tidy_imports:
       ]);
     });
 
+    test('a --move never leaves the package the file is in (#286)', () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('name: shop\n'
+          'workspace:\n  - packages/core\n'
+          'tidy_imports:\n'
+          '  feature_depth: 2\n'
+          '  shared_folder: lib/core\n');
+      libFile('main.dart').writeAsStringSync(
+          "import 'features/cart/cart_page.dart';\nvoid main() {}\n");
+      // The app uses the member's file: that is the member's API, not a
+      // file of the app's cart feature.
+      at('lib/features/cart/cart_page.dart')
+          .writeAsStringSync("import 'package:shop_core/src/cart/cart.dart';\n");
+      at('packages/core/pubspec.yaml')
+          .writeAsStringSync('name: shop_core\nresolution: workspace\n');
+      at('packages/core/lib/shop_core.dart')
+          .writeAsStringSync("export 'src/cart/cart.dart';\n"
+              "export 'src/pay/pay.dart';\n");
+      at('packages/core/lib/src/cart/cart.dart')
+          .writeAsStringSync("import '../money/money.dart';\n");
+      at('packages/core/lib/src/pay/pay.dart')
+          .writeAsStringSync("import '../money/money.dart';\n");
+      // Shared in the member, but lib/core is the app's.
+      at('packages/core/lib/src/money/money.dart')
+          .writeAsStringSync('class Money {}\n');
+
+      final json = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect(json['misplaced'], [
+        {
+          'path': 'packages/core/lib/src/money/money.dart',
+          'rule': 'shared',
+          'suggestedPath': null,
+          'importers': [
+            'packages/core/lib/src/cart/cart.dart',
+            'packages/core/lib/src/pay/pay.dart',
+          ],
+        },
+      ]);
+    });
+
     group('forbidden_imports', () {
       void writeLayers({String to = '/data/'}) {
         File('${temp.path}/pubspec.yaml').writeAsStringSync('''

@@ -1802,8 +1802,8 @@ Set<String> _roots(
 /// A file `--report` finds in another feature's folder (#139): [rule] is
 /// `elsewhere` or `shared`, [features] the last folder of each feature whose
 /// files import it, and [suggestedPath] where `--move` should take it, null
-/// for a shared file when no `shared_folder` is set and when the path is
-/// taken.
+/// for a shared file when no `shared_folder` is set, when the path is taken
+/// and when it is outside the file's own `lib/`.
 typedef _Misplaced = ({
   String path,
   String rule,
@@ -1816,7 +1816,8 @@ typedef _Misplaced = ({
 /// that no file of its own feature imports and files of exactly one other
 /// feature do (`elsewhere`: the same path under that feature), and one that
 /// files of two or more other features import (`shared`: the same path under
-/// [sharedFolder], when it is set). Left out: [roots], files out of
+/// [sharedFolder], when it is set). Only importers in the file's own `lib/`
+/// count. Left out: [roots], files out of
 /// [inScope], files outside every feature, generated files, a barrel that
 /// only exports, a move one of [rules] would newly forbid, and a file in one
 /// of [cycles] with files of the folder it would move into. A part is left
@@ -1858,10 +1859,12 @@ List<_Misplaced> _misplaced(
     final own = featureOf(path);
     if (own == null || roots.contains(path) || !inScope(path)) continue;
     if (sharedFolder != null && path.startsWith('$sharedFolder/')) continue;
-    // Tests and files outside a feature use a file wherever it is.
+    final root = graph.libraryRoot(path);
+    // Tests and files outside a feature use a file wherever it is, and
+    // another package uses its public API (#286).
     final users = [
       for (final file in importers[path] ?? const <String>{})
-        if (featureOf(file) != null) file,
+        if (featureOf(file) != null && graph.libraryRoot(file) == root) file,
     ]..sort();
     final features = {for (final file in users) featureOf(file)!};
     final others = features.difference({own});
@@ -1883,7 +1886,9 @@ List<_Misplaced> _misplaced(
         (cycleOf[path] ?? const []).any((file) => file.startsWith('$into/'))) {
       continue;
     }
-    final to = into == null ? null : '$into${path.substring(own.length)}';
+    final at = into == null ? null : '$into${path.substring(own.length)}';
+    // A --move out of the file's own lib/ breaks its package (#286).
+    final to = at != null && graph.libraryRoot(at) == root ? at : null;
     // The suggestion must not add a finding.
     bool breaksRule(String to) =>
         users.any((file) => forbids(file, to) && !forbids(file, path)) ||

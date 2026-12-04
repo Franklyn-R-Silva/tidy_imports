@@ -141,10 +141,13 @@ both warnings:
 
 When a file already sits at that path, or an earlier line of the report moves
 another file there, the file is only named too: `--move` never writes over a
-file.
+file. So is a file whose path there is outside its own `lib/`, such as a
+workspace member's file and the root's `shared_folder`: the move would break
+the member's imports.
 
-Only importers inside a feature count: a test, `lib/main.dart` or another
-file directly in `lib/` uses a file wherever it is. There is no minimum number
+Only importers inside a feature of the file's own `lib/` count: a test,
+`lib/main.dart` or another file directly in `lib/` uses a file wherever it
+is, and another package uses it as that package's API. There is no minimum number
 of importers. Never named: entry points (and so a library package's public
 files), files outside every feature, generated files, `ignored_files`, a
 barrel that only exports, and a file whose move would add an import a
@@ -367,7 +370,7 @@ dart run tidy_imports --report --format=json > imports.json
   "misplaced": [{
     "path": "lib/features/cart/promo_banner.dart",
     "rule": "elsewhere",           // or "shared"
-    "suggestedPath": "lib/features/checkout/promo_banner.dart",  // null: shared with no shared_folder, or the path is taken
+    "suggestedPath": "lib/features/checkout/promo_banner.dart",  // null: shared with no shared_folder, the path is taken, or outside its lib/
     "importers": ["lib/features/checkout/checkout_page.dart"]
   }],
   "metrics": {
