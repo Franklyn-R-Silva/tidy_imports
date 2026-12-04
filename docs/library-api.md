@@ -7,9 +7,13 @@ or they return data. That is what makes them usable from your own script, a
 code generator, or an editor extension.
 
 ```dart
+import 'dart:io';
+
 import 'package:tidy_imports/tidy_imports.dart';
 
 void main() {
+  final source = File('lib/main.dart').readAsStringSync();
+
   // One entry per line, without the empty one after the final newline.
   final lines = source.split('\n');
   if (lines.last.isEmpty) lines.removeLast();
@@ -98,7 +102,7 @@ sortImports(source.split('\n'), 'my_app',
 | `resolveUri(uri, from:, packageName:, packages:)` | One URI to a project-relative path, or `null` when it points outside |
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)` | The JSON document, as a map, with `reportSchemaVersion` |
-| `reportSarif(graph, cycles:, unreachable:, devOnly:, misplaced:)` | The findings as a SARIF 2.1.0 log, as a map, for GitHub code scanning |
+| `reportSarif(graph, root:, cycles:, unreachable:, {forbidden, devOnly, misplaced})` | The findings as a SARIF 2.1.0 log, as a map, for GitHub code scanning |
 | `githubError(file, message)` | One GitHub Actions `::error` annotation on line 1 of `file`, escaped |
 | `auditDependencies(pubspec, directivesByFile:, …)` | Unused, dev-only and test-only dependencies, as a `DependencyAudit` |
 | `isAppPackage(pubspec, files)` | Whether the package is an app (`publish_to: none` or a `lib/main.dart`) — what the audit and the dead-file roots decide from |
