@@ -331,6 +331,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--dry-run` · `--exit-if-changed` · `--diff` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) · show the change as a diff |
 | `--format=json` | Any run but `--stdin`: [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents) on stdout instead of the text, for a script or an agent |
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
+| `--where <uri-or-path>` · `--from <file>` | The file a `package:` URI names, or a path's `package:` URI · the import `<file>` needs to reach it |
 | `--move <from> <to>` · `--moves <file>` | Move a Dart file or a folder and rewrite every import, export and part that points at it · many moves in one run, one pair a line |
 | `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
@@ -369,7 +370,7 @@ Every check reads the whole project and names **every** problem before exiting
 never a stack trace. Add `--format=github` to the sort check and GitHub marks
 each unsorted file in the pull request; `--report --format=sarif` sends the
 findings to code scanning. A script or an AI agent adds `--format=json` to a
-sort, a check, `--move`, `--doctor` or `--deps`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
+sort, a check, `--move`, `--doctor`, `--deps` or `--where`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
 instead of the text.
 
 ```yaml
@@ -486,7 +487,7 @@ Both rewrite only your own package's imports, and only under `lib/`.
 Packages under `packages/` and those the root pubspec's `workspace:` lists are
 scanned on their own, each through the standard folders under its own root, as
 a run inside it would be; a missing `pubspec.lock` is fine, and `include_files`
-adds folders kept anywhere else —
+adds folders kept anywhere else, walked whole from the root —
 [details](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#monorepos-and-pub-workspaces).
 Each file is sorted as the package of the nearest `pubspec.yaml` above it, so
 inside `packages/core/` a `package:core/…` import is a Project import. A

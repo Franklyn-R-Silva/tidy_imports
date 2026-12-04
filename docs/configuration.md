@@ -71,6 +71,8 @@ Run modes — these describe one invocation and have no config key:
 | `--report` | [Read the import graph](import-graph.md). Writes nothing |
 | `--format=<text\|mermaid\|dot\|json\|sarif\|github>` | With `--report`: the output format, `github` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request). With any other run but `--stdin`: `json` prints [one JSON document](ci.md#json-for-scripts-and-agents) instead of the text |
 | `--stdin=<path>` | Read the file at `<path>` from stdin, write it sorted to stdout, write nothing to disk — [for format on save](editors.md#format-on-save) |
+| `--where <uri-or-path>` | [The file a `package:` URI names](getting-started.md#finding-a-file-and-the-import-that-reaches-it), or a path's `package:` URI, with its package. Writes nothing |
+| `--from <file>` | With `--where`: read a relative URI from `<file>`, or print the import `<file>` needs to reach the path |
 | `--move <from> <to>` | [Move a Dart file or a folder](getting-started.md#moving-a-file) and rewrite every import, export and part that points at it, then sort the files it touched. With `--dry-run` (and `--diff`), write nothing |
 | `--moves <file>` | [Several moves in one run](getting-started.md#several-moves-at-once---moves), all or nothing: one `<from> <to>` pair a line, `#` for a comment, `-` for stdin |
 | `--deps <path>...` | [One file's neighbourhood](import-graph.md#one-file---deps): the project files and packages it imports, the files that import it, the tests that reach it and its cycle. Writes nothing |
@@ -138,7 +140,11 @@ the same reason.
 replaces or narrows them. Once set, the walk starts at the project root and
 still skips links, hidden directories and a package's `build/` output. It
 takes every file an entry matches, a sub-package's `tool/` or `example/` too,
-which the standard walk leaves alone.
+which the standard walk leaves alone. So a package `include_files` brings in is
+walked whole from the root, while a run inside that package checks only its
+standard folders: the two runs can differ. To check a package the same way
+from both, list it under the root pubspec's
+[`workspace:`](getting-started.md#monorepos-and-pub-workspaces) instead.
 `ignored_files` wins over it, and a positional pattern narrows the combined
 set. A malformed regex stops the run before anything is written, with or
 without `--strict-config`.
