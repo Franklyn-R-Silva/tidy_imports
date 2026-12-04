@@ -325,6 +325,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--doctor` · `--apply` | Check the config against your lints · write the fixes |
 | `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT, JSON or SARIF · feature size |
 | `--dry-run` · `--exit-if-changed` · `--diff` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) · show the change as a diff |
+| `--format=json` | Any run but `--stdin`: [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents) on stdout instead of the text, for a script or an agent |
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
 | `--move <from> <to>` | Move a Dart file and rewrite every import, export and part that points at it |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
@@ -362,7 +363,9 @@ Every check reads the whole project and names **every** problem before exiting
 `1`, so one run shows everything to fix. Every user error is one line on stderr,
 never a stack trace. Add `--format=github` to the sort check and GitHub marks
 each unsorted file in the pull request; `--report --format=sarif` sends the
-findings to code scanning.
+findings to code scanning. A script or an AI agent adds `--format=json` to a
+sort, a check, `--move` or `--doctor`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
+instead of the text.
 
 ```yaml
 # .pre-commit-config.yaml
@@ -389,7 +392,7 @@ The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 | [Cleaning up](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/cleanup.md) | Duplicates, unused imports, `pubspec.yaml` |
 | [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md) | Cycles, forbidden imports, dead files, dependencies, coupling, Mermaid / DOT / JSON / SARIF |
 | [Tricky imports](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/tricky-imports.md) | Multi-line, conditional and commented directives |
-| [CI](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md) | GitHub Actions, exit codes, pull request annotations, pre-commit |
+| [CI](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md) | GitHub Actions, exit codes, JSON for scripts and agents, pull request annotations, pre-commit |
 | [Editors, git hooks and melos](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/editors.md) | VS Code, format on save, Android Studio / IntelliJ, lefthook, melos |
 | [Using it as a library](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/library-api.md) | The pure functions behind the CLI |
 
