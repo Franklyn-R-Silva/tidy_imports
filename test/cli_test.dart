@@ -3370,6 +3370,12 @@ tidy_imports:
       (['--where', 'lib/core/user.dart', 'lib/a.dart'], 'a file argument'),
       (['--where', 'lib/core/user.dart', '--flat'], 'does not take --flat'),
       (['--where', 'lib/core/user.dart', '--report'], 'does not take --report'),
+      // A folder read as a file gave '../core/user.dart', wrong in it (#247).
+      for (final folder in ['lib/features/auth', 'lib/features/new/'])
+        (
+          ['--where', 'lib/core/user.dart', '--from', folder],
+          'Error: --from takes a file, and $folder is a folder.',
+        ),
     ]) {
       test('refuses ${args.join(' ')}', () {
         final result = run(args);

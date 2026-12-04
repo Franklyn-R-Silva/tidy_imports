@@ -2201,6 +2201,16 @@ int _where(
         'outside it.');
     return 1;
   }
+  // Read as a file, a folder's last name stood for a file in the folder
+  // above, and the directive was wrong in every file of it (#247).
+  if (from != null &&
+      (RegExp(r'[/\\]$').hasMatch(fromArg!) ||
+          FileSystemEntity.isDirectorySync('$currentPath/$from'))) {
+    _error('--from takes a file, and $fromArg is a folder. Name the file the '
+        'directive goes in; a new one works too '
+        '(${from.isEmpty ? '' : '$from/'}new.dart).');
+    return 1;
+  }
 
   final asPath = query.startsWith('package:')
       ? null
