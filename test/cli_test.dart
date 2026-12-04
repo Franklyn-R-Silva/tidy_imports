@@ -3230,7 +3230,7 @@ tidy_imports:
         // Read-only, as the test needs.
       }
       at('moves.txt',
-          'lib/a.dart lib/x/a.dart\nlib/locked/b.dart lib/b.dart\n');
+          'lib/a.dart lib/x/y/a.dart\nlib/locked/b.dart lib/b.dart\n');
 
       final result = run(['--moves', 'moves.txt']);
 
@@ -3238,7 +3238,15 @@ tidy_imports:
       expect(result.stderr,
           startsWith('Error: could not move lib/locked/b.dart to lib/b.dart'));
       expect(at('lib/a.dart').readAsStringSync(), 'class A {}\n');
-      expect(at('lib/x/a.dart').existsSync(), isFalse);
+      // The folders made for the first move go too, or a later move to
+      // lib/x is refused as existing (#240).
+      expect(Directory('${temp.path}/lib/x').existsSync(), isFalse);
+
+      // One move: the folder made for <to> before its own rename failed.
+      final single = run(['--move', 'lib/locked/b.dart', 'lib/new/b.dart']);
+
+      expect(single.exitCode, 1);
+      expect(Directory('${temp.path}/lib/new').existsSync(), isFalse);
     }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
   });
 
