@@ -3885,6 +3885,23 @@ tidy_imports:
       ]);
     });
 
+    test('--moves - says stdin that is not UTF-8 cannot be read (#284)',
+        () async {
+      final process = await Process.start(
+        Platform.resolvedExecutable,
+        ['run', cli, '--moves', '-'],
+        workingDirectory: temp.path,
+      );
+      final stderr = process.stderr.transform(utf8.decoder).join();
+      final stdout = process.stdout.drain<void>();
+      process.stdin.add([...utf8.encode('lib/a.dart '), 0xFF, 0xFE, 0x0A]);
+      await process.stdin.close();
+
+      expect(await process.exitCode, 1);
+      await stdout;
+      expect(await stderr, startsWith('Error: could not read stdin: '));
+    });
+
     test('--doctor lists each mismatch, and --apply the file it wrote', () {
       File('${temp.path}/analysis_options.yaml')
           .writeAsStringSync('linter:\n  rules:\n    - directives_ordering\n');

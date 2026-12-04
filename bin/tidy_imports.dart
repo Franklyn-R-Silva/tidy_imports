@@ -3367,14 +3367,19 @@ List<(String, String)> _readMoves(String arg) {
   try {
     lines = arg == '-'
         ? [
-            for (var line = stdin.readLineSync();
+            // UTF-8, as a file is read, whatever the console's code page.
+            for (var line = stdin.readLineSync(encoding: utf8);
                 line != null;
-                line = stdin.readLineSync())
+                line = stdin.readLineSync(encoding: utf8))
               line,
           ]
         : File(arg).readAsLinesSync();
   } on FileSystemException catch (e) {
     _error('could not read $name: ${e.osError?.message ?? e.message}');
+    exit(1);
+  } on FormatException catch (e) {
+    // stdin that is not UTF-8 (#284); a file's is a FileSystemException.
+    _error('could not read $name: ${e.message}');
     exit(1);
   }
   final pairs = <(String, String)>[];
