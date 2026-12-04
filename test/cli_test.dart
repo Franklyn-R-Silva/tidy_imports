@@ -2669,6 +2669,41 @@ ignored_files:
       expect(rootSkip.readAsStringSync(), sorted,
           reason: 'a sub-package pattern says nothing about the root');
     });
+
+    test('its include_files match the path from the sub-package root (#324)',
+        () {
+      at('packages/core/tidy_imports.yaml', 'include_files:\n  - ^/tool/\n');
+      at('packages/core/lib/a.dart', grouped);
+      final tool = at('packages/core/tool/x.dart');
+      final rootTool = at('tool/x.dart');
+
+      final check = run(['--exit-if-changed']);
+      expect(check.exitCode, 1);
+      expect(
+          check.stdout, contains('Needs sorting: /packages/core/tool/x.dart'));
+      // A run narrowed to another file leaves it alone.
+      expect(run(['packages/core/lib/a.dart']).exitCode, 0);
+      expect(tool.readAsStringSync(), unsorted);
+
+      expect(run().exitCode, 0);
+      expect(tool.readAsStringSync(), grouped);
+      expect(rootTool.readAsStringSync(), unsorted,
+          reason: 'a sub-package pattern says nothing about the root');
+    });
+
+    test('a package its include_files reach keeps its own config (#324)', () {
+      at('packages/core/tidy_imports.yaml', 'include_files:\n  - ^/example/\n');
+      at('packages/core/lib/a.dart', grouped);
+      at('packages/core/example/pubspec.yaml', 'name: ex\n');
+      at('packages/core/example/tidy_imports.yaml',
+          'flat: true\nignored_files:\n  - ^/lib/gen\\.dart\$\n');
+      final example = at('packages/core/example/lib/main.dart');
+      final skipped = at('packages/core/example/lib/gen.dart');
+
+      expect(run().exitCode, 0);
+      expect(example.readAsStringSync(), flat);
+      expect(skipped.readAsStringSync(), unsorted);
+    });
   });
 
   test('a file that cannot be written is one error line, and the run goes on',
@@ -2841,6 +2876,47 @@ ignored_files:
       result.stdout,
       contains('Checked 1 file, 0 need sorting, 1 generated left alone'),
     );
+  });
+
+  test('leaves the files flutter gen-l10n writes to it (#323)', () {
+    File write(String path) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(unsorted);
+    List<Object?> check(String key) => (jsonDecode(
+            run(['--exit-if-changed', '--format=json']).stdout as String)
+        as Map<String, Object?>)[key] as List<Object?>;
+
+    // An empty l10n.yaml: arb-dir lib/l10n, the output beside it.
+    File('${temp.path}/l10n.yaml').writeAsStringSync('');
+    write('lib/l10n/app_localizations.dart');
+    expect(check('skipped'), [
+      {'path': 'lib/l10n/app_localizations.dart', 'reason': 'generated'},
+    ]);
+
+    File('${temp.path}/l10n.yaml').writeAsStringSync('arb-dir: lib/i18n\n'
+        'output-dir: ./lib/l10n/gen/\n'
+        'output-localization-file: strings.dart\n');
+    write('lib/l10n/gen/strings.dart');
+    write('lib/l10n/gen/strings_pt_BR.dart');
+    // Not a file gen-l10n writes.
+    write('lib/l10n/gen/helpers.dart');
+    write('lib/l10n/gen/strings_x/a.dart');
+    write('lib/l10n/gen/strings_extensions.dart');
+
+    expect(
+        check('skipped'),
+        unorderedEquals([
+          {'path': 'lib/l10n/gen/strings.dart', 'reason': 'generated'},
+          {'path': 'lib/l10n/gen/strings_pt_BR.dart', 'reason': 'generated'},
+        ]));
+    expect(
+        [for (final file in check('changed')) (file as Map)['path']],
+        unorderedEquals([
+          'lib/l10n/app_localizations.dart',
+          'lib/l10n/gen/helpers.dart',
+          'lib/l10n/gen/strings_x/a.dart',
+          'lib/l10n/gen/strings_extensions.dart',
+        ]));
   });
 
   test('--exit-if-changed counts the files it checked', () {
