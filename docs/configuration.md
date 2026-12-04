@@ -24,12 +24,13 @@ you type still win over both.
   `ignored_files` still apply to every file.
 - Its `include_files` match the path from that package's root too
   (`^/tool/`), and bring in its files that the root's walk leaves alone.
-  The run still has to reach one of the package's own files first, and
-  `--stdin` does not read them.
+  A file you name, or pass to `--stdin`, gets them as a root run gives
+  them, so a pre-commit hook and root CI agree on it.
 - Its problems are reported like the root's, prefixed with the package
   (`Warning: packages/core: unknown option …`), and `--strict-config` refuses
   on them before anything is written. A run reads it only when it covers a
-  Dart file of the package, so `tidy_imports lib/main.dart` reads none.
+  Dart file of the package or names a file in it, so
+  `tidy_imports lib/main.dart` reads none.
   `--ignore-config` reads none of them.
 - Its `sort_pubspec` decides whether its own `pubspec.yaml` is sorted; a
   typed `--sort-pubspec` or `--no-sort-pubspec` still wins.
