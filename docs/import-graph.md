@@ -145,7 +145,8 @@ which already reports it with a fix.
 Anything you can run or publish, so it is unreferenced by definition:
 
 - `lib/main.dart`, and every `lib/main_*.dart` flavour
-- any file under `lib/` that declares a top-level `main()`, indented or not;
+- any file under `lib/` that declares a top-level `main()`, indented or not,
+  or on the line a `/* */` closes on (`*/ void main()`);
   a `main()` inside a class or function body does not count, nor does a
   `main();` call that `dart format` puts on a line of its own
 - every file outside `lib/` — tests, `bin/`, `tool/`, `example/`, `web/`,

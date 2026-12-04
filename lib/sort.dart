@@ -817,11 +817,13 @@ bool isGenerated(List<String> lines) => lines.take(5).any((line) =>
 /// body does not count. `void main()`, `Future<void> main() async`,
 /// `dynamic main(List<String> args)` and a bare `main()` all do. Column 0
 /// stood in for the top level, and an indented `main` made its file, and all
-/// only it imports, dead (#189).
+/// only it imports, dead (#189). On the line a `/* */` closes on, the code
+/// after the `*/` is read the same way (#201).
 bool declaresMain(List<String> lines) {
   final scanner = _SourceScanner();
   for (final line in lines) {
-    final code = line.trimLeft();
+    final at = scanner.codeStart(line);
+    final code = line.substring(at ?? line.length).trimLeft();
     // A bare `main(` indented under a line that finished no declaration is a
     // call: `void run() =>` then `    main();`. At column 0 it counts as it
     // did before #189, so `main() {}` under an annotation still does.
@@ -1384,9 +1386,10 @@ class _SourceScanner {
   /// none yet.
   var _ended = true;
 
-  /// Whether the next line begins in code outside every body, argument list
-  /// and literal: where a top-level declaration can start.
-  bool get startsAtTopLevel => startsInCode && _depth == 0;
+  /// Whether the next line begins outside every string, body, argument list
+  /// and literal: where a top-level declaration can start, in code or in a
+  /// `/* */` that closes on it (#201).
+  bool get startsAtTopLevel => _stack.isEmpty && _depth == 0;
 
   /// Whether the next line begins at the top level after a finished
   /// declaration, not in the rest of one: `void run() =>` then `    main();`.

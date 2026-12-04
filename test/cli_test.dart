@@ -1443,6 +1443,15 @@ tidy_imports:
       expect(out(['--report']), contains('0 findings'));
     });
 
+    test('a main where a /* */ closes is an entry point (#201)', () {
+      libFile('main.dart').writeAsStringSync('void main() {}\n');
+      at('lib/src/tool.dart').writeAsStringSync(
+          "import 'a.dart';\n\n/*\n * Entry point.\n */ void main() {}\n");
+      at('lib/src/a.dart').writeAsStringSync('class A {}\n');
+
+      expect(out(['--report']), contains('0 findings'));
+    });
+
     test('names every file no entry point reaches, parts included', () {
       writeProject();
 
