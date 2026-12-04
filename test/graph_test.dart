@@ -261,6 +261,23 @@ void main() {
       expect(declaresMain(['class A {', '  void main() {}', '}']), isFalse);
       expect(declaresMain(['void mainly() {}']), isFalse);
     });
+
+    test('reads a top-level main at any indent, never one in a body (#189)',
+        () {
+      expect(declaresMain(['  void main() {}']), isTrue);
+      expect(declaresMain(['\tFuture<void> main() async {}']), isTrue);
+      expect(declaresMain(['class A {}', '  main() {}']), isTrue);
+      expect(declaresMain(["const s = '{';", '  void main() {}']), isTrue,
+          reason: 'a brace in a string opens nothing');
+      expect(declaresMain(['class A {', 'void main() {}', '}']), isFalse);
+      expect(declaresMain(['void run() {', '  main();', '}']), isFalse);
+      expect(declaresMain(['final x = run(', '  main(),', ');']), isFalse);
+      // A call `dart format` puts on a line of its own, at the top level.
+      expect(declaresMain(['void run() =>', '    main();']), isFalse);
+      expect(declaresMain(['final x = 1 +', '    main();']), isFalse);
+      expect(declaresMain(['int get x => 1;', '  main() {}']), isTrue);
+      expect(declaresMain(["@pragma('vm:entry-point')", 'main() {}']), isTrue);
+    });
   });
 
   group('cycles', () {

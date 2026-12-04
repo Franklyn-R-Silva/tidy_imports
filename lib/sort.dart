@@ -812,14 +812,26 @@ bool isGenerated(List<String> lines) => lines.take(5).any((line) =>
 
 /// Whether [lines] declare a top-level `main` — the mark of an entry point.
 ///
-/// Matched at column 0 on lines that begin in executable code, so a `main(`
-/// inside a comment, a string, or a class body does not count. `void main()`,
-/// `Future<void> main() async`, `dynamic main(List<String> args)` and a bare
-/// `main()` all do.
+/// Matched on lines that begin in executable code at the top level, at any
+/// indent, so a `main(` inside a comment, a string, or a class or function
+/// body does not count. `void main()`, `Future<void> main() async`,
+/// `dynamic main(List<String> args)` and a bare `main()` all do. Column 0
+/// stood in for the top level, and an indented `main` made its file, and all
+/// only it imports, dead (#189).
 bool declaresMain(List<String> lines) {
   final scanner = _SourceScanner();
   for (final line in lines) {
-    if (scanner.startsInCode && _mainDeclaration.hasMatch(line)) return true;
+    final code = line.trimLeft();
+    // A bare `main(` indented under a line that finished no declaration is a
+    // call: `void run() =>` then `    main();`. At column 0 it counts as it
+    // did before #189, so `main() {}` under an annotation still does.
+    if (scanner.startsAtTopLevel &&
+        _mainDeclaration.hasMatch(code) &&
+        (code == line ||
+            !code.startsWith('main') ||
+            scanner.startsDeclaration)) {
+      return true;
+    }
     scanner.consume(line);
   }
   return false;
@@ -1362,8 +1374,23 @@ class _SourceScanner {
   /// "look for the next `*/`" closes one level too early.
   int _commentDepth = 0;
 
+  /// The `{`, `(` and `[` open in code outside every string.
+  int _depth = 0;
+
   /// Whether the next line to be consumed begins in executable code.
   bool get startsInCode => _stack.isEmpty && _commentDepth == 0;
+
+  /// Whether the top-level code so far ends on a `;` or a `}`, or there is
+  /// none yet.
+  var _ended = true;
+
+  /// Whether the next line begins in code outside every body, argument list
+  /// and literal: where a top-level declaration can start.
+  bool get startsAtTopLevel => startsInCode && _depth == 0;
+
+  /// Whether the next line begins at the top level after a finished
+  /// declaration, not in the rest of one: `void run() =>` then `    main();`.
+  bool get startsDeclaration => startsAtTopLevel && _ended;
 
   /// Where the code of [line], the next to be consumed, begins: 0 when the
   /// line begins in code; when it begins in a `/* */` that closes on it, the
@@ -1434,6 +1461,12 @@ class _SourceScanner {
       // The code of an interpolation ends at the `}` that matches its `${`.
       if (top != null && char == '{') top.braces++;
       if (top != null && char == '}' && top.braces-- == 0) _stack.removeLast();
+      // A stray closer in a file that does not compile is not let go below 0.
+      if (top == null && '{(['.contains(char)) _depth++;
+      if (top == null && '})]'.contains(char) && _depth > 0) _depth--;
+      if (top == null && _depth == 0 && char.trim().isNotEmpty) {
+        _ended = char == ';' || char == '}';
+      }
       i++;
     }
     // A one-line string still open at the end of its line never closes. Only
