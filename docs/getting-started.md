@@ -254,7 +254,9 @@ dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.
   too (`lib/features/auth/new.dart`); a folder is an error.
 - The directive follows the rules `--move` follows. Inside the same `lib/` it
   is relative, or `package:` under `--package-imports` (the flag or
-  `package_imports: true`); `--relative-imports` asks for relative. With
+  `package_imports: true`); `--relative-imports` asks for relative. The
+  config is that of the package the `--from` file is in, as the sort reads
+  it for that file, so a sub-package's own config counts. With
   neither, it writes what the project already writes between those two
   folders, or else between any two files of one `lib/`; relative on a tie, as
   Effective Dart prefers. From outside that `lib/` (`test/`, another package)
@@ -307,9 +309,8 @@ dart run tidy_imports --no-emojis     # the config says emojis: true, not this t
 dart run tidy_imports --comments      # the config says comments: false, put them back
 ```
 
-`--dry-run`, `--exit-if-changed`, `--diff`, `--report`, `--doctor`, `--apply`,
-`--move`, `--ignore-config`, `--strict-config`, `--version` and `--help`
-describe a single invocation rather than a preference, so there is nothing to
-negate.
+The [run modes](configuration.md#every-option) — `--dry-run`, `--report`,
+`--move`, `--deps`, `--affected` and the rest of that table — describe a
+single invocation rather than a preference, so there is nothing to negate.
 
 Next: [Configuration](configuration.md) for the full option list.

@@ -887,6 +887,28 @@ include_files:
       expect(read("''"), isNull);
     });
 
+    test('a blank shared_folder is reported, not dropped in silence (#239)',
+        () {
+      for (final value in ["''", '/']) {
+        final config = TidyConfig.fromYaml(loadYaml('shared_folder: $value'));
+        expect(config.sharedFolder, isNull, reason: value);
+        expect(config.issues, [
+          'option `shared_folder` names no folder, so a file several '
+              'features import gets no --move. Ignoring it.',
+        ]);
+      }
+      expect(TidyConfig.fromYaml(loadYaml('feature_depth: 2')).issues, isEmpty,
+          reason: 'no shared_folder at all is not a problem');
+
+      final property = ((jsonDecode(
+        File('tidy_imports.schema.json').readAsStringSync(),
+      ) as Map<String, dynamic>)['properties']
+          as Map<String, dynamic>)['shared_folder'] as Map<String, dynamic>;
+      final pattern = RegExp(property['pattern'] as String);
+      expect(['', '/', '//'].where(pattern.hasMatch), isEmpty);
+      expect(pattern.hasMatch('lib/core'), isTrue);
+    });
+
     test('a negative group_project_by_folder_depth is reported, not obeyed',
         () {
       final config = TidyConfig.fromYaml(
