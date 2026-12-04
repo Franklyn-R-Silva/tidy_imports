@@ -2638,6 +2638,20 @@ ignored_files:
       expect(rootTool.readAsStringSync(), unsorted,
           reason: 'a sub-package pattern says nothing about the root');
     });
+
+    test('a package its include_files reach keeps its own config (#324)', () {
+      at('packages/core/tidy_imports.yaml', 'include_files:\n  - ^/example/\n');
+      at('packages/core/lib/a.dart', grouped);
+      at('packages/core/example/pubspec.yaml', 'name: ex\n');
+      at('packages/core/example/tidy_imports.yaml',
+          'flat: true\nignored_files:\n  - ^/lib/gen\\.dart\$\n');
+      final example = at('packages/core/example/lib/main.dart');
+      final skipped = at('packages/core/example/lib/gen.dart');
+
+      expect(run().exitCode, 0);
+      expect(example.readAsStringSync(), flat);
+      expect(skipped.readAsStringSync(), unsorted);
+    });
   });
 
   test('a file that cannot be written is one error line, and the run goes on',
@@ -2835,6 +2849,7 @@ ignored_files:
     // Not a file gen-l10n writes.
     write('lib/l10n/gen/helpers.dart');
     write('lib/l10n/gen/strings_x/a.dart');
+    write('lib/l10n/gen/strings_extensions.dart');
 
     expect(
         check('skipped'),
@@ -2848,6 +2863,7 @@ ignored_files:
           'lib/l10n/app_localizations.dart',
           'lib/l10n/gen/helpers.dart',
           'lib/l10n/gen/strings_x/a.dart',
+          'lib/l10n/gen/strings_extensions.dart',
         ]));
   });
 

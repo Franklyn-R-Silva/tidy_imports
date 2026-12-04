@@ -683,7 +683,10 @@ Future<void> main(List<String> args) async {
   final narrow =
       files.filePatterns(currentPath, move ? const [] : argResults.rest);
   final included = <String, File>{};
-  for (final filePath in dartFiles.keys) {
+  // A file they bring in may sit in a package below, whose config counts too.
+  final reached = dartFiles.keys.toList();
+  for (var i = 0; i < reached.length; i++) {
+    final filePath = reached[i];
     final root =
         _owningPackage(currentPath, filePath, packageName, packageNames).root;
     if (!seen.add(root) || argResults['ignore-config'] == true) continue;
@@ -709,6 +712,7 @@ Future<void> main(List<String> args) async {
         final relative = files.toPosix(path.replaceFirst(currentPath, ''));
         if ((narrow.isEmpty || narrow.any((m) => m.hasMatch(relative))) &&
             !ignoreMatchers.any((m) => m.hasMatch(relative))) {
+          if (!dartFiles.containsKey(path)) reached.add(path);
           included[path] = file;
         }
       });
@@ -1474,10 +1478,11 @@ bool _fromGenL10n(String root, String filePath, Map<String, String?> stems) {
   });
   if (stem == null) return false;
   final relative = files.toPosix(filePath.replaceFirst(root, ''));
+  // A locale file is the stem, `_` and a locale: `_en`, `_pt_BR`, `_zh_Hant`.
   return relative == '$stem.dart' ||
       relative.startsWith('${stem}_') &&
-          relative.endsWith('.dart') &&
-          !relative.contains('/', stem.length);
+          RegExp(r'^[a-z]{2,3}(_[A-Za-z0-9]+)*\.dart$')
+              .hasMatch(relative.substring(stem.length + 1));
 }
 
 /// [filePath] written relative to the `lib/` of the package in [packageRoot],
