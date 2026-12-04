@@ -4282,6 +4282,21 @@ lib/core/session.dart
       }
     });
 
+    test("an example/ app's tests count, as --deps lists them (#259)", () {
+      write('example/pubspec.yaml', 'name: demo_example\n');
+      write('example/lib/widgets.dart', 'class Widgets {}\n');
+      write('example/test/widgets_test.dart',
+          "import 'package:demo_example/widgets.dart';\n");
+
+      expect(affected(['example/lib/widgets.dart']), [
+        {
+          'path': 'example/test/widgets_test.dart',
+          'because': 'example/lib/widgets.dart',
+          'through': <String>[],
+        },
+      ]);
+    });
+
     for (final (args, error) in [
       (['--affected'], '--affected takes the changed files'),
       (['--since=main'], '--since says which changes --affected looks at'),
@@ -4522,6 +4537,21 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
 
       expect(run(['--map', '--write', 'AGENTS.md']).exitCode, 0);
       expect(agents.readAsStringSync(), '$prose\n$map');
+    });
+
+    test('names the packages --where names, an example/ app too (#259)', () {
+      write('example/pubspec.yaml', 'name: demo_example\n');
+      write('example/lib/main.dart', 'void main() {}\n');
+
+      final result = run(['--map']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stdout,
+          contains('Packages: `demo` at `.`, `demo_example` at `example`\n'
+              'Entry points: `example/lib/main.dart`, `lib/main.dart`\n'));
+      // The counts are still those of --report.
+      expect(result.stdout, contains('Health: 1 cycle · 2 dead files · '));
     });
 
     for (final (args, error) in [

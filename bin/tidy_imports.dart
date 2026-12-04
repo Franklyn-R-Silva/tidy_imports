@@ -2490,7 +2490,12 @@ int _map(
       .where((edge) => inScope(edge.$1))
       .length;
 
-  final ownPackages = graph.packages.entries.toList()
+  // The packages --where names, an example/ app's included (#259); the graph
+  // above leaves the app out, so the counts stay those of --report.
+  final ownPackages = {
+    '': packageName,
+    ..._subPackages(currentPath, scanned.keys, members, apps: true),
+  }.entries.toList()
     ..sort((a, b) => a.key.compareTo(b.key));
   // A main() under lib/, bin/ or hook/ of a package, and its library file: a
   // test or a tool script is an entry point --report walks from, not one to
@@ -2656,7 +2661,8 @@ int _affected(
     _error(_unlistable(currentPath, e));
     return 1;
   }
-  final read = _readGraph(currentPath, packageName, scanned, members);
+  final read =
+      _readGraph(currentPath, packageName, scanned, members, apps: true);
   if (read == null) return 1;
 
   // A changed Dart file the walk did not read, a deleted one above all, is
@@ -2817,8 +2823,9 @@ List<String>? _changedSince(String currentPath, String ref) {
 /// Files under the folders only `--report` reads keep their old place: an
 /// `example/` app is an entry point, not a library to report dead files in —
 /// unless the root pubspec's `workspace:` lists it among the [members] (#79),
-/// or [apps] asks for it: `--deps` and `--where` name the app's own files,
-/// and its `package:` imports resolved to nothing there (#236).
+/// or [apps] asks for it: `--deps`, `--where` and `--affected` name the app's
+/// own files and tests, and its `package:` imports resolved to nothing there
+/// (#236, #259).
 Map<String, String> _subPackages(
   String currentPath,
   Iterable<String> scanned,
