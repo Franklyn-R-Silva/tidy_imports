@@ -250,15 +250,19 @@ dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.
 - What it takes: a `package:` URI, a path from the project root, or, with
   `--from`, a URI written in that file (`../../core/user.dart`). With
   `--from`, an argument that names a project file from the root is a path;
-  anything else is read as a URI.
+  anything else is read as a URI. `--from` names a file, one not written yet
+  too (`lib/features/auth/new.dart`); a folder is an error.
 - The directive follows the rules `--move` follows. Inside the same `lib/` it
   is relative, or `package:` under `--package-imports` (the flag or
-  `package_imports: true`); `--relative-imports` asks for relative. With
+  `package_imports: true`); `--relative-imports` asks for relative. The
+  config is that of the package the `--from` file is in, as the sort reads
+  it for that file, so a sub-package's own config counts. With
   neither, it writes what the project already writes between those two
   folders, or else between any two files of one `lib/`; relative on a tie, as
   Effective Dart prefers. From outside that `lib/` (`test/`, another package)
   the file is reached with `package:`, and a file outside every `lib/` with a
-  relative path.
+  relative path. So is a file whose `package:` URI names another package's
+  file from there, when two packages share a name (a test fixture).
 - A file outside every `lib/` has no `package:` URI, and it says so.
 - A URI or path that names no Dart file is one `Error:` line naming the
   closest file, and exit 1. A package that is not part of the project

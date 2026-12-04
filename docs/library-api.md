@@ -7,11 +7,19 @@ or they return data. That is what makes them usable from your own script, a
 code generator, or an editor extension.
 
 ```dart
+import 'dart:io';
+
 import 'package:tidy_imports/tidy_imports.dart';
 
 void main() {
-  // One entry per line, without the empty one after the final newline.
-  final lines = source.split('\n');
+  final source = File('lib/main.dart').readAsStringSync();
+
+  // One entry per line, without the \r of a CRLF file, and without the empty
+  // one after the final newline.
+  final lines = [
+    for (final line in source.split('\n'))
+      line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
+  ];
   if (lines.last.isEmpty) lines.removeLast();
 
   // 'my_app' is your package name: what the Project group is decided from.
@@ -22,6 +30,12 @@ void main() {
   if (result.updated) print(result.sortedFile);
 }
 ```
+
+`sortImports` works in `\n`, so strip the `\r` yourself, as above: a line
+that keeps it comes back with it, and the file mixes both endings. Do not use
+`LineSplitter`: it also breaks on a lone `\r` inside a string, and the sort
+writes it back as `\n`. `sortedFile` ends every line in `\n`; turn them back
+into `\r\n` before you write a CRLF file, as the CLI does.
 
 Options go in a `SortOptions`. Its fields are the CLI's options, and its
 defaults are the CLI's defaults:
@@ -67,7 +81,7 @@ sortImports(source.split('\n'), 'my_app',
 | `directiveUris(lines)` | Every `import`, `export` and `part` URI, an indented one included — skipping anything inside a string or a `/* */` block |
 | `rewriteForMove(lines, file:, from:, to:, packageName:, {packages})` | `--move`: the file's lines with every URI that resolves to `from` aimed at `to` in the form it was written in, and — when `file` is `from` — its other URIs aimed from `to`'s folder |
 | `rewriteForMoves(lines, file:, moves:, packageName:, {packages})` | `--moves` and a folder `--move`: the same for many files at once, `moves` mapping each old path to its new one, so a URI between two moved files is written once, from the file's new folder to the target's new path |
-| `importUri(file, target, packageName:, {packages, package})` | The URI `file` writes to reach `target`, by the rule `--move` and `--where` follow: relative inside the same `lib/` (`package:` when `package` is true), `package:` into another `lib/`, relative to a file outside every `lib/` |
+| `importUri(file, target, packageName:, {packages, package})` | The URI `file` writes to reach `target`, by the rule `--move` and `--where` follow: relative inside the same `lib/` (`package:` when `package` is true), `package:` into another `lib/`, relative to a file outside every `lib/` or where the `package:` URI would name another package's file (two packages with one name) |
 | `declaresMain(lines)` | Whether the file declares a top-level `main()` |
 | `isGenerated(lines)` | Whether the file opens with build_runner's or mockito's generated-code header — the files the CLI leaves alone |
 | `onlyExports(lines)` | Whether the file is a barrel: an `export` at least, and no code but `export` and `library` directives. `--report` never suggests moving one |
@@ -98,7 +112,7 @@ sortImports(source.split('\n'), 'my_app',
 | `resolveUri(uri, from:, packageName:, packages:)` | One URI to a project-relative path, or `null` when it points outside |
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)` | The JSON document, as a map, with `reportSchemaVersion` |
-| `reportSarif(graph, cycles:, unreachable:, devOnly:, misplaced:)` | The findings as a SARIF 2.1.0 log, as a map, for GitHub code scanning |
+| `reportSarif(graph, root:, cycles:, unreachable:, {forbidden, devOnly, misplaced})` | The findings as a SARIF 2.1.0 log, as a map, for GitHub code scanning |
 | `githubError(file, message)` | One GitHub Actions `::error` annotation on line 1 of `file`, escaped |
 | `auditDependencies(pubspec, directivesByFile:, …)` | Unused, dev-only and test-only dependencies, as a `DependencyAudit` |
 | `isAppPackage(pubspec, files)` | Whether the package is an app (`publish_to: none` or a `lib/main.dart`) — what the audit and the dead-file roots decide from |

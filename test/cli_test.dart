@@ -1863,6 +1863,38 @@ tidy_imports:
       expect(named, isNot(contains('--move lib/features/home/price.dart')));
     });
 
+    test('a --move to a path that is taken is not suggested (#246)', () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
+          'tidy_imports:\n'
+          '  feature_depth: 2\n'
+          '  shared_folder: lib/core\n');
+      libFile('main.dart').writeAsStringSync("import 'features/a/a.dart';\n"
+          "import 'features/b/b.dart';\n"
+          'void main() {}\n');
+      at('lib/features/a/a.dart').writeAsStringSync(
+          "import '../c/promo.dart';\nimport '../c/price.dart';\n"
+          "import '../d/price.dart';\n");
+      at('lib/features/b/b.dart').writeAsStringSync(
+          "import '../c/price.dart';\nimport '../d/price.dart';\n");
+      // Only a uses it, and a has a promo.dart of its own.
+      at('lib/features/c/promo.dart').writeAsStringSync('class Promo {}\n');
+      at('lib/features/a/promo.dart').writeAsStringSync('class Mine {}\n');
+      // Two shared files with one name: lib/core/price.dart takes the first.
+      at('lib/features/c/price.dart').writeAsStringSync('class Price {}\n');
+      at('lib/features/d/price.dart').writeAsStringSync('class Price2 {}\n');
+
+      final json = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect({
+        for (final file in json['misplaced'] as List)
+          file['path']: file['suggestedPath'],
+      }, {
+        'lib/features/c/price.dart': 'lib/core/price.dart',
+        'lib/features/c/promo.dart': null,
+        'lib/features/d/price.dart': null,
+      });
+    });
+
     group('forbidden_imports', () {
       void writeLayers({String to = '/data/'}) {
         File('${temp.path}/pubspec.yaml').writeAsStringSync('''
@@ -3230,7 +3262,7 @@ tidy_imports:
         // Read-only, as the test needs.
       }
       at('moves.txt',
-          'lib/a.dart lib/x/a.dart\nlib/locked/b.dart lib/b.dart\n');
+          'lib/a.dart lib/x/y/a.dart\nlib/locked/b.dart lib/b.dart\n');
 
       final result = run(['--moves', 'moves.txt']);
 
@@ -3238,7 +3270,23 @@ tidy_imports:
       expect(result.stderr,
           startsWith('Error: could not move lib/locked/b.dart to lib/b.dart'));
       expect(at('lib/a.dart').readAsStringSync(), 'class A {}\n');
-      expect(at('lib/x/a.dart').existsSync(), isFalse);
+      // The folders made for the first move go too, or a later move to
+      // lib/x is refused as existing (#240).
+      expect(Directory('${temp.path}/lib/x').existsSync(), isFalse);
+
+      // One move: the folder made for <to> before its own rename failed.
+      final single = run(['--move', 'lib/locked/b.dart', 'lib/new/b.dart']);
+
+      expect(single.exitCode, 1);
+      expect(Directory('${temp.path}/lib/new').existsSync(), isFalse);
+
+      // A folder that was there stays, empty or not: only those it made go.
+      final kept = Directory('${temp.path}/lib/kept')..createSync();
+      expect(
+          run(['--move', 'lib/locked/b.dart', 'lib/kept/new/b.dart']).exitCode,
+          1);
+      expect(kept.existsSync(), isTrue);
+      expect(Directory('${kept.path}/new').existsSync(), isFalse);
     }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
   });
 
@@ -3317,6 +3365,27 @@ tidy_imports:
           "import 'package:shop_core/src/cart/cart.dart';\n");
     });
 
+    test('the config of the package --from is in decides the form (#232)', () {
+      write('packages/core/pubspec.yaml',
+          'name: shop_core\ntidy_imports:\n  package_imports: true\n');
+      write('packages/core/lib/src/user.dart', 'class User {}\n');
+      List<String> where([List<String> more = const []]) => [
+            '--where',
+            'packages/core/lib/src/user.dart',
+            '--from',
+            'packages/core/lib/src/cart/cart.dart',
+            ...more,
+          ];
+
+      // The sort writes package: in that file, though the root leans relative.
+      expect(
+          run(where()).stdout, "import 'package:shop_core/src/user.dart';\n");
+      expect(run(where(['--relative-imports'])).stdout,
+          "import '../user.dart';\n");
+      expect(
+          run(where(['--ignore-config'])).stdout, "import '../user.dart';\n");
+    });
+
     test('with no import between the two folders, the project decides', () {
       write('lib/core/session.dart', "import 'package:demo/core/user.dart';\n");
       write('lib/features/auth/login.dart',
@@ -3370,6 +3439,12 @@ tidy_imports:
       (['--where', 'lib/core/user.dart', 'lib/a.dart'], 'a file argument'),
       (['--where', 'lib/core/user.dart', '--flat'], 'does not take --flat'),
       (['--where', 'lib/core/user.dart', '--report'], 'does not take --report'),
+      // A folder read as a file gave '../core/user.dart', wrong in it (#247).
+      for (final folder in ['lib/features/auth', 'lib/features/new/'])
+        (
+          ['--where', 'lib/core/user.dart', '--from', folder],
+          'Error: --from takes a file, and $folder is a folder.',
+        ),
     ]) {
       test('refuses ${args.join(' ')}', () {
         final result = run(args);
@@ -3733,6 +3808,35 @@ lib/core/session.dart
           ['lib/core/api_client.dart', 'lib/core/session.dart']);
       expect(main['path'], 'lib/main.dart');
       expect(main['importedBy'], isEmpty);
+    });
+
+    test("an example/ app's own package: imports resolve (#236)", () {
+      write('example/pubspec.yaml', 'name: demo_example\n');
+      write(
+          'example/lib/main.dart',
+          "import 'package:demo/main.dart';\n"
+              "import 'package:demo_example/widgets.dart';\n");
+      write('example/lib/widgets.dart', 'class Widgets {}\n');
+      write('example/test/widgets_test.dart',
+          "import 'package:demo_example/widgets.dart';\n");
+
+      final json = jsonDecode(run([
+        '--deps',
+        'example/lib/main.dart',
+        'example/lib/widgets.dart',
+        '--format=json',
+      ]).stdout as String) as Map;
+      final [main, widgets] = json['deps'] as List;
+      expect(main['imports'], ['example/lib/widgets.dart', 'lib/main.dart']);
+      expect(main['packages'], isEmpty);
+      expect(widgets['importedBy'],
+          ['example/lib/main.dart', 'example/test/widgets_test.dart']);
+      expect(widgets['tests'], ['example/test/widgets_test.dart']);
+
+      expect(run(['--where', 'package:demo_example/widgets.dart']).stdout,
+          'example/lib/widgets.dart  (demo_example, member example)\n');
+      expect(run(['--where', 'example/lib/widgets.dart']).stdout,
+          'package:demo_example/widgets.dart  (demo_example, member example)\n');
     });
 
     test('a path the graph does not know is one error, exit 1', () {

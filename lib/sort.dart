@@ -35,7 +35,8 @@ class SortOptions {
   final bool noBlankLines;
 
   /// Extra groups between the package and project groups, each holding the
-  /// imports whose URI starts with its pattern.
+  /// imports whose directive contains its pattern. The first tier that
+  /// matches wins.
   final List<CustomTier> customTiers;
 
   /// Whether the project group is split by folder.
@@ -945,7 +946,9 @@ List<String> rewriteForMoves(
 /// another package's, or its own from `test/` — is reached by `package:`: a
 /// relative path into it is a second name for the same library, and what
 /// `avoid_relative_lib_imports` reports (#145). One outside every `lib/` has
-/// no `package:` form, so it is reached by a relative path.
+/// no `package:` form, so it is reached by a relative path, and so is one
+/// whose `package:` URI names another package's file from [file], when two
+/// packages share a name (#250).
 String? importUri(
   String file,
   String target, {
@@ -963,8 +966,15 @@ String? importUri(
       (found, d) =>
           d.length > found.length && file.startsWith('$d/') ? d : found,
     );
-    if (package || own != dir || graph.libraryRoot(file) != lib) {
-      return 'package:${graph.packages[dir]}/${target.substring(lib.length)}';
+    final uri =
+        'package:${graph.packages[dir]}/${target.substring(lib.length)}';
+    // Two packages may share a name, and from [file] the URI then names the
+    // other one's file (#250): only a relative path reaches this one.
+    if ((package || own != dir || graph.libraryRoot(file) != lib) &&
+        resolveUri(uri,
+                from: file, packageName: packageName, packages: packages) ==
+            target) {
+      return uri;
     }
   }
   return _relativePath(file, target);
