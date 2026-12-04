@@ -847,7 +847,8 @@ List<String> directiveUris(List<String> lines) => [
     ];
 
 /// The URI of each `part` directive in [lines], `part of` aside: the files a
-/// single-file `--move` takes along when they sit in its folder (#279).
+/// single-file `--move` takes along when they sit in its folder (#279), and
+/// so the files `--report` checks before it suggests that move.
 List<String> partUris(List<String> lines) => [
       for (final (_, body) in _fileDirectives(lines))
         if (_leadingCode(body.first).startsWith('part') && !_isPartOf(body))
@@ -883,11 +884,6 @@ bool onlyExports(List<String> lines) {
   }
   return true;
 }
-
-/// Whether [lines] own a part: a `part` directive that is not `part of`, as a
-/// freezed or json_serializable model has. build_runner writes a part next to
-/// its owner, so `--report` never suggests moving one (#288).
-bool ownsParts(List<String> lines) => partUris(lines).isNotEmpty;
 
 /// [lines], the source of the project file [file], with its directive URIs
 /// rewritten for `--move`: the file at [from] now sits at [to]. All three are
