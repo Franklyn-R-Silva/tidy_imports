@@ -1,0 +1,88 @@
+# Using tidy_imports from an AI agent
+
+An AI coding agent edits Dart files the way a person does, and makes the
+mistakes tidy_imports fixes:
+
+- it leaves the imports of a file it edited unsorted, and `--exit-if-changed`
+  fails in CI after it has finished;
+- it moves a file with `mv` or `git mv`, then fixes the broken imports one
+  `sed` at a time, and misses a relative URI written from another folder or a
+  `part of`;
+- it greps for a file name to find who imports it, and deletes a file without
+  checking whether anything still reaches it.
+
+An agent only reaches for a tool its instructions name. Most projects keep
+those instructions in a file the agent reads at the start of a session:
+`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.github/copilot-instructions.md`.
+This page gives a block to paste there, a hook that sorts each file the agent
+writes, and what each command tells the agent.
+
+## A block for the agent's instructions
+
+Paste it into the instructions file, under its own heading:
+
+```markdown
+## Dart imports (tidy_imports)
+
+- After editing Dart files, run `dart run tidy_imports <the files you changed>`.
+- To move or rename a Dart file, run `dart run tidy_imports --move <from> <to>`.
+  Never use `mv` or `git mv`: they leave every import of the file broken.
+  Add `--dry-run --diff` to see what it would change first.
+- To see what a Dart file imports, what imports it and the tests to run after
+  changing it, run `dart run tidy_imports --deps <file>`. Do not grep for it.
+- To write an import of a project file, run
+  `dart run tidy_imports --where <file> --from <the file you are editing>` and
+  use the line it prints.
+- Before deleting a Dart file, run `dart run tidy_imports --report`. Delete it
+  only if it is listed under the files no entry point reaches.
+- `dart run tidy_imports --exit-if-changed` must pass before you finish.
+- Add `--format=json` to any of these for one JSON document instead of text.
+```
+
+Every path is from the folder that holds `pubspec.yaml`, where the commands
+run.
+
+## Sort every file the agent writes
+
+A hook runs a command after each tool call, so the agent never has to
+remember the first line of the block. In Claude Code, put it in
+`.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_input.file_path'); case \"$f\" in *.dart) dart run tidy_imports \"$f\" ;; esac"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+The hook reads the path of the file from the tool call (it needs `jq`), and
+sorts it when it is a Dart file. A path tidy_imports leaves alone, such as a
+generated file or one outside the project, passes without a word. Any agent
+that runs a command after it writes a file can run the same one. An editor's
+format on save does the same for the files a person writes:
+see [format on save](editors.md#format-on-save).
+
+## What each command tells the agent
+
+| Command | What it answers | When to trust it |
+|---|---|---|
+| `dart run tidy_imports <files>` | Sorts the imports of those files and writes them | Always. It rewrites only the directives at the top of a file and the notes beside them, and leaves generated files alone |
+| `--exit-if-changed` | Exits 1 and names each file that needs sorting. `--diff` prints the fix | Always: it is the CI check |
+| [`--move <from> <to>`](getting-started.md#moving-a-file) | Moves the file and rewrites every import, export and `part` that points at it, and the moved file's own relative ones | It never writes over a file, and refuses before it writes anything. It does not check for a cycle the move creates: `--report` does |
+| [`--deps <file>`](import-graph.md#one-file---deps) | What the file imports, what imports it, the tests that reach it, its cycle. `--depth=all` goes to the end | It reads the resolved graph, so relative imports, workspace members and `part`s count. It cannot see a file loaded by reflection or by code generation |
+| [`--where <uri-or-path>`](getting-started.md#finding-a-file-and-the-import-that-reaches-it) | The file a `package:` URI names, or a path's `package:` URI. With `--from <file>`, the import line that file needs, in the form the project writes | Always. It resolves URIs the way `--move` rewrites them, workspace members included |
+| [`--report`](import-graph.md) | Import cycles, imports a `forbidden_imports` rule forbids, files no entry point reaches, dependencies nothing imports | Cycles and forbidden imports: always. Files no entry point reaches: read them before deleting, since build_runner, reflection and dynamic loading are invisible to it, see [what counts as an entry point](import-graph.md#what-counts-as-an-entry-point). A dependency nothing imports may be a font, a code generator or a plugin used without an import |
+| [`--format=json`](ci.md#json-for-scripts-and-agents) | One JSON document on stdout instead of the text, with the same exit code | Always. Read it instead of the text, whose wording changes between releases |
+
+All of them but the sort and `--move` write nothing.
