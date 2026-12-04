@@ -139,7 +139,8 @@ from its root, [see above](#in-a-monorepo). A `tiers` entry with a blank
 `test_import_prefixes` entry: every file name starts with it. So is an empty
 `ignored_files`, `include_files` or `report_roots` entry: as a regex it matches
 every file. So is a `forbidden_imports` rule with an empty `from` or `to`, for
-the same reason.
+the same reason. A `shared_folder` with nothing but slashes names no folder,
+and is ignored with a warning too.
 
 `include_files` **adds** to the
 [directories scanned](getting-started.md#directories-scanned); it never
