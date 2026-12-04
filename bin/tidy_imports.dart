@@ -2274,9 +2274,13 @@ int _map(
     _error('could not read $writeTo: ${e.osError?.message ?? e.message}');
     return 1;
   }
-  final start = before.indexOf(_mapStart);
-  final end = before.indexOf(_mapEnd, max(start, 0));
-  if (start < 0 && before.contains(_mapEnd) || start >= 0 && end < 0) {
+  // A marker is a line of its own: one quoted in the file's prose is text,
+  // and replacing from there cut into it.
+  RegExp line(String marker) =>
+      RegExp('^${RegExp.escape(marker)}(?=\\r?\$)', multiLine: true);
+  final start = before.indexOf(line(_mapStart));
+  final end = before.indexOf(line(_mapEnd), max(start, 0));
+  if (start < 0 && line(_mapEnd).hasMatch(before) || start >= 0 && end < 0) {
     _error('$writeTo has one of the $_mapStart and $_mapEnd lines without the '
         'other. Fix it by hand; nothing was written.');
     return 1;

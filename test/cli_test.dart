@@ -3611,6 +3611,15 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
       expect(agents.readAsStringSync(), '<!-- tidy_imports:map -->\nmine\n');
     });
 
+    test('a marker quoted in the text is not the block', () {
+      const prose = 'The map sits between `<!-- tidy_imports:map -->` and '
+          '`<!-- /tidy_imports:map -->`.\n';
+      final agents = File('${temp.path}/AGENTS.md')..writeAsStringSync(prose);
+
+      expect(run(['--map', '--write', 'AGENTS.md']).exitCode, 0);
+      expect(agents.readAsStringSync(), '$prose\n$map');
+    });
+
     for (final (args, error) in [
       (['--write', 'AGENTS.md'], '--write says where --map writes the map'),
       (['--map', '--exit-if-changed'], 'so it needs --write <file>'),
