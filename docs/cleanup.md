@@ -11,9 +11,11 @@ Drops an import written identically twice, keeping the first occurrence:
 
 ```dart
 // before                         // after
-import 'dart:math';               import 'dart:math';
-import 'package:demo/z.dart';
-import 'dart:math';               import 'package:demo/z.dart';
+import 'dart:math';               // Dart imports:
+import 'package:demo/z.dart';     import 'dart:math';
+import 'dart:math';
+                                  // Project imports:
+                                  import 'package:demo/z.dart';
 ```
 
 It compares text with runs of whitespace collapsed, so a directive `dart format`
