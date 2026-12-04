@@ -1109,6 +1109,8 @@ class _CommentMask {
     final out = StringBuffer();
     String? quote;
     var escaped = false;
+    // In `r'\'` the backslash is a plain character and the quote closes (#214).
+    var raw = false;
     var i = 0;
     bool at(String pair) =>
         i + 1 < line.length && line[i] == pair[0] && line[i + 1] == pair[1];
@@ -1130,7 +1132,7 @@ class _CommentMask {
         out.write(char);
         if (escaped) {
           escaped = false;
-        } else if (char == r'\') {
+        } else if (char == r'\' && !raw) {
           escaped = true;
         } else if (char == quote) {
           quote = null;
@@ -1140,6 +1142,7 @@ class _CommentMask {
       }
       if (char == "'" || char == '"') {
         quote = char;
+        raw = _isRawPrefix(line, i);
       } else if (at('//')) {
         out.write(' ' * (line.length - i));
         break;
