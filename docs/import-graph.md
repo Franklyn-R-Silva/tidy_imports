@@ -91,7 +91,8 @@ what `from` matched, so "no feature imports another" is one rule per feature,
 as the `auth` one above; a rule with a back-reference (`\1`, `\k<name>`) is
 skipped with a warning, since Dart would read it as another character, and the
 JSON Schema rejects it. A malformed pattern stops the run with an error, and an
-entry without both keys is skipped with a warning.
+entry without both keys is skipped with a warning. So is one with an empty
+`from` or `to`: as a regex it matches every file.
 
 ### Checking imports against `pubspec.yaml`
 
