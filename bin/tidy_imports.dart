@@ -677,14 +677,48 @@ Future<void> main(List<String> args) async {
   final seen = <String>{currentPath};
   // Its include_files are matched from its root too, as a run inside it
   // matches them, on what the run's patterns and the root's ignored_files
-  // leave (#324). shortcut: only for a package the walk already reached, and
-  // not under --stdin or for --move's new paths; read every sub-package's
-  // config up front if someone narrows a run to such a file.
+  // leave (#324). shortcut: a regex pattern gets them only from a package the
+  // narrowed walk reached; seed it from the whole walk, as named files are, if
+  // someone narrows a run that way.
   final narrow =
       files.filePatterns(currentPath, move ? const [] : argResults.rest);
   final included = <String, File>{};
   // A file they bring in may sit in a package below, whose config counts too.
   final reached = dartFiles.keys.toList();
+  // A file named on the command line or through --stdin that the walk left
+  // out may be one a package's include_files take. Each package it sits in is
+  // read when a root run reads it: the whole walk reaches a file of its (#326).
+  final named = [
+    for (final arg in stdinPath != null
+        ? [stdinPath]
+        : move
+            ? const <String>[]
+            : argResults.rest)
+      if (files.projectRelative(currentPath, arg, mustExist: stdinPath == null)
+          case final relative?)
+        '$currentPath/$relative',
+  ];
+  final taken = dartFiles.keys.map(files.toPosix).toSet();
+  if (argResults['ignore-config'] != true &&
+      named.any((path) => !taken.contains(files.toPosix(path)))) {
+    try {
+      for (final path in files
+          .dartFiles(currentPath, const [],
+              includeFiles: config.includeFiles, members: members)
+          .keys) {
+        final root = files.toPosix(
+            _owningPackage(currentPath, path, packageName, packageNames).root);
+        final relative = files.toPosix(path.replaceFirst(currentPath, ''));
+        if (named.any((file) => files.toPosix(file).startsWith('$root/')) &&
+            !ignoreMatchers.any((m) => m.hasMatch(relative))) {
+          reached.add(path);
+        }
+      }
+    } on FileSystemException catch (e) {
+      _error(_unlistable(currentPath, e));
+      exit(1);
+    }
+  }
   for (var i = 0; i < reached.length; i++) {
     final filePath = reached[i];
     final root =
@@ -704,10 +738,21 @@ Future<void> main(List<String> args) async {
     }
     sorters[root] = sorterFor(own);
     ownSortPubspec[root] = resolve('sort-pubspec', own.sortPubspec);
-    if (stdinPath != null || own.includeFiles.isEmpty) continue;
+    if (own.includeFiles.isEmpty) continue;
+    final under = '${files.toPosix(root)}/';
     try {
-      files
-          .dartFiles(root, const [], includeFiles: own.includeFiles)
+      // An editor's buffer may not be saved yet: --stdin decides from the
+      // path, as it does for the root's include_files.
+      (stdinPath == null
+              ? files.dartFiles(root, const [], includeFiles: own.includeFiles)
+              : {
+                  for (final path in named)
+                    if (files.toPosix(path).startsWith(under) &&
+                        files.walks(
+                            root, files.toPosix(path).substring(under.length),
+                            includeFiles: own.includeFiles))
+                      path: File(path),
+                })
           .forEach((path, file) {
         final relative = files.toPosix(path.replaceFirst(currentPath, ''));
         if ((narrow.isEmpty || narrow.any((m) => m.hasMatch(relative))) &&
@@ -725,6 +770,12 @@ Future<void> main(List<String> args) async {
     }
   }
   dartFiles.addAll(included);
+  // A package read only for a named file the run left out keeps its pubspec.
+  seen.retainAll({
+    currentPath,
+    for (final path in dartFiles.keys)
+      _owningPackage(currentPath, path, packageName, packageNames).root,
+  });
   // Read from the sub-package's root, as a run inside it reads them; the
   // root's ignored_files have already applied to every file.
   dartFiles.removeWhere((filePath, _) {
@@ -3140,8 +3191,8 @@ int _move(
       .replaceFirst(RegExp('^/'), '');
   final packages = _subPackages(currentPath, scanned.keys, members);
   final sorted = {for (final path in runFiles.keys) relative(path)};
-  // shortcut: a sub-package's own ignored_files are not read for a new path;
-  // read them here if a move into an ignored folder of one gets sorted.
+  // shortcut: a sub-package's own ignored_files and include_files are not read
+  // for a new path; read them here if a move into such a folder gets sorted.
   bool sortsAt(String path) =>
       files.walks(currentPath, path,
           includeFiles: includeFiles, members: members) &&

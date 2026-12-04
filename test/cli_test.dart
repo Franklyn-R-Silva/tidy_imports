@@ -2704,6 +2704,27 @@ ignored_files:
       expect(example.readAsStringSync(), flat);
       expect(skipped.readAsStringSync(), unsorted);
     });
+
+    test('a file named alone gets its include_files as a root run does (#326)',
+        () {
+      at('packages/core/tidy_imports.yaml', 'include_files:\n  - ^/tool/\n');
+      at('packages/core/lib/a.dart', grouped);
+      at('packages/core/tool/x.dart');
+      at('packages/core/web/y.dart');
+      const pubspec = 'name: core\ndependencies:\n  b: any\n  a: any\n';
+      final corePubspec = at('packages/core/pubspec.yaml', pubspec);
+
+      // The staged file, as a pre-commit hook hands it over: it fails as root
+      // CI fails on it.
+      final check = run(['--exit-if-changed', 'packages/core/tool/x.dart']);
+      expect(check.exitCode, 1, reason: '${check.stdout}${check.stderr}');
+      expect(
+          check.stdout, contains('Needs sorting: /packages/core/tool/x.dart'));
+
+      // A named file the run still leaves out sorts no pubspec.
+      expect(run(['--sort-pubspec', 'packages/core/web/y.dart']).exitCode, 0);
+      expect(corePubspec.readAsStringSync(), pubspec);
+    });
   });
 
   test('a file that cannot be written is one error line, and the run goes on',
@@ -3254,6 +3275,27 @@ ignored_files:
         File('${temp.path}/$path')
           ..createSync(recursive: true)
           ..writeAsStringSync(content);
+
+    test("a sub-package's include_files take a buffer not saved yet (#326)",
+        () async {
+      at('packages/core/pubspec.yaml', 'name: core\n');
+      at('packages/core/tidy_imports.yaml', 'include_files:\n  - ^/tool/\n');
+      at('packages/core/lib/a.dart');
+
+      final result =
+          await filter('packages/core/tool/x.dart', utf8.encode(unsorted));
+
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(utf8.decode(result.stdout), '''
+// Dart imports:
+import 'dart:io';
+
+// Package imports:
+import 'package:demo/z.dart';
+
+void main() {}
+''');
+    });
 
     test('a directive that never ends is an error, the buffer echoed (#160)',
         () async {
