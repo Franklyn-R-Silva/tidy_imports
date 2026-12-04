@@ -193,8 +193,8 @@ one, that is a bug worth
 
 A script, an editor extension or an AI agent should not read the text: its
 wording, colours and box drawing change between releases. Add `--format=json`
-to a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--deps`,
-`--where`, `--affected` or `--map`, and the
+to a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--report`,
+`--deps`, `--where`, `--affected` or `--map`, and the
 run prints one JSON document instead, and nothing else on stdout:
 
 ```sh
@@ -229,13 +229,14 @@ dart run tidy_imports --exit-if-changed --format=json
 |---|---|
 | `schemaVersion` | `1`. Bumped only when a key changes meaning or goes away; a new key is not a new version |
 | `tool`, `version` | `tidy_imports` and the version `--version` prints |
-| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `doctor`, `deps`, `where`, `affected` or `map` |
+| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `doctor`, `report`, `deps`, `where`, `affected` or `map` |
 | `ok` | `true` when the run exits 0. The exit code is the same as without `--format=json` |
 | `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, the config file `--doctor --apply` wrote. Not yet a file only `dart fix` changed under `--remove-unused` |
 | `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |
 | `skipped` | A sort, a check or a dry run: each file left alone, as `{"path", "reason"}`. The reason is `generated` |
 | `where` | `--where`: `{"path", "uri", "package", "member", "directive"}`. `uri` is `null` for a file outside every `lib/`, `member` is `null` for the root package, and `directive` is `null` without `--from`. `changed` is empty |
 | `moved` | `--move` and `--moves`: each file that moved, as `{"from", "to"}`, with the rename's `"diff"` under `--diff`. A folder lists every file in it. Empty when the move was refused |
+| `package`, `files`, `cycles`, … | `--report`: the report's own keys, [described in the import graph](import-graph.md#json). `changed` is empty |
 | `mismatches` | `--doctor`: one entry per key the configuration should change, `{"key", "found", "want", "fixable", "kind", "message"}`. `found` is the value the configuration reads as now, and `kind` is `fight` or `suggestion`, both fixable with `--apply`. A `conflict` between two lints has no key of ours to set: `key`, `found` and `want` are `null`, and `fixable` is `false` |
 | `deps` | `--deps`: one entry per path, `{"path", "imports", "packages", "importers", "tests", "cycleFiles"}`, described in [the import graph](import-graph.md#one-file---deps). `changed` is empty |
 | `affected` | `--affected`: one entry per test, `{"path", "because", "through"}`, described in [the import graph](import-graph.md#the-tests-a-change-reaches---affected). Empty when no test is affected. `changed` is empty |
@@ -248,9 +249,7 @@ change: warnings and errors still go there too, as under `--report --format`,
 so a person watching the run sees them. A command line that does not parse has
 no format yet, so its error is on stderr alone.
 
-`--report --format=json` keeps its own document, described in
-[the import graph](import-graph.md#json). `--stdin` writes the file to stdout,
-so it takes no `--format`.
+`--stdin` writes the file to stdout, so it takes no `--format`.
 
 ### An MCP server: `--mcp`
 
@@ -271,26 +270,37 @@ claude mcp add tidy_imports -- dart run tidy_imports --mcp
 ```
 
 The second form is the `mcpServers` file of Cursor (`.cursor/mcp.json`) and
-most other clients. Each tool runs the matching mode with `--format=json`
-and answers with its JSON document, so it reads the config and the files
-fresh on every call:
+Claude Code (`.mcp.json` at the project root). VS Code's `.vscode/mcp.json`
+names the key `servers` and wants `"type": "stdio"`:
+[its snippet](agents.md#as-mcp-tools) is with the agent docs.
+
+Each tool runs the matching mode with `--format=json` and answers with its
+JSON document, so it reads the config and the files fresh on every call:
 
 | Tool | Runs | Writes |
 |---|---|---|
 | `sort_imports` | a sort of `files`, or of the project | yes |
 | `check_imports` | `--exit-if-changed --diff` on `files`, or on the project | no |
 | `import_report` | `--report`, narrowed by `patterns` | no |
-| `file_deps` | `--deps` on `paths`, with `depth` | no |
+| `file_deps` | `--deps` on `paths`, with `depth`: a whole number or `"all"` | no |
 | `where` | `--where` on `query`, with `from` | no |
 | `project_map` | `--map`, the Markdown under `map` | no |
-| `affected_tests` | `--affected` on `files`, or `--since` the git ref `since` | no |
-| `move_files` | `--move` of a file or a folder from `from` to `to`; `dry_run` is true unless set to false, and adds `--diff` | yes |
+| `affected_tests` | `--affected` on `paths`, or `--since` the git ref `since` | no |
+| `move_files` | `--move` of a file or a folder from `from` to `to`, or one `--moves` run of the `[from, to]` pairs in `moves`, all or nothing; `dry_run` is true unless set to false, and adds `--diff` | yes |
+
+`files` and `patterns` hold regular expressions on the path from the project
+root, as the command line's positional arguments do (a path is one too).
+`paths` holds plain paths or `package:` URIs, never read as a pattern.
 
 A tool that writes is marked `destructiveHint`, and one that only reads
-`readOnlyHint`, so the client can ask before a write. `isError` is true when
-the mode exits non-zero (an error, or a check that found an unsorted file),
-when an argument has the wrong type, and when the program cannot be started
-again. The server speaks JSON-RPC 2.0, one message per line, with the
+`readOnlyHint`, so the client can ask before a write. Each input schema has
+`additionalProperties: false`, and an argument a tool does not take is an
+error that names it, never dropped. So is a string that holds a NUL
+character, which the system would cut short. `isError` is true when the
+tool failed: the document's `errors` is not empty, an argument is wrong, or
+the program cannot be started again. A check that finds an unsorted file did
+not fail: its document has `ok: false`, the file in `changed`, and `isError`
+is false. The server speaks JSON-RPC 2.0, one message per line, with the
 `initialize` handshake of MCP 2024-11-05, 2025-06-18 and 2025-11-25. A client
 that asks for 2025-03-26, which requires JSON-RPC batches, is answered with
 2025-11-25. A message without `"jsonrpc": "2.0"`, a batch, or a request whose
