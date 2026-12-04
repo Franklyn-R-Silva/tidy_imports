@@ -168,17 +168,8 @@ Future<void> main(List<String> args) async {
         'modes. Pass one of them.');
     exit(1);
   }
-  for (final (what, takes) in <(String, bool Function(_Mode))>[
-    if (argResults.rest.isNotEmpty) ('a file argument', (m) => m.files),
-    for (final name in argResults.options)
-      if (argResults.wasParsed(name) &&
-          name != 'format' &&
-          !_modes.any((m) => m.flag == name))
-        ('--$name', (m) => m.takes.contains(name)),
-    if (argResults.wasParsed('format'))
-      ('--format=$format', (m) => m.formats.contains(format)),
-  ]) {
-    if (takes(mode)) continue;
+  void check(String what, bool Function(_Mode) takes) {
+    if (takes(mode)) return;
     final owners = [
       for (final m in _modes)
         if (takes(m)) '--${m.flag}'
@@ -187,6 +178,18 @@ Future<void> main(List<String> args) async {
         ? '$what only works with ${owners.join(' or ')}.'
         : '--${mode.flag} ${mode.does}, so it does not take $what.');
     exit(1);
+  }
+
+  if (argResults.rest.isNotEmpty) check('a file argument', (m) => m.files);
+  for (final name in argResults.options) {
+    if (argResults.wasParsed(name) &&
+        name != 'format' &&
+        !_modes.any((m) => m.flag == name)) {
+      check('--$name', (m) => m.takes.contains(name));
+    }
+  }
+  if (argResults.wasParsed('format')) {
+    check('--format=$format', (m) => m.formats.contains(format));
   }
 
   // What an option needs beside it in a mode that takes it.
