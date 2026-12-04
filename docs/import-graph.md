@@ -596,7 +596,9 @@ It prints only those `dart test` can run from the root: the root package's and
 its workspace members'. The tests of another package (an `example/` app, a
 sub-package the `workspace:` does not list) do not resolve there. They are
 left out, and a warning on stderr says how many and in which folders to run
-them. The text and the JSON still list them.
+them. So are the tests under an `integration_test/`: `flutter test` refuses
+to run them with unit tests, so the warning says to run them apart, with
+`flutter test integration_test`. The text and the JSON still list them.
 
 No affected test is exit 0. The text still says so
 (`1 changed file → 0 of 212 tests`); `paths` prints nothing, so `xargs -r`

@@ -4790,6 +4790,41 @@ lib/core/session.dart
           ]));
     });
 
+    test('--format=paths leaves integration tests out (#320)', () {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\nworkspace:\n  - packages/core\n');
+      write('packages/core/pubspec.yaml', 'name: core\n');
+      for (final dir in ['', 'packages/core/']) {
+        write('${dir}integration_test/app_test.dart',
+            "import 'package:demo/core/session.dart';\n");
+      }
+
+      final result =
+          run(['--affected', 'lib/core/session.dart', '--format=paths']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stdout,
+          'test/auth/login_test.dart\n'
+          'test/core/session_test.dart\n'
+          'test/main_test.dart\n');
+      expect(
+          result.stderr,
+          'Warning: left out 2 affected integration tests, which flutter test '
+          'cannot run with unit tests. Run them with flutter test '
+          'integration_test from the root, packages/core.\n');
+      // The JSON still names them.
+      expect(
+          [
+            for (final entry in affected(['lib/core/session.dart']))
+              (entry as Map)['path'],
+          ],
+          containsAll([
+            'integration_test/app_test.dart',
+            'packages/core/integration_test/app_test.dart',
+          ]));
+    });
+
     for (final (args, error) in [
       (['--affected'], '--affected takes the changed files'),
       (['--since=main'], '--since says which changes --affected looks at'),

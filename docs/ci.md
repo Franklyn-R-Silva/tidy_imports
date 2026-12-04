@@ -173,7 +173,9 @@ jobs:
   `flutter test`.
 - `--format=paths` names only the tests `dart test` can run from the root: the
   root package's and its workspace members'. A warning names the folders of
-  the others, such as an `example/` app's, to run them there.
+  the others, such as an `example/` app's, to run them there. It leaves out
+  the integration tests too, which `flutter test` will not run with unit
+  tests: run `flutter test integration_test` in a step of its own.
 
 ## Exit codes
 

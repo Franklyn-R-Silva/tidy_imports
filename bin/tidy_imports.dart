@@ -2866,23 +2866,36 @@ int _affected(
   if (format == 'paths') {
     // For `xargs dart test` at the root, which runs the root's tests and its
     // workspace members': another package's (an example/ app, a sub-package
-    // outside the workspace) do not resolve there (#295).
+    // outside the workspace) do not resolve there (#295). flutter test runs
+    // integration tests alone, never with unit tests (#320).
     final elsewhere = <String>{};
     var left = 0;
+    final integration = <String>{};
+    var apart = 0;
     for (final test in affected) {
       final dir =
           longest(graph.packages.keys.where((dir) => test.startsWith('$dir/')));
-      if (dir.isEmpty || members.contains(dir)) {
-        stdout.writeln(test);
-      } else {
+      if (dir.isNotEmpty && !members.contains(dir)) {
         elsewhere.add(dir);
         left++;
+      } else if (test.startsWith(
+          dir.isEmpty ? 'integration_test/' : '$dir/integration_test/')) {
+        integration.add(dir.isEmpty ? 'the root' : dir);
+        apart++;
+      } else {
+        stdout.writeln(test);
       }
     }
     if (left > 0) {
       _warn('left out ${_plural(left, 'affected test')} of other packages, '
           'which dart test cannot run from here. Run '
           '${left == 1 ? 'it' : 'them'} inside ${elsewhere.join(', ')}.');
+    }
+    if (apart > 0) {
+      _warn('left out ${_plural(apart, 'affected integration test')}, which '
+          'flutter test cannot run with unit tests. Run '
+          '${apart == 1 ? 'it' : 'them'} with flutter test integration_test '
+          'from ${integration.join(', ')}.');
     }
     return 0;
   }
@@ -4002,7 +4015,9 @@ final _tools = <String, _Tool>{
         'graph, each with the reason: the tests to run after a change. Give '
         'the changed paths, or "since" to read them from git. Writes nothing. '
         '"paths" holds plain paths or package: URIs, not regular '
-        'expressions.',
+        'expressions. Run the tests under integration_test/ apart, with '
+        'flutter test integration_test: flutter test refuses to run them '
+        'with unit tests.',
     properties: {
       'paths': _pathsSchema('The changed files, from the project root, or '
           'their package: URIs.'),
