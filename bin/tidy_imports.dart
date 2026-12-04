@@ -2213,10 +2213,15 @@ int _deps(
 
   final targets = <String>[];
   for (final arg in paths) {
-    final path = files.projectRelative(currentPath, arg, mustExist: false);
+    // A package: URI is resolved as --where resolves it (#266).
+    final path = arg.startsWith('package:')
+        ? resolveUri(arg,
+            from: '', packageName: packageName, packages: graph.packages)
+        : files.projectRelative(currentPath, arg, mustExist: false);
     if (path == null || !directives.containsKey(path)) {
       _error('$arg is not a Dart file in the import graph. --deps takes a '
-          'path from the project root, such as lib/main.dart.');
+          'path from the project root, such as lib/main.dart, or a package: '
+          'URI.');
       return 1;
     }
     targets.add(path);
@@ -2650,12 +2655,15 @@ int _affected(
     if (fromGit == null) return 1;
     changed.addAll(fromGit);
   }
+  void notFound(String arg) => _error('$arg is not a file in the project. '
+      '--affected takes paths from the project root, such as lib/main.dart, '
+      'or package: URIs; a deleted file comes from git, with --since.');
   for (final arg in paths) {
+    // A package: URI needs the graph, read below.
+    if (arg.startsWith('package:')) continue;
     final path = files.projectRelative(currentPath, arg);
     if (path == null) {
-      _error('$arg is not a file in the project. --affected takes paths from '
-          'the project root, such as lib/main.dart; a deleted file comes from '
-          'git, with --since.');
+      notFound(arg);
       return 1;
     }
     changed.add(path);
@@ -2671,6 +2679,16 @@ int _affected(
   final read =
       _readGraph(currentPath, packageName, scanned, members, apps: true);
   if (read == null) return 1;
+  // Resolved as --where resolves it (#266).
+  for (final arg in paths.where((arg) => arg.startsWith('package:'))) {
+    final path = resolveUri(arg,
+        from: '', packageName: packageName, packages: read.graph.packages);
+    if (path == null || !read.directives.containsKey(path)) {
+      notFound(arg);
+      return 1;
+    }
+    changed.add(path);
+  }
 
   // A changed Dart file the walk did not read, a deleted one above all, is
   // still what its importers name: as a node, their directives resolve to it.

@@ -4114,6 +4114,17 @@ lib/core/session.dart
               'import graph.'));
     });
 
+    test('a package: URI names its file, as for --where (#266)', () {
+      final result = run(
+          ['--deps', 'package:demo/core/session.dart', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect((json['deps'] as List).single['path'], 'lib/core/session.dart');
+      expect(run(['--deps', 'package:demo/nope.dart']).stderr,
+          contains('package:demo/nope.dart is not a Dart file in the import'));
+    });
+
     for (final (args, error) in [
       (['--deps'], '--deps takes the Dart files to look at'),
       (['--depth=2'], '--depth says how far --deps follows the graph'),
@@ -4187,6 +4198,15 @@ lib/core/session.dart
         expect(none.exitCode, 0, reason: '${none.stderr}');
         expect(none.stdout, isEmpty, reason: format);
       }
+    });
+
+    test('a package: URI names its file, as for --where (#266)', () {
+      expect(affected(['package:demo/core/session.dart']),
+          affected(['lib/core/session.dart']));
+      final result = run(['--affected', 'package:demo/nope.dart']);
+      expect(result.exitCode, 1);
+      expect(result.stderr,
+          contains('package:demo/nope.dart is not a file in the project.'));
     });
 
     test('answers in the --format=json envelope', () {

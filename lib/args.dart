@@ -150,15 +150,16 @@ Run modes
                                  imports and the packages, the files that
                                  import it, the tests that reach it at any
                                  depth, and the cycle it is in. Paths from the
-                                 project root. Sorts nothing, writes nothing.
+                                 project root, or package: URIs. Sorts
+                                 nothing, writes nothing.
       --depth=<n|all>            With --deps: how many steps it follows the
                                  imports both ways. Default 1.
       --affected <path>...       The tests that reach the changed files, paths
-                                 from the project root, through the import
-                                 graph, each with the reason. A file that is
-                                 not Dart, or a helper under test/ that
-                                 nothing imports, selects every test of its
-                                 package. Writes nothing.
+                                 from the project root or package: URIs,
+                                 through the import graph, each with the
+                                 reason. A file that is not Dart, or a helper
+                                 under test/ that nothing imports, selects
+                                 every test of its package. Writes nothing.
       --since=<git-ref>          With --affected: read the changed files from
                                  git instead, everything since the commit
                                  <git-ref> and HEAD share, the working tree

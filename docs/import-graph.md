@@ -482,8 +482,9 @@ lib/core/session.dart
 `--depth=<n>` follows imports and importers `n` steps out instead of one, and
 `--depth=all` follows them to the end. A package counts as one step past the
 file that imports it, so at `--depth=2` the packages are the file's own and
-those of the files it imports. Give several paths for several answers. A path the graph does
-not know is one `Error:` line and exit 1.
+those of the files it imports. Give several paths for several answers. A
+`package:` URI works too, resolved as [`--where`](getting-started.md#finding-a-file-and-the-import-that-reaches-it)
+resolves it. A path the graph does not know is one `Error:` line and exit 1.
 
 It reads what `--report` reads: the same files, with the same workspace and
 `package:` resolution, so a relative import from another folder, a member
@@ -533,7 +534,7 @@ dart run tidy_imports --affected --since=origin/main
 ```
 
 - **The changed files.** `--affected <path>...` takes them as paths from the
-  project root. `--affected --since=<git-ref>` reads them from git instead:
+  project root, or as `package:` URIs. `--affected --since=<git-ref>` reads them from git instead:
   what changed since the commit `<git-ref>` and `HEAD` share, committed or
   not, and the files git does not track yet. It is the only command that runs
   git. Without a repository, or with a ref git does not know, it is one
