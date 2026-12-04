@@ -1895,6 +1895,31 @@ tidy_imports:
       });
     });
 
+    test('two features that import each other get no --move each way (#254)',
+        () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
+          'tidy_imports:\n'
+          '  feature_depth: 2\n');
+      libFile('main.dart').writeAsStringSync(
+          "import 'features/home/home_page.dart';\nvoid main() {}\n");
+      at('lib/features/home/home_page.dart').writeAsStringSync(
+          "import '../auth/login_page.dart';\nimport '../cart/cart_page.dart';\n");
+      // Each is the other's only user: the cycle is the finding, not a move.
+      at('lib/features/cart/cart_page.dart')
+          .writeAsStringSync("import '../home/home_page.dart';\n");
+      at('lib/features/auth/login_page.dart')
+          .writeAsStringSync('class LoginPage {}\n');
+
+      final json = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect(json['cycles'], hasLength(1));
+      expect([
+        for (final file in json['misplaced'] as List) file['path'],
+      ], [
+        'lib/features/auth/login_page.dart'
+      ]);
+    });
+
     group('forbidden_imports', () {
       void writeLayers({String to = '/data/'}) {
         File('${temp.path}/pubspec.yaml').writeAsStringSync('''
