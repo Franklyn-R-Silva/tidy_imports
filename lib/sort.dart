@@ -425,6 +425,20 @@ ImportSortData sortImports(
       lines.insert(i + 1, lines[i].substring(code));
       lines[i] = lines[i].substring(0, code).trimRight();
       splits.add(i);
+    } else if (splitter.commentEnd(lines[i]) case final end?) {
+      // So is an annotation or an `// ignore:` there, when a directive
+      // follows: left on the comment's line, it stayed below the block and
+      // its import moved away (#212).
+      final rest = lines[i].substring(end).trimLeft();
+      if (rest.startsWith('@') || _isIgnorePragma(rest)) {
+        lines.insert(i + 1, rest);
+        if (directiveFollows(i + 1)) {
+          lines[i] = lines[i].substring(0, end).trimRight();
+          splits.add(i);
+        } else {
+          lines.removeAt(i + 1);
+        }
+      }
     }
     splitter.consume(lines[i]);
   }
@@ -945,11 +959,13 @@ bool isGenerated(List<String> lines) => lines.take(5).any((line) =>
 /// body does not count. `void main()`, `Future<void> main() async`,
 /// `dynamic main(List<String> args)` and a bare `main()` all do. Column 0
 /// stood in for the top level, and an indented `main` made its file, and all
-/// only it imports, dead (#189).
+/// only it imports, dead (#189). On the line a `/* */` closes on, the code
+/// after the `*/` is read the same way (#201).
 bool declaresMain(List<String> lines) {
   final scanner = _SourceScanner();
   for (final line in lines) {
-    final code = line.trimLeft();
+    final at = scanner.codeStart(line);
+    final code = line.substring(at ?? line.length).trimLeft();
     // A bare `main(` indented under a line that finished no declaration is a
     // call: `void run() =>` then `    main();`. At column 0 it counts as it
     // did before #189, so `main() {}` under an annotation still does.
@@ -1522,9 +1538,10 @@ class _SourceScanner {
   /// none yet.
   var _ended = true;
 
-  /// Whether the next line begins in code outside every body, argument list
-  /// and literal: where a top-level declaration can start.
-  bool get startsAtTopLevel => startsInCode && _depth == 0;
+  /// Whether the next line begins outside every string, body, argument list
+  /// and literal: where a top-level declaration can start, in code or in a
+  /// `/* */` that closes on it (#201).
+  bool get startsAtTopLevel => _stack.isEmpty && _depth == 0;
 
   /// Whether the next line begins at the top level after a finished
   /// declaration, not in the rest of one: `void run() =>` then `    main();`.
@@ -1540,6 +1557,22 @@ class _SourceScanner {
     final code = (_CommentMask().._depth = _commentDepth).mask(line);
     final at = code.length - code.trimLeft().length;
     return at < line.length ? at : null;
+  }
+
+  /// Where the `/* */` that [line], the next to be consumed, begins in closes:
+  /// the index past its `*/`. Null when the line begins in code or a string,
+  /// or the comment runs on past it (#212).
+  int? commentEnd(String line) {
+    if (_stack.isNotEmpty || _commentDepth == 0) return null;
+    var depth = _commentDepth;
+    for (var i = 0; i + 1 < line.length; i++) {
+      final pair = line.substring(i, i + 2);
+      if (pair != '/*' && pair != '*/') continue;
+      depth += pair == '/*' ? 1 : -1;
+      if (depth == 0) return i + 2;
+      i++;
+    }
+    return null;
   }
 
   /// Advances the state past [line].
