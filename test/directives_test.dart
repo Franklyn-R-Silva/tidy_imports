@@ -2900,7 +2900,7 @@ part r'p.g.dart';
             "import 'package:b/b.dart';",
             '',
             'void main() {}',
-          ], 'demo', false, false, false)
+          ], 'demo')
               .sortedFile,
           '// Package imports:\n$annotation\nimport \'package:b/b.dart\';\n'
           "import 'package:z/z.dart';\n\nvoid main() {}\n",
