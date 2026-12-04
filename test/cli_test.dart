@@ -2966,6 +2966,9 @@ ignored_files:
       final run_ = run(['--exit-if-changed']);
       expect(run_.exitCode, 1);
       expect(run_.stderr, contains('could not read /lib/main.dart'));
+      // The file was read: it is counted apart from those that were not.
+      expect(run_.stderr, contains('1 file(s) have a directive that never'));
+      expect(run_.stderr, isNot(contains('could not be read or written')));
       expect(run().exitCode, 1);
       expect(file.readAsStringSync(), typing);
     });
