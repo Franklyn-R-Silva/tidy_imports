@@ -76,6 +76,25 @@ void main() {}
     expect(file.readAsStringSync(), sorted);
   });
 
+  test('sortImports with default options writes what the CLI writes (#143)',
+      () {
+    const source = "export 'src/b.dart';\n"
+        "import 'src/a.dart';\n"
+        "import 'package:http/http.dart';\n"
+        "import 'package:demo/z.dart';\n"
+        "import 'dart:io';\n"
+        "import 'package:demo/z.dart';\n"
+        '\n'
+        'void main() {}\n';
+    final file = libFile('main.dart')..writeAsStringSync(source);
+
+    expect(run().exitCode, 0);
+    expect(
+      file.readAsStringSync(),
+      tidy.sortImports(const LineSplitter().convert(source), 'demo').sortedFile,
+    );
+  });
+
   test('runs without a pubspec.lock (pub workspace)', () {
     libFile('main.dart').writeAsStringSync(unsorted);
 

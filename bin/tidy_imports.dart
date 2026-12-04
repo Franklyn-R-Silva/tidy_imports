@@ -383,15 +383,6 @@ Future<void> main(List<String> args) async {
   // sub-package's own further down (#63). Every error in here is about the
   // flags alone, so the root's pass is the one that says it.
   _Sort sorterFor(TidyConfig config) {
-    final emojis = resolve('emojis', config.emojis);
-    // `comments` and `blank-lines` are stated positively on the command line
-    // and negatively inside the sorter, so each crosses over once here.
-    final noComments = !resolve('comments', !config.noComments);
-    final noBlankLines = !resolve('blank-lines', !config.noBlankLines);
-    final sortExports = resolve('sort-exports', config.sortExports);
-    final removeDuplicates =
-        resolve('remove-duplicates', config.removeDuplicates);
-    final flat = resolve('flat', config.flat);
     var relativeImports = resolve('relative-imports', config.relativeImports);
     var packageImports = resolve('package-imports', config.packageImports);
 
@@ -413,7 +404,6 @@ Future<void> main(List<String> args) async {
       if (typedPackage) relativeImports = false;
     }
 
-    final attachComments = resolve('attach-comments', config.attachComments);
     final groupByFolder =
         resolve('group-by-folder', config.groupProjectByFolder);
 
@@ -441,38 +431,29 @@ Future<void> main(List<String> args) async {
       groupByFolderDepth = 0;
     }
 
-    final separateRelativeImports =
-        resolve('separate-relative-imports', config.separateRelativeImports);
-    final testImports = resolve('test-imports', config.testImports);
+    // Everything not typed on the command line comes from the config, so an
+    // option the CLI has no flag for needs nothing here.
+    final options = sort.SortOptions.fromConfig(config).copyWith(
+      emojis: resolve('emojis', config.emojis),
+      // `comments` and `blank-lines` are stated positively on the command
+      // line and negatively inside the sorter, so each crosses over here.
+      noComments: !resolve('comments', !config.noComments),
+      noBlankLines: !resolve('blank-lines', !config.noBlankLines),
+      groupProjectByFolder: groupByFolder,
+      groupProjectByFolderDepth: groupByFolderDepth,
+      testImports: resolve('test-imports', config.testImports),
+      separateRelativeImports:
+          resolve('separate-relative-imports', config.separateRelativeImports),
+      sortExports: resolve('sort-exports', config.sortExports),
+      removeDuplicates: resolve('remove-duplicates', config.removeDuplicates),
+      flat: resolve('flat', config.flat),
+      relativeImports: relativeImports,
+      packageImports: packageImports,
+      attachComments: resolve('attach-comments', config.attachComments),
+    );
 
-    return (lines, name, libRelativePath) {
-      // The fourth positional argument is the deprecated, inert
-      // `exitIfChanged`. Checking is the sort loop's job: it runs over the
-      // whole project and fails once at the end, so every unsorted file is
-      // reported instead of the run aborting on the first one (issue
-      // import_sorter#87).
-      return sort.sortImports(
-        lines,
-        name,
-        emojis,
-        false,
-        noComments,
-        noBlankLines: noBlankLines,
-        customTiers: config.customTiers,
-        groupProjectByFolder: groupByFolder,
-        testImports: testImports,
-        testImportPrefixes: config.testImportPrefixes,
-        separateRelativeImports: separateRelativeImports,
-        sortExports: sortExports,
-        groupProjectByFolderDepth: groupByFolderDepth,
-        removeDuplicates: removeDuplicates,
-        flat: flat,
-        relativeImports: relativeImports,
-        packageImports: packageImports,
-        attachComments: attachComments,
-        libRelativePath: libRelativePath,
-      );
-    };
+    return (lines, name, libRelativePath) => sort.sortImports(lines, name,
+        options: options, libRelativePath: libRelativePath);
   }
 
   final sortFile = sorterFor(config);
