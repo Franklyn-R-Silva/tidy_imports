@@ -990,13 +990,15 @@ bool declaresMain(List<String> lines) {
   final scanner = _SourceScanner();
   for (final line in lines) {
     final at = scanner.codeStart(line);
-    final code = line.substring(at ?? line.length).trimLeft();
+    // A comment in front hides nothing: `/* legacy */ void main()` (#218).
+    final code = _leadingCode(line.substring(at ?? line.length));
     // A bare `main(` indented under a line that finished no declaration is a
     // call: `void run() =>` then `    main();`. At column 0 it counts as it
-    // did before #189, so `main() {}` under an annotation still does.
+    // did before #189, so `main() {}` under an annotation still does. The
+    // mask keeps the length, so code as long as the line starts at column 0.
     if (scanner.startsAtTopLevel &&
         _mainDeclaration.hasMatch(code) &&
-        (code == line ||
+        (code.length == line.length ||
             !code.startsWith('main') ||
             scanner.startsDeclaration)) {
       return true;
