@@ -977,7 +977,7 @@ void main() {}
           "import 'dart:io';",
           '',
           'class Api {}',
-        ], 'demo', false, false, false);
+        ], 'demo');
 
         expect(
           result.sortedFile,
