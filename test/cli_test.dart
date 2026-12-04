@@ -4017,20 +4017,20 @@ lib/core/session.dart
       // none, session imports shared_preferences.
       expect(deps(['--format=json'])['packages'], isEmpty);
       expect(deps(['--format=json', '--depth=2'])['packages'],
-          ['package:shared_preferences']);
+          ['shared_preferences']);
       expect(deps(['--format=json', '--depth=all']), {
         'path': 'lib/features/auth/login.dart',
         'imports': ['lib/core/api_client.dart', 'lib/core/session.dart'],
-        'packages': ['package:shared_preferences'],
-        'importedBy': [
+        'packages': ['shared_preferences'],
+        'importers': [
           'lib/main.dart',
           'test/auth/login_test.dart',
           'test/helpers/fakes.dart',
         ],
         'tests': ['test/auth/login_test.dart'],
-        'cycle': null,
+        'cycleFiles': null,
       });
-      expect(deps(['--format=json', '--depth=2'])['importedBy'], [
+      expect(deps(['--format=json', '--depth=2'])['importers'], [
         'lib/main.dart',
         'test/auth/login_test.dart',
         'test/helpers/fakes.dart'
@@ -4052,10 +4052,10 @@ lib/core/session.dart
       expect(json['changed'], isEmpty);
       expect(json.containsKey('unchanged'), isFalse);
       final [session, main] = json['deps'] as List;
-      expect(session['cycle'],
+      expect(session['cycleFiles'],
           ['lib/core/api_client.dart', 'lib/core/session.dart']);
       expect(main['path'], 'lib/main.dart');
-      expect(main['importedBy'], isEmpty);
+      expect(main['importers'], isEmpty);
     });
 
     test("an example/ app's own package: imports resolve (#236)", () {
@@ -4077,7 +4077,7 @@ lib/core/session.dart
       final [main, widgets] = json['deps'] as List;
       expect(main['imports'], ['example/lib/widgets.dart', 'lib/main.dart']);
       expect(main['packages'], isEmpty);
-      expect(widgets['importedBy'],
+      expect(widgets['importers'],
           ['example/lib/main.dart', 'example/test/widgets_test.dart']);
       expect(widgets['tests'], ['example/test/widgets_test.dart']);
 

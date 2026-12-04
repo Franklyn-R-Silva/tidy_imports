@@ -2273,7 +2273,6 @@ int _deps(
             uri.substring('package:'.length).split('/').first,
     }
         .where((name) => !ownPackages.contains(name))
-        .map((name) => 'package:$name')
         .toList()
       ..sort();
     final cycle = cycleOf[path];
@@ -2281,10 +2280,12 @@ int _deps(
     _add('deps', {
       'path': path,
       'imports': imports,
+      // Not importedBy and cycle, a count and an index in --report's
+      // files[]; a package bare, as --where and --report name it (#262).
       'packages': packages,
-      'importedBy': importedBy,
+      'importers': importedBy,
       'tests': tests,
-      'cycle': cycle,
+      'cycleFiles': cycle,
     });
 
     if (index > 0) stdout.writeln();
@@ -2299,7 +2300,7 @@ int _deps(
       }
     }
 
-    section('imports', [...imports, ...packages]);
+    section('imports', [...imports, for (final name in packages) 'package:$name']);
     section('imported by', importedBy);
     section('tests that reach it', tests);
   }

@@ -498,14 +498,22 @@ per path:
 {
   "path": "lib/core/session.dart",
   "imports": ["lib/core/api_client.dart"],
-  "packages": ["package:shared_preferences"],
-  "importedBy": ["lib/core/api_client.dart", "lib/features/auth/login.dart", "test/core/session_test.dart"],
+  "packages": ["shared_preferences"],
+  "importers": ["lib/core/api_client.dart", "lib/features/auth/login.dart", "test/core/session_test.dart"],
   "tests": ["test/core/session_test.dart", "test/features/auth/login_test.dart"],
-  "cycle": ["lib/core/api_client.dart", "lib/core/session.dart"]
+  "cycleFiles": ["lib/core/api_client.dart", "lib/core/session.dart"]
 }
 ```
 
-`cycle` is the whole group of files that import each other, or `null`.
+- `packages` names each package bare, as `--where`'s `package` and
+  `--report`'s `dependencies` do. Only the text puts `package:` before it, to
+  tell it from a file.
+- `importers` is the list of files that import it, the name `--report`'s
+  `misplaced` entries use too. `--report`'s `importedBy` is a count.
+- `cycleFiles` is the whole group of files that import each other, or
+  `null`. `--report`'s `cycle` is an index into its `cycles`.
+- `tests` lists each test by its path from the project root. `--affected`
+  names a test the same way, as the `path` of its entry, next to the reason.
 
 ## The tests a change reaches: `--affected`
 
