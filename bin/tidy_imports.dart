@@ -1008,8 +1008,7 @@ Future<void> main(List<String> args) async {
       }
       final sorted = sortContent(filePath, rawContent);
       if (sorted?.result.unterminatedAt case final line?) {
-        _error('could not read $stdinPath: '
-            '${_unterminated(line)}');
+        _error('$stdinPath: ${_unterminated(line)}');
         io.stdout.add(input);
         exit(1);
       }
@@ -1088,6 +1087,8 @@ Future<void> main(List<String> args) async {
   final sortedFiles = <String>[];
   var duplicatesRemoved = 0;
   var failed = 0;
+  // Read, but left as they are: they do not parse (#257).
+  var unterminated = 0;
   var checked = 0;
   var unchanged = 0;
   var generated = 0;
@@ -1109,7 +1110,7 @@ Future<void> main(List<String> args) async {
       // The header line above is still open; close it before the first error.
       _error(
         'could not read $path: ${e.osError?.message ?? e.message}',
-        label: failed == 0 ? '\nError: ' : 'Error: ',
+        label: failed + unterminated == 0 ? '\nError: ' : 'Error: ',
       );
       failed++;
       continue;
@@ -1122,10 +1123,10 @@ Future<void> main(List<String> args) async {
     }
     if (sorted.result.unterminatedAt case final line?) {
       _error(
-        'could not read $path: ${_unterminated(line)}',
-        label: failed == 0 ? '\nError: ' : 'Error: ',
+        '$path: ${_unterminated(line)}',
+        label: failed + unterminated == 0 ? '\nError: ' : 'Error: ',
       );
-      failed++;
+      unterminated++;
       continue;
     }
     checked++;
@@ -1153,7 +1154,7 @@ Future<void> main(List<String> args) async {
       } on FileSystemException catch (e) {
         _error(
           'could not write $path: ${e.osError?.message ?? e.message}',
-          label: failed == 0 ? '\nError: ' : 'Error: ',
+          label: failed + unterminated == 0 ? '\nError: ' : 'Error: ',
         );
         failed++;
         continue;
@@ -1276,10 +1277,14 @@ Future<void> main(List<String> args) async {
 
   stdout.write(diffs);
 
+  if (unterminated > 0) {
+    stderr.writeln(
+        '\n🚨 $unterminated file(s) have a directive that never ends.');
+  }
   if (failed > 0) {
     stderr.writeln('\n🚨 $failed file(s) could not be read or written.');
   }
-  if (failed > 0 || refused > 0) exit(1);
+  if (failed > 0 || unterminated > 0 || refused > 0) exit(1);
 
   // In CI mode, fail after reporting everything that needs attention.
   if (exitOnChange && (sortedFiles.isNotEmpty || pubspecsUnsorted > 0)) {
