@@ -14,8 +14,12 @@ import 'package:tidy_imports/tidy_imports.dart';
 void main() {
   final source = File('lib/main.dart').readAsStringSync();
 
-  // One entry per line, without the empty one after the final newline.
-  final lines = source.split('\n');
+  // One entry per line, without the \r of a CRLF file, and without the empty
+  // one after the final newline.
+  final lines = [
+    for (final line in source.split('\n'))
+      line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
+  ];
   if (lines.last.isEmpty) lines.removeLast();
 
   // 'my_app' is your package name: what the Project group is decided from.
@@ -26,6 +30,12 @@ void main() {
   if (result.updated) print(result.sortedFile);
 }
 ```
+
+`sortImports` works in `\n`, so strip the `\r` yourself, as above: a line
+that keeps it comes back with it, and the file mixes both endings. Do not use
+`LineSplitter`: it also breaks on a lone `\r` inside a string, and the sort
+writes it back as `\n`. `sortedFile` ends every line in `\n`; turn them back
+into `\r\n` before you write a CRLF file, as the CLI does.
 
 Options go in a `SortOptions`. Its fields are the CLI's options, and its
 defaults are the CLI's defaults:
