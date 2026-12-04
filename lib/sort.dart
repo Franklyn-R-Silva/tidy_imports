@@ -98,7 +98,7 @@ ImportSortData sortImports(
     );
   }
 
-  // The loop reads a copy, which may split a line (#197).
+  // The loop reads a copy, in which a line may be split in two (#197).
   final input = lines;
   lines = [...input];
 
@@ -290,6 +290,21 @@ ImportSortData sortImports(
   final carried = <_Directive, Set<String>>{};
   var duplicatesRemoved = 0;
 
+  // A directive on the line a `/* */` closes on is one all the same: it gets
+  // a line of its own, under the comment's end (#197). Split before the loop:
+  // its look-ahead from an annotation above the comment reads that line too.
+  final splits = <int>[];
+  final splitter = _SourceScanner();
+  for (var i = 0; i < lines.length; i++) {
+    final code = splitter.codeStart(lines[i]);
+    if (code != null && code > 0 && startsDirective(lines[i].substring(code))) {
+      lines.insert(i + 1, lines[i].substring(code));
+      lines[i] = lines[i].substring(0, code).trimRight();
+      splits.add(i);
+    }
+    splitter.consume(lines[i]);
+  }
+
   final scanner = _SourceScanner();
   // Whether a header of ours has been stripped: the block has begun even
   // though no directive has been read yet.
@@ -303,17 +318,6 @@ ImportSortData sortImports(
 
   while (index < lines.length) {
     final line = lines[index];
-
-    // A directive on the line a `/* */` closes on is one all the same: it
-    // goes on a line of its own, and the comment's end stays (#197).
-    final code = scanner.codeStart(line);
-    if (code != null && code > 0 && startsDirective(line.substring(code))) {
-      final end = line.substring(0, code).trimRight();
-      (noDirectives() ? beforeLines : afterLines).add(end);
-      scanner.consume(end);
-      lines[index] = line.substring(code);
-      continue;
-    }
 
     // Only a line that *begins* in executable code can be a directive or a
     // header of ours. Inside a string literal or a `/* */` block it is text,
@@ -396,7 +400,8 @@ ImportSortData sortImports(
         // `part = 'x';` is a local named `part`, and stays code (#148).
         if (span == 0 && _anyDirective.hasMatch(lines[start])) {
           return ImportSortData('${input.join('\n')}\n', false,
-              unterminatedAt: start + 1);
+              unterminatedAt:
+                  start + 1 - splits.where((at) => at < start).length);
         }
         final body = lines.sublist(start, start + span);
         // The first URI anywhere in the body, not on the first line only:
