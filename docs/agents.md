@@ -37,7 +37,7 @@ Paste it into the instructions file, under its own heading:
   (`flutter test` in a Flutter app). `--since=HEAD` reads your uncommitted
   changes from git, moved and deleted files included; a list of paths cannot
   name a file that is gone, and then no test runs. Once you have committed,
-  use the branch base instead: `--since=origin/main`.
+  use the branch base instead, such as `--since=origin/main`.
 - To write an import of a project file, run
   `dart run tidy_imports --where <file> --from <the file you are editing>` and
   use the line it prints.
