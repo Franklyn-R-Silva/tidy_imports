@@ -2778,8 +2778,10 @@ ignored_files:
         {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
         call(3, 'check_imports', {}),
         call(4, 'import_report', {}),
+        // A whole number, as the description says, not only a string.
         call(5, 'file_deps', {
-          'paths': ['lib/z.dart']
+          'paths': ['lib/z.dart'],
+          'depth': 2,
         }),
         call(6, 'where', {'query': 'package:demo/z.dart'}),
         call(11, 'project_map', {}),
@@ -2828,6 +2830,7 @@ ignored_files:
       expect(main['diff'], contains('+// Dart imports:'));
 
       expect(document(report)['package'], 'demo');
+      expect((deps['result'] as Map)['isError'], false);
       expect((document(deps)['deps'] as List).single['tests'],
           ['test/z_test.dart']);
       expect((document(where)['where'] as Map)['path'], 'lib/z.dart');

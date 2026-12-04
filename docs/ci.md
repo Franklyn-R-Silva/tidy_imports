@@ -276,7 +276,7 @@ fresh on every call:
 | `sort_imports` | a sort of `files`, or of the project | yes |
 | `check_imports` | `--exit-if-changed --diff` on `files`, or on the project | no |
 | `import_report` | `--report`, narrowed by `patterns` | no |
-| `file_deps` | `--deps` on `paths`, with `depth` | no |
+| `file_deps` | `--deps` on `paths`, with `depth`: a whole number or `"all"` | no |
 | `where` | `--where` on `query`, with `from` | no |
 | `project_map` | `--map`, the Markdown under `map` | no |
 | `affected_tests` | `--affected` on `files`, or `--since` the git ref `since` | no |

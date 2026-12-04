@@ -3729,19 +3729,28 @@ final _tools = <String, _Tool>{
     properties: {
       'paths': _pathsSchema('Dart files, from the project root.'),
       'depth': {
-        'type': 'string',
+        'type': ['integer', 'string'],
         'description': 'How many steps to follow imports and importers: a '
             'whole number, or "all". Default 1.',
       },
     },
     required: ['paths'],
     writes: false,
-    args: (a) => [
-          '--deps',
-          if (_string(a, 'depth') case final depth?) '--depth=$depth',
-          '--',
-          ..._strings(a, 'paths'),
-        ],
+    args: (a) {
+      final depth = switch (a['depth']) {
+        final int depth => '$depth',
+        final String depth => _noNul('depth', depth),
+        null => null,
+        _ => throw const FormatException(
+            '"depth" must be a whole number or "all".'),
+      };
+      return [
+        '--deps',
+        if (depth != null) '--depth=$depth',
+        '--',
+        ..._strings(a, 'paths'),
+      ];
+    },
   ),
   'where': (
     description: 'Find the project file a package: URI names, with its '
