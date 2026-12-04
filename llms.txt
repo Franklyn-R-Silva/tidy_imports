@@ -14,10 +14,11 @@ Install with `dart pub add dev:tidy_imports` (or `flutter pub add dev:tidy_impor
 - `dart run tidy_imports --moves moves.txt`: many moves in one all-or-nothing run, one `<from> <to>` pair a line, `#` comments, `-` for stdin; each file is rewritten once
 - `dart run tidy_imports --deps lib/core/session.dart`: what the file imports (project files and packages), what imports it, the tests that reach it at any depth, and its cycle; `--depth=<n|all>` to go further, `--format=json` for a script or an agent
 - `dart run tidy_imports --affected --since=origin/main`: the tests that reach the files changed since the git ref (committed, uncommitted and untracked, deleted and renamed ones too), each with the reason; or `--affected <path>...` for given files. A file that is not Dart selects every test of its package. After an edit, run the tests it names: `--format=paths | xargs -r dart test`. No affected test is empty output and exit 0
+- `dart run tidy_imports --map --write AGENTS.md`: a short Markdown map of the project (packages, entry points, features, the most imported files, `forbidden_imports` rules, the count of findings) between two marker lines in the file; `--exit-if-changed` fails when it is out of date
 - `dart run tidy_imports --mcp`: an MCP server on stdio, so an AI agent calls `sort_imports`, `check_imports`, `import_report`, `file_deps`, `where`, `affected_tests` and `move_files` (a file or a folder; a dry run unless `dry_run` is false) as tools; each answers with that mode's JSON document. `claude mcp add tidy_imports -- dart run tidy_imports --mcp`
 - `dart run tidy_imports --exit-if-changed --format=github`: in GitHub Actions, also mark each unsorted file in the pull request
 - `dart run tidy_imports --stdin=lib/main.dart < lib/main.dart`: sort one buffer from stdin to stdout, writing nothing, for an editor's format on save
-- `dart run tidy_imports --exit-if-changed --format=json`: any run but `--stdin` (a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--deps`, `--where`, `--affected`) prints one JSON document instead of the text: `mode`, `ok`, the `changed` files (with a `diff` under `--diff`), `skipped`, `moved` (each file moved, `{from, to}`), `mismatches`, `deps`, `where`, `affected`, `warnings` and `errors`. The exit code stays
+- `dart run tidy_imports --exit-if-changed --format=json`: any run but `--stdin` (a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--deps`, `--where`, `--affected`, `--map`) prints one JSON document instead of the text: `mode`, `ok`, the `changed` files (with a `diff` under `--diff`), `skipped`, `moved` (each file moved, `{from, to}`), `mismatches`, `deps`, `where`, `affected`, `map`, `warnings` and `errors`. The exit code stays
 
 Every option is also a key in a `tidy_imports:` block of `pubspec.yaml` or in a standalone `tidy_imports.yaml`. Deleting anything (duplicate or unused imports) and sorting `pubspec.yaml` are opt-in.
 
@@ -33,7 +34,7 @@ Every option is also a key in a `tidy_imports:` block of `pubspec.yaml` or in a 
 - [Coming from import_sorter](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/migrating-from-import_sorter.md): How to switch, and what changed
 - [Shaping the output](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/output-shape.md): Groups, custom tiers, exports, folder grouping, test doubles
 - [Cleaning up](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/cleanup.md): Duplicate imports, unused imports, sorting `pubspec.yaml`
-- [The import graph](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/import-graph.md): `--report` findings, `forbidden_imports` rules, the Mermaid, DOT, JSON and SARIF output, `--deps` and `--affected`
+- [The import graph](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/import-graph.md): `--report` findings, `forbidden_imports` rules, the Mermaid, DOT, JSON and SARIF output, `--deps`, `--affected` and `--map`
 - [Tricky imports](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/tricky-imports.md): Multi-line, conditional and commented directives
 
 ## Package

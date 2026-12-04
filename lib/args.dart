@@ -162,6 +162,15 @@ Run modes
                                  git instead, everything since the commit
                                  <git-ref> and HEAD share, the working tree
                                  and new files included.
+      --map                      Print a short Markdown map of the project:
+                                 packages, entry points, features, the most
+                                 imported files, forbidden_imports rules and
+                                 the count of --report's findings. For people
+                                 and AI agents new to the code.
+      --write <file>             With --map: put the map between its marker
+                                 lines in <file>, or at its end. With
+                                 --exit-if-changed, exit 1 instead when that
+                                 block is out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
                                  --where, --affected and --move as MCP tools
                                  on stdin and stdout, for an AI agent. Each
@@ -219,6 +228,7 @@ Examples
   dart run tidy_imports --move lib/features/auth lib/features/account
   dart run tidy_imports --moves moves.txt --dry-run --diff
   dart run tidy_imports --affected --since=origin/main  # tests to run
+  dart run tidy_imports --map --write AGENTS.md  # a map for agents
   claude mcp add tidy_imports -- dart run tidy_imports --mcp
 
 More

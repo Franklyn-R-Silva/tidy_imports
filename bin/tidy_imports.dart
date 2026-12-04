@@ -82,6 +82,8 @@ Future<void> main(List<String> args) async {
     ..addOption('from', valueHelp: 'file')
     ..addFlag('affected', negatable: false)
     ..addOption('since', valueHelp: 'git-ref')
+    ..addFlag('map', negatable: false)
+    ..addOption('write', valueHelp: 'file')
     ..addFlag('mcp', negatable: false);
 
   // A typo in a flag is the same kind of mistake as a typo in a file pattern,
@@ -129,6 +131,7 @@ Future<void> main(List<String> args) async {
       _ when argResults['deps'] == true => 'deps',
       _ when argResults['where'] != null => 'where',
       _ when argResults['affected'] == true => 'affected',
+      _ when argResults['map'] == true => 'map',
       _ when argResults['exit-if-changed'] == true => 'check',
       _ when argResults['dry-run'] == true => 'dry-run',
       _ => 'sort',
@@ -146,8 +149,9 @@ Future<void> main(List<String> args) async {
       if (mode == 'deps') 'deps': [],
       if (mode == 'where') 'where': null,
       if (mode == 'affected') 'affected': [],
+      if (mode == 'map') 'map': null,
       'changed': [],
-      if (!const ['doctor', 'move', 'deps', 'where', 'affected']
+      if (!const ['doctor', 'move', 'deps', 'where', 'affected', 'map']
           .contains(mode)) ...{
         'unchanged': 0,
         'skipped': [],
@@ -410,14 +414,54 @@ Future<void> main(List<String> args) async {
     }
   }
 
-  // --report, --doctor, --deps, --where and --affected do not sort, so an
-  // option that shapes the sort, or a file for --doctor to judge, did nothing
-  // there and said nothing (#157). --report reads its positional patterns as
-  // its scope. --where reads the two that choose the form of the directive it
-  // writes.
-  if (doctor || report || deps || where != null || affected) {
+  // --map writes a short outline of the project (#138): to stdout, or into
+  // the marked block of the --write file, which --exit-if-changed checks.
+  final map = argResults['map'] == true;
+  final writeTo = argResults['write'] as String?;
+  if (writeTo != null && !map) {
+    _error('--write says where --map writes the map, so it only works with '
+        '--map.');
+    exit(1);
+  }
+  if (map) {
     final clash = [
-      if (doctor && argResults.rest.isNotEmpty) 'a file argument',
+      for (final flag in const [
+        'doctor',
+        'report',
+        'move',
+        'deps',
+        'affected',
+        'dry-run',
+        'diff',
+        'sort-pubspec',
+        'remove-unused',
+      ])
+        if (argResults[flag] == true) '--$flag',
+      if (argResults['moves'] != null) '--moves',
+      if (stdinPath != null) '--stdin',
+      if (where != null) '--where',
+      if (argResults.wasParsed('format') && format != 'json') '--format',
+    ];
+    if (clash.isNotEmpty) {
+      _error('--map writes an outline of the project, so it does not take '
+          '${clash.first}.');
+      exit(1);
+    }
+    if (argResults['exit-if-changed'] == true && writeTo == null) {
+      _error('--map --exit-if-changed checks the map in a file, so it needs '
+          '--write <file>.');
+      exit(1);
+    }
+  }
+
+  // --report, --doctor, --deps, --where, --affected and --map do not sort,
+  // so an option that shapes the sort, or a file for --doctor or --map, did
+  // nothing there and said nothing (#157). --report reads its positional
+  // patterns as its scope. --where reads the two that choose the form of
+  // the directive it writes.
+  if (doctor || report || deps || where != null || affected || map) {
+    final clash = [
+      if ((doctor || map) && argResults.rest.isNotEmpty) 'a file argument',
       for (final flag in const [
         'emojis',
         'comments',
@@ -449,7 +493,9 @@ Future<void> main(List<String> args) async {
                   ? 'deps'
                   : where != null
                       ? 'where'
-                      : 'affected';
+                      : affected
+                          ? 'affected'
+                          : 'map';
       _error('--$mode does not sort, so it does not take ${clash.first}.');
       exit(1);
     }
@@ -813,6 +859,22 @@ Future<void> main(List<String> args) async {
       includeFiles: config.includeFiles,
       members: members,
       format: format,
+    ));
+  }
+
+  if (map) {
+    exit(_map(
+      currentPath,
+      packageName,
+      pubspecYaml,
+      includeFiles: config.includeFiles,
+      members: members,
+      ignoreMatchers: ignoreMatchers,
+      reportRoots: config.reportRoots,
+      forbiddenImports: config.forbiddenImports,
+      featureDepth: config.featureDepth,
+      writeTo: writeTo,
+      check: exitOnChange,
     ));
   }
 
@@ -1529,31 +1591,8 @@ int _report(
   if (read == null) return 1;
   final (:graph, :directives, :mains, :packages) = read;
 
-  // An entry point is unreferenced by definition. A package that is not an
-  // app is a library, whose public surface is every file outside lib/src (pub
-  // convention) and is imported by consumers, not by itself.
-  final isApp = isAppPackage(pubspec, directives.keys);
-  final roots = <String>{
-    'lib/main.dart',
-    'lib/$packageName.dart',
-    _registrant.substring(1),
-    ...mains,
-    for (final entry in packages.entries) ...[
-      '${entry.key}/lib/${entry.value}.dart',
-      '${entry.key}/lib/main.dart',
-    ],
-  };
-  final flavourMain = RegExp(r'^(?:.*/)?lib/main_[a-z0-9_]+\.dart$');
-  for (final path in directives.keys) {
-    final libRoot = graph.libraryRoot(path);
-    if (libRoot == null) continue;
-    if (flavourMain.hasMatch(path)) roots.add(path);
-    // A sub-package's app-ness is unknown; treating it as a library is the
-    // conservative side, since it reports less.
-    final isLibrary = libRoot != 'lib/' || !isApp;
-    if (isLibrary && !path.startsWith('${libRoot}src/')) roots.add(path);
-    if (rootMatchers.any((m) => m.hasMatch('/$path'))) roots.add(path);
-  }
+  final roots = _roots(
+      graph, directives, mains, packages, pubspec, packageName, rootMatchers);
 
   bool inScope(String path) =>
       (scopeMatchers.isEmpty ||
@@ -1699,6 +1738,45 @@ int _report(
     return 1;
   }
   return 0;
+}
+
+/// The files `--report` walks from to find the dead ones.
+///
+/// An entry point is unreferenced by definition. A package that is not an
+/// app is a library, whose public surface is every file outside lib/src (pub
+/// convention) and is imported by consumers, not by itself.
+Set<String> _roots(
+  ImportGraph graph,
+  Map<String, List<String>> directives,
+  Set<String> mains,
+  Map<String, String> packages,
+  YamlMap pubspec,
+  String packageName,
+  List<RegExp> rootMatchers,
+) {
+  final isApp = isAppPackage(pubspec, directives.keys);
+  final roots = <String>{
+    'lib/main.dart',
+    'lib/$packageName.dart',
+    _registrant.substring(1),
+    ...mains,
+    for (final entry in packages.entries) ...[
+      '${entry.key}/lib/${entry.value}.dart',
+      '${entry.key}/lib/main.dart',
+    ],
+  };
+  final flavourMain = RegExp(r'^(?:.*/)?lib/main_[a-z0-9_]+\.dart$');
+  for (final path in directives.keys) {
+    final libRoot = graph.libraryRoot(path);
+    if (libRoot == null) continue;
+    if (flavourMain.hasMatch(path)) roots.add(path);
+    // A sub-package's app-ness is unknown; treating it as a library is the
+    // conservative side, since it reports less.
+    final isLibrary = libRoot != 'lib/' || !isApp;
+    if (isLibrary && !path.startsWith('${libRoot}src/')) roots.add(path);
+    if (rootMatchers.any((m) => m.hasMatch('/$path'))) roots.add(path);
+  }
+  return roots;
 }
 
 /// A file `--report` finds in another feature's folder (#139): [rule] is
@@ -2303,6 +2381,176 @@ int _where(
     _ when !isPath => '$path  $about',
     _ => '${uri ?? '$path has no package: URI, being outside lib/'}  $about',
   });
+  return 0;
+}
+
+/// The lines around the block `--map --write` owns in a file (#138).
+const _mapStart = '<!-- tidy_imports:map -->';
+const _mapEnd = '<!-- /tidy_imports:map -->';
+
+/// `--map`: a short Markdown outline of the project, for a person or an agent
+/// starting on it (#138): its packages, entry points, features, most imported
+/// files, `forbidden_imports` rules and the count of `--report`'s findings.
+/// Read from the graph `--report` reads, so the counts agree with it. Printed,
+/// or put between the markers of [writeTo], which [check] only compares.
+/// Returns the exit code.
+int _map(
+  String currentPath,
+  String packageName,
+  YamlMap pubspec, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required List<RegExp> ignoreMatchers,
+  required List<String> reportRoots,
+  required List<ForbiddenImport> forbiddenImports,
+  required int featureDepth,
+  required String? writeTo,
+  required bool check,
+}) {
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  final read = _readGraph(currentPath, packageName, scanned, members);
+  if (read == null) return 1;
+  final (:graph, :directives, :mains, :packages) = read;
+
+  // What `--report` with no pattern counts: ignored_files narrow it.
+  bool inScope(String path) => !ignoreMatchers.any((m) => m.hasMatch('/$path'));
+  final roots = _roots(graph, directives, mains, packages, pubspec, packageName,
+      files.compilePatterns(reportRoots, 'report_roots entry'));
+  final cycles = graph.cycles().where((group) => group.any(inScope)).length;
+  final dead = graph.unreachable(roots: roots).where(inScope).length;
+  final forbidden = graph
+      .forbidden([
+        for (final rule in forbiddenImports)
+          if (files.compilePatterns(
+                  [rule.from, rule.to], 'forbidden_imports pattern')
+              case [final from, final to])
+            (from, to),
+      ])
+      .where((edge) => inScope(edge.$1))
+      .length;
+
+  final ownPackages = graph.packages.entries.toList()
+    ..sort((a, b) => a.key.compareTo(b.key));
+  // A main() under lib/, bin/ or hook/ of a package, and its library file: a
+  // test or a tool script is an entry point --report walks from, not one to
+  // start reading at.
+  final entryPoints = [
+    for (final path in directives.keys)
+      if (ownPackages.any((package) {
+        final dir = package.key.isEmpty ? '' : '${package.key}/';
+        return path == '${dir}lib/${package.value}.dart' ||
+            mains.contains(path) &&
+                const ['lib/', 'bin/', 'hook/']
+                    .any((top) => path.startsWith('$dir$top'));
+      }))
+        path,
+  ]..sort();
+  final imports = <String, List<String>>{};
+  for (final pair in graph.coupling(featureDepth)) {
+    (imports[pair.from] ??= []).add(pair.to);
+  }
+  final features = graph.features(featureDepth);
+  final mostImported = ranked(graph.fanIn(),
+      scope: directives.keys.where(inScope).toSet(), top: 10);
+  String code(String text) => '`$text`';
+
+  final block = [
+    _mapStart,
+    '## Project map (tidy_imports)',
+    '',
+    'Packages: ${ownPackages.map((p) => '${code(p.value)} at '
+        '${code(p.key.isEmpty ? '.' : p.key)}').join(', ')}',
+    if (entryPoints.isNotEmpty)
+      'Entry points: ${entryPoints.map(code).join(', ')}',
+    if (features.isNotEmpty) ...[
+      '',
+      '| Feature | Files | Imports | Instability |',
+      '|---|---|---|---|',
+      for (final feature in features)
+        '| ${feature.name} | ${feature.files} | '
+            '${imports[feature.name]?.join(', ') ?? '—'} | '
+            '${feature.instability?.toStringAsFixed(2) ?? '—'} |',
+    ],
+    if (mostImported.isNotEmpty) ...[
+      '',
+      'Start here (the most imported): '
+          '${mostImported.map((e) => '${code(e.key)} (${e.value})').join(', ')}',
+    ],
+    if (forbiddenImports.isNotEmpty) ...[
+      '',
+      'Rules (forbidden_imports, regular expressions on the path):',
+      for (final rule in forbiddenImports)
+        '- files matching ${code(rule.from)} may not import files matching '
+            '${code(rule.to)}',
+    ],
+    '',
+    'Health: ${_plural(cycles, 'cycle')} · ${_plural(dead, 'dead file')} · '
+        '${_plural(forbidden, 'forbidden import')}. Run '
+        '`dart run tidy_imports --report` for the details.',
+    _mapEnd,
+  ].join('\n');
+  _json?['map'] = block;
+
+  if (writeTo == null) {
+    stdout.writeln(block);
+    return 0;
+  }
+  final file = File(writeTo);
+  final String before;
+  try {
+    before = file.existsSync() ? file.readAsStringSync() : '';
+  } on FileSystemException catch (e) {
+    _error('could not read $writeTo: ${e.osError?.message ?? e.message}');
+    return 1;
+  }
+  // A marker is a line of its own: one quoted in the file's prose is text,
+  // and replacing from there cut into it.
+  RegExp line(String marker) =>
+      RegExp('^${RegExp.escape(marker)}(?=\\r?\$)', multiLine: true);
+  final start = before.indexOf(line(_mapStart));
+  final end = before.indexOf(line(_mapEnd), max(start, 0));
+  if (start < 0 && line(_mapEnd).hasMatch(before) || start >= 0 && end < 0) {
+    _error('$writeTo has one of the $_mapStart and $_mapEnd lines without the '
+        'other. Fix it by hand; nothing was written.');
+    return 1;
+  }
+  // Written in the file's own line ending, so a CRLF checkout is not stale.
+  final firstBreak = before.indexOf('\n');
+  final nl = firstBreak > 0 && before[firstBreak - 1] == '\r' ? '\r\n' : '\n';
+  final text = block.replaceAll('\n', nl);
+  final after = start >= 0
+      ? before.replaceRange(start, end + _mapEnd.length, text)
+      : before.isEmpty
+          ? '$text$nl'
+          : '$before${before.endsWith('\n') ? '' : nl}$nl$text$nl';
+  if (after == before) {
+    stdout.writeln('${'✔'.green()} The map in $writeTo is up to date');
+    return 0;
+  }
+  _add('changed', {'path': files.toPosix(writeTo)});
+  if (check) {
+    _error(
+        'the map in $writeTo is out of date. Run '
+        '`dart run tidy_imports --map --write $writeTo`.',
+        label: '🚨 ');
+    return 1;
+  }
+  try {
+    // rewrite keeps a byte order mark, and reads the file first.
+    file.existsSync()
+        ? files.rewrite(file, after)
+        : file.writeAsStringSync(after);
+  } on FileSystemException catch (e) {
+    _error('could not write $writeTo: ${e.osError?.message ?? e.message}');
+    return 1;
+  }
+  stdout.writeln('${'✔'.green()} Wrote the map to $writeTo');
   return 0;
 }
 
