@@ -1863,6 +1863,38 @@ tidy_imports:
       expect(named, isNot(contains('--move lib/features/home/price.dart')));
     });
 
+    test('a --move to a path that is taken is not suggested (#246)', () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
+          'tidy_imports:\n'
+          '  feature_depth: 2\n'
+          '  shared_folder: lib/core\n');
+      libFile('main.dart').writeAsStringSync("import 'features/a/a.dart';\n"
+          "import 'features/b/b.dart';\n"
+          'void main() {}\n');
+      at('lib/features/a/a.dart').writeAsStringSync(
+          "import '../c/promo.dart';\nimport '../c/price.dart';\n"
+          "import '../d/price.dart';\n");
+      at('lib/features/b/b.dart').writeAsStringSync(
+          "import '../c/price.dart';\nimport '../d/price.dart';\n");
+      // Only a uses it, and a has a promo.dart of its own.
+      at('lib/features/c/promo.dart').writeAsStringSync('class Promo {}\n');
+      at('lib/features/a/promo.dart').writeAsStringSync('class Mine {}\n');
+      // Two shared files with one name: lib/core/price.dart takes the first.
+      at('lib/features/c/price.dart').writeAsStringSync('class Price {}\n');
+      at('lib/features/d/price.dart').writeAsStringSync('class Price2 {}\n');
+
+      final json = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect({
+        for (final file in json['misplaced'] as List)
+          file['path']: file['suggestedPath'],
+      }, {
+        'lib/features/c/price.dart': 'lib/core/price.dart',
+        'lib/features/c/promo.dart': null,
+        'lib/features/d/price.dart': null,
+      });
+    });
+
     group('forbidden_imports', () {
       void writeLayers({String to = '/data/'}) {
         File('${temp.path}/pubspec.yaml').writeAsStringSync('''
