@@ -2795,12 +2795,62 @@ void main() {}
               "import 'package:a/a.dart' deferred as a;\n"));
     });
 
+    test('a raw-string URI ends its directive like any other (#202)', () {
+      final lines = [
+        "import r'package:b/b.dart';",
+        "export r'src/c.dart';",
+        r"import 'package:a/a.dart' if (dart.library.io) r'package:a/io.dart';",
+        "import r\"dart:io\";",
+        '',
+        "part r'p.g.dart';",
+      ];
+      final result = sortImports(lines, 'demo',
+          options: const SortOptions(sortExports: true));
+
+      expect(result.unterminatedAt, isNull);
+      expect(result.sortedFile, '''
+// Dart imports:
+import r"dart:io";
+
+// Package imports:
+import 'package:a/a.dart' if (dart.library.io) r'package:a/io.dart';
+import r'package:b/b.dart';
+
+// Project exports:
+export r'src/c.dart';
+
+part r'p.g.dart';
+''');
+      expect(directiveUris(lines), [
+        'package:b/b.dart',
+        'src/c.dart',
+        'package:a/a.dart',
+        'package:a/io.dart',
+        'dart:io',
+        'p.g.dart',
+      ]);
+
+      // A backslash escapes nothing in a raw string, so this one closes, and
+      // the annotation is whole on its line.
+      expect(
+        sortImports([
+          "import 'package:z/z.dart';",
+          r"@Foo(r'\')",
+          "import 'package:b/b.dart';",
+        ], 'demo')
+            .sortedFile,
+        "// Package imports:\n@Foo(r'\\')\nimport 'package:b/b.dart';\n"
+        "import 'package:z/z.dart';\n",
+      );
+    });
+
     test('an annotation that never closes does not swallow an import', () {
-      // A raw string ending in a backslash hides a `(` from the count, and in
-      // a file that does not compile yet a stray `)` below can close it.
+      // In a file that does not compile yet, a stray `)` below can close it.
+      // (`@Foo(r'(\')` used to stand in for one, but it closes: a backslash
+      // escapes nothing in a raw string, #202.)
       final result = sortImports([
         "import 'package:z/z.dart';",
-        r"@Foo(r'(\')",
+        "@Foo('(',",
         "import 'package:b/b.dart';",
         'final x = f(1));',
         "import 'package:a/a.dart';",
@@ -3380,5 +3430,72 @@ void main() {}
       expect(result.updated, isFalse);
       expect(directiveUris(lines), ['dart:io']);
     });
+  });
+
+  test('a directive on the line a /* */ closes on is sorted (#197)', () {
+    final lines = [
+      "import 'package:b/b.dart';",
+      '/* legacy',
+      "*/ import 'dart:io'; // why",
+      '',
+      'void main() {}',
+    ];
+    final result = sortImports(lines, 'demo');
+
+    expect(result.sortedFile, '''
+// Dart imports:
+import 'dart:io'; // why
+
+// Package imports:
+import 'package:b/b.dart';
+
+/* legacy
+*/
+
+void main() {}
+''');
+    expect(lines[2], "*/ import 'dart:io'; // why", reason: 'input untouched');
+    final again =
+        sortImports(const LineSplitter().convert(result.sortedFile), 'demo');
+    expect(again.updated, isFalse);
+
+    // A header of ours above the comment is ours, or it stayed on one run
+    // and went on the next.
+    final headed = sortImports([
+      '// Dart imports:',
+      '/* legacy',
+      "*/ import 'dart:io';",
+    ], 'demo');
+    expect(headed.sortedFile,
+        "/* legacy\n*/\n\n// Dart imports:\nimport 'dart:io';\n");
+
+    // An annotation above the comment stays on its import. Split only when
+    // the loop reached the line, the import moved and the annotation was
+    // left to annotate main().
+    final annotated = sortImports([
+      "import 'package:b/b.dart';",
+      "@Deprecated('x')",
+      '/* legacy',
+      "*/ import 'dart:io';",
+      '',
+      'void main() {}',
+    ], 'demo');
+    expect(annotated.sortedFile, '''
+// Dart imports:
+@Deprecated('x')
+/* legacy
+*/
+import 'dart:io';
+
+// Package imports:
+import 'package:b/b.dart';
+
+void main() {}
+''');
+
+    // The split line still counts as one for the line number.
+    final open = sortImports(
+        ['/* legacy', "*/ import 'dart:io'", 'void main() {}'], 'demo');
+    expect(open.unterminatedAt, 2);
   });
 }
