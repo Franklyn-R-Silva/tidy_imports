@@ -169,7 +169,9 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   pubspec does not depend on.
   Otherwise it prints one `Error:` line, exits 1 and writes
   nothing, as it does when a file it has to rewrite cannot be written. The
-  folders of `<to>` are created as needed.
+  folders of `<to>` are created as needed, and the folders the move empties
+  are removed, up to the project root. A folder that still holds anything
+  stays, and so does every folder above it.
 - Every `import`, `export`, `part` and `part of` that points at `<from>` now
   points at `<to>`, each target of a conditional import too, and one indented,
   behind a `/* */` on its line, or on the line a longer `/* */` closes on as

@@ -3280,21 +3280,26 @@ tidy_imports:
     test('takes the parts in its folder along, built or not (#279)', () {
       const item = "part 'item.g.dart';\npart 'item.freezed.dart';\n\n"
           'class Item {}\n';
-      at('lib/cart/item.dart', item);
+      at('lib/shop/cart/item.dart', item);
       const generated = '// GENERATED CODE - DO NOT MODIFY BY HAND\n\n'
           "part of 'item.dart';\n";
-      at('lib/cart/item.g.dart', generated);
+      at('lib/shop/cart/item.g.dart', generated);
       // item.freezed.dart is not generated yet.
 
       final result =
-          run(['--move', 'lib/cart/item.dart', 'lib/checkout/item.dart']);
+          run(['--move', 'lib/shop/cart/item.dart', 'lib/checkout/item.dart']);
 
       expect(result.exitCode, 0, reason: '${result.stderr}');
       expect(at('lib/checkout/item.dart').readAsStringSync(), item);
       expect(at('lib/checkout/item.g.dart').readAsStringSync(), generated);
-      expect(at('lib/cart/item.g.dart').existsSync(), isFalse);
-      expect(result.stdout,
-          contains('Moved lib/cart/item.g.dart to lib/checkout/item.g.dart'));
+      expect(at('lib/shop/cart/item.g.dart').existsSync(), isFalse);
+      // The folders it emptied go, lib/ stays (#283).
+      expect(Directory('${temp.path}/lib/shop').existsSync(), isFalse);
+      expect(Directory('${temp.path}/lib').existsSync(), isTrue);
+      expect(
+          result.stdout,
+          contains(
+              'Moved lib/shop/cart/item.g.dart to lib/checkout/item.g.dart'));
     });
 
     test('--dry-run writes nothing; --diff shows the rename', () {
@@ -3472,6 +3477,10 @@ tidy_imports:
           "// Project imports:\nimport 'promo.dart';\n");
       expect(at('lib/cart/promo.dart').existsSync(), isFalse);
       expect(at('lib/home/price.dart').existsSync(), isFalse);
+      // The folders the batch emptied go; one that holds anything stays.
+      expect(Directory('${temp.path}/lib/cart').existsSync(), isFalse);
+      expect(Directory('${temp.path}/lib/home').existsSync(), isFalse);
+      expect(at('lib/checkout/pay.dart').existsSync(), isTrue);
       expect(result.stdout, contains('Moved 2 paths and rewrote 1 file'));
     });
 

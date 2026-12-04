@@ -3273,6 +3273,18 @@ int _move(
             '${e.osError?.message ?? e.message}');
       }
     }
+    // The folders the move emptied go, up to the project root (#283). One
+    // that holds anything is refused by deleteSync, and the climb stops.
+    for (final (from, _, _) in moves) {
+      final dirs = from.split('/')..removeLast();
+      for (; dirs.isNotEmpty; dirs.removeLast()) {
+        try {
+          Directory('$currentPath/${dirs.join('/')}').deleteSync();
+        } on FileSystemException {
+          break;
+        }
+      }
+    }
   }
 
   final diffs = StringBuffer();
