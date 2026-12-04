@@ -77,6 +77,7 @@ The edit is checked before it is written: the new text is parsed back and every
 key must read as the value that was meant. A layout it will not edit by
 guesswork — a flow-style `tidy_imports: {…}`, tab indentation — costs you a
 snippet to paste, never a pubspec. `--dry-run` shows what would be written.
+A file it cannot read or write is one `Error:` line and exit 1.
 
 ### In CI
 
