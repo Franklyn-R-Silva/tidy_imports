@@ -53,7 +53,9 @@ export 'sort.dart'
         directiveUris,
         importUri,
         isGenerated,
+        onlyExports,
         rewriteForMove,
+        rewriteForMoves,
         sortImports;
 export 'files.dart'
     show

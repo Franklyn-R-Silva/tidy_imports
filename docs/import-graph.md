@@ -42,7 +42,9 @@ Cycles, [forbidden imports](#imports-a-rule-forbids), dead files and dev-only
 imports are **findings** — they fail
 `--exit-if-changed`. An unused or a test-only dependency is a **warning**: said,
 never failed on, since a font or a plugin is used without an import and a
-test-only one costs consumers a download, not a build. The rest is information.
+test-only one costs consumers a download, not a build. So is a
+[file in another feature's folder](#files-in-another-features-folder). The rest
+is information.
 
 ## Findings
 
@@ -93,6 +95,42 @@ skipped with a warning, since Dart would read it as another character, and the
 JSON Schema rejects it. A malformed pattern stops the run with an error, and an
 entry without both keys is skipped with a warning. So is one with an empty
 `from` or `to`: as a regex it matches every file.
+
+### Files in another feature's folder
+
+A widget written in `lib/features/cart/` because cart needed it first, that
+only checkout imports now; or one that `home`, `cart` and `checkout` all
+import, shared code stored inside one feature. Moving it meant fixing its
+imports by hand, so nobody did. [`--move`](getting-started.md#moving-a-file)
+does that part, and the report says which file to move and where:
+
+```
+┃  ! 2 files live in another feature's code:
+┃     lib/features/cart/promo_banner.dart   only checkout uses it
+┃       dart run tidy_imports --move lib/features/cart/promo_banner.dart lib/features/checkout/promo_banner.dart
+┃     lib/features/home/price_text.dart     cart, checkout and home use it
+┃       dart run tidy_imports --move lib/features/home/price_text.dart lib/core/price_text.dart
+```
+
+A feature is a folder at [`feature_depth`](#coupling-between-features), so
+the common `lib/features/<name>/` layout needs `feature_depth: 2`. Two rules,
+both warnings:
+
+- **Belongs elsewhere.** No file of its own feature imports it, and files of
+  exactly one other feature do. The command moves it to the same path under
+  that feature.
+- **Shared.** Files of two or more other features import it. With
+  `shared_folder: lib/core` in the config, the command moves it to the same
+  path under that folder, and files already there are left alone. Without
+  the key, the file is only named.
+
+Only importers inside a feature count: a test, `lib/main.dart` or another
+file directly in `lib/` uses a file wherever it is. There is no minimum number
+of importers. Never named: entry points (and so a library package's public
+files), files outside every feature, generated files, `ignored_files`, a
+barrel that only exports, and a file whose move would add an import a
+[`forbidden_imports`](#imports-a-rule-forbids) rule forbids. A part stays with
+its owner, which imports it from its own feature.
 
 ### Checking imports against `pubspec.yaml`
 
@@ -146,7 +184,8 @@ Anything you can run or publish, so it is unreferenced by definition:
 
 - `lib/main.dart`, and every `lib/main_*.dart` flavour
 - any file under `lib/` that declares a top-level `main()`, indented or not,
-  or on the line a `/* */` closes on (`*/ void main()`);
+  or after a `/* */` on its line (`/* legacy */ void main()`,
+  `*/ void main()`);
   a `main()` inside a class or function body does not count, nor does a
   `main();` call that `dart format` puts on a line of its own
 - every file outside `lib/` — tests, `bin/`, `tool/`, `example/`, `web/`,
@@ -301,6 +340,12 @@ dart run tidy_imports --report --format=json > imports.json
   "cycles": [["lib/core/api_client.dart", "lib/core/session.dart"]],
   "unreachable": ["lib/features/home/legacy_banner.dart"],
   "forbidden": [{ "from": "lib/features/home/home_page.dart", "to": "lib/features/auth/login_page.dart" }],
+  "misplaced": [{
+    "path": "lib/features/cart/promo_banner.dart",
+    "rule": "elsewhere",           // or "shared"
+    "suggestedPath": "lib/features/checkout/promo_banner.dart",  // null: shared, no shared_folder
+    "importers": ["lib/features/checkout/checkout_page.dart"]
+  }],
   "metrics": {
     "mostImported":  [{ "path": "lib/core/theme.dart", "count": 4 }],
     "mostImporting": [{ "path": "lib/features/home/home_page.dart", "count": 3 }],
@@ -325,10 +370,12 @@ dart run tidy_imports --report --format=sarif > tidy_imports.sarif
 ```
 
 A [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
-log of the [findings](#findings), each result under one of four rules:
+log of the [findings](#findings), each result under one of five rules:
 `import-cycle` (an error), `forbidden-import` (an error, on the importing
-file), `unreachable-file` (a warning) and `dev-only-import` (an error). Unused and test-only dependencies are warnings
-and stay out of it. [CI](ci.md#findings-in-code-scanning) uploads it to GitHub
+file), `unreachable-file` (a warning), `dev-only-import` (an error) and
+`misplaced-file` (a note, one per [file in another feature's
+folder](#files-in-another-features-folder)). Unused and test-only dependencies
+are warnings and stay out of it. [CI](ci.md#findings-in-code-scanning) uploads it to GitHub
 code scanning.
 
 > **Windows PowerShell 5.1** writes `>` redirects as UTF-16. Use
@@ -435,6 +482,85 @@ per path:
 ```
 
 `cycle` is the whole group of files that import each other, or `null`.
+
+## The tests a change reaches: `--affected`
+
+After a change, `--affected` names the tests to run: those that reach a changed
+file through `import`, `export` or `part`, at any depth, in the graph `--deps`
+reads. It sorts nothing and writes nothing.
+
+```sh
+dart run tidy_imports --affected --since=origin/main
+```
+
+```
+3 changed files → 3 of 212 tests
+  test/core/session_test.dart          imports lib/core/session.dart
+  test/features/auth/login_test.dart   → lib/features/auth/login.dart → lib/core/session.dart
+  test/main_test.dart                  changed
+```
+
+- **The changed files.** `--affected <path>...` takes them as paths from the
+  project root. `--affected --since=<git-ref>` reads them from git instead:
+  what changed since the commit `<git-ref>` and `HEAD` share, committed or
+  not, and the files git does not track yet. It is the only command that runs
+  git. Without a repository, or with a ref git does not know, it is one
+  `Error:` line and exit 1.
+- **The reason.** `changed` for a test that changed itself, `imports` for one
+  that imports a changed file, and otherwise the shortest chain of imports
+  from the test to a change.
+- **Deleted and renamed files.** A rename is a delete and an add. A deleted
+  file selects the tests that still reach it through files that did not
+  change; an importer that changed is a changed file itself. So every test
+  that reached the file at the base ref is found.
+- **What imports cannot trace.** A changed file that is not Dart
+  (`pubspec.yaml`, `pubspec.lock`, `analysis_options.yaml`, `build.yaml`, an
+  asset) selects every test of its package. At the project root that is every
+  test, a sub-package's included: a workspace member resolves with the root's
+  `pubspec.lock`. A file under `test/` or `integration_test/` that is not a
+  test and that nothing imports selects every test in that folder, since a
+  test loads it some other way (`flutter test` loads
+  `flutter_test_config.dart`) or reads it as a fixture. That holds too when
+  such a file imports a changed one. A package inside a test folder is a
+  fixture, so its files count as files of the test folder around it. The
+  reason names the file.
+- **Run it from the root.** Inside a workspace member it sees only that
+  member: a change to the root's `pubspec.lock` or to another member selects
+  none of its tests.
+- A test is a `_test.dart` file under the `test/` or `integration_test/` of
+  the root or of any package in the graph, as for `--deps`. A deleted test is
+  not run.
+
+`--format=paths` prints the tests alone, one per line, for `xargs`:
+
+```sh
+dart run tidy_imports --affected --since=origin/main --format=paths | xargs -r flutter test
+```
+
+No affected test is empty output and exit 0, in the text and in `paths`, so
+`xargs -r` runs nothing. [CI](ci.md#only-the-tests-a-pull-request-reaches) has
+a workflow that runs the affected tests on a pull request and every test on
+`main`.
+
+Under `--format=json` the answer is in
+[the JSON document](ci.md#json-for-scripts-and-agents), mode `affected`, one
+entry per test:
+
+```json
+{
+  "path": "test/features/auth/login_test.dart",
+  "because": "lib/core/session.dart",
+  "through": ["lib/features/auth/login.dart"]
+}
+```
+
+`because` is the changed file the test reaches, and `through` the files
+between, from the test's side. When imports cannot trace it, `because` is the
+file that selected every test, one that is not Dart or a test helper nothing
+imports, and `through` is `null`.
+
+It looks at files, not declarations: a test that uses one function of a
+changed file runs, whichever function changed.
 
 ## What it cannot see
 

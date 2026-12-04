@@ -54,14 +54,21 @@ is a dependency swap.
   `always_use_package_imports`.
 - **A picture of your architecture** — [`--report`](#see-your-architecture)
   finds import cycles, dead files and coupling between features, checks the
-  boundaries you set in `forbidden_imports`, and draws it all as Mermaid, DOT
-  or JSON, or hands the findings to GitHub code scanning as SARIF.
+  boundaries you set in `forbidden_imports`, names the files that live in
+  another feature's folder with the `--move` that fixes each, and draws it all
+  as Mermaid, DOT or JSON, or hands the findings to GitHub code scanning as
+  SARIF.
 - **One file's neighbours** — [`--deps`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#one-file---deps)
   lists what a file imports, what imports it and the tests that reach it,
   from the resolved graph rather than a grep.
+- **The tests a change reaches** — [`--affected`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#the-tests-a-change-reaches---affected)
+  names the tests that reach the files you changed, or the files changed
+  since a git ref, each with the reason, so CI and agents run those instead of
+  the whole suite.
 - **Move a file, keep its imports** — [`--move`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file)
-  moves a Dart file and rewrites every import, export and part that points at
-  it, as your editor does on rename, for a `git mv`, a script or an agent.
+  moves a Dart file or a folder and rewrites every import, export and part
+  that points at it, as your editor does on rename, for a `git mv`, a script
+  or an agent. `--moves` makes many moves in one all-or-nothing run.
 - **Your `pubspec.yaml`, checked against your imports** — dependencies nothing
   imports, dev dependencies your `lib/` quietly ships, and dependencies only
   your tests use.
@@ -331,8 +338,9 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--format=json` | Any run but `--stdin`: [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents) on stdout instead of the text, for a script or an agent |
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
 | `--where <uri-or-path>` · `--from <file>` | The file a `package:` URI names, or a path's `package:` URI · the import `<file>` needs to reach it |
-| `--move <from> <to>` | Move a Dart file and rewrite every import, export and part that points at it |
+| `--move <from> <to>` · `--moves <file>` | Move a Dart file or a folder and rewrite every import, export and part that points at it · many moves in one run, one pair a line |
 | `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
+| `--affected <path>...` · `--since=<git-ref>` | The tests that reach the changed files · the files changed since a git ref (`--format=paths` for `xargs`) |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 
@@ -342,7 +350,7 @@ The lists, with no flag:
 |---|---|
 | `include_files` · `ignored_files` | Regexes on the path from the project root: files outside the scanned folders to sort too · files never sorted nor reported |
 | `tiers` · `test_import_prefixes` | Groups of your own, between Package and Project imports · the file-name prefixes `--test-imports` looks for |
-| `report_roots` · `forbidden_imports` · `ignored_dependencies` | For `--report`: extra entry points · imports that are a finding · dependencies it never flags |
+| `report_roots` · `forbidden_imports` · `ignored_dependencies` · `shared_folder` | For `--report`: extra entry points · imports that are a finding · dependencies it never flags · where code several features import goes |
 
 → [Every flag and config key](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/configuration.md)
 
@@ -369,7 +377,7 @@ Every check reads the whole project and names **every** problem before exiting
 never a stack trace. Add `--format=github` to the sort check and GitHub marks
 each unsorted file in the pull request; `--report --format=sarif` sends the
 findings to code scanning. A script or an AI agent adds `--format=json` to a
-sort, a check, `--move`, `--doctor`, `--deps` or `--where`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
+sort, a check, `--move`, `--doctor`, `--deps`, `--where` or `--affected`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
 instead of the text.
 
 ```yaml
@@ -466,8 +474,9 @@ tidy_imports:
 
 `dart run tidy_imports --move lib/old.dart lib/core/old.dart` moves it and
 rewrites every import, export and part that points at it, in the form each was
-written: relative stays relative, `package:` stays `package:`. Add
-`--dry-run --diff` to see the change first —
+written: relative stays relative, `package:` stays `package:`. `<from>` can be
+a folder, and `--moves moves.txt` makes many moves at once, all or nothing.
+Add `--dry-run --diff` to see the change first —
 [details](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file).
 
 ### Does it remove unused imports?
