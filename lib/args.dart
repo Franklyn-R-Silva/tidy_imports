@@ -136,7 +136,8 @@ Run modes
                                  <to>, both paths from the project root, and
                                  rewrite every import, export and part that
                                  points at a moved file, and the moved files'
-                                 own relative ones. Then sort the files it
+                                 own relative ones. A file's parts in its
+                                 folder move with it. Then sort the files it
                                  touched. Never writes over a file, and
                                  refuses a move into another package, or one
                                  that adds an import cycle or breaks a

@@ -3263,18 +3263,38 @@ tidy_imports:
     });
 
     test('rewrites a part and its part of, the generated one unsorted', () {
-      at('lib/model.dart', "import 'dart:io';\n\npart 'model.g.dart';\n");
+      at('lib/model.dart', "import 'dart:io';\n\npart 'gen/model.g.dart';\n");
       const generated = '// GENERATED CODE - DO NOT MODIFY BY HAND\n\n'
-          "part of 'model.dart';\n";
-      at('lib/model.g.dart', generated);
+          "part of '../model.dart';\n";
+      at('lib/gen/model.g.dart', generated);
 
       final result = run(['--move', 'lib/model.dart', 'lib/src/model.dart']);
 
       expect(result.exitCode, 0, reason: '${result.stderr}');
       expect(at('lib/src/model.dart').readAsStringSync(),
-          contains("part '../model.g.dart';"));
-      expect(at('lib/model.g.dart').readAsStringSync(),
-          generated.replaceFirst("'model.dart'", "'src/model.dart'"));
+          contains("part '../gen/model.g.dart';"));
+      expect(at('lib/gen/model.g.dart').readAsStringSync(),
+          generated.replaceFirst("'../model.dart'", "'../src/model.dart'"));
+    });
+
+    test('takes the parts in its folder along, built or not (#279)', () {
+      const item = "part 'item.g.dart';\npart 'item.freezed.dart';\n\n"
+          'class Item {}\n';
+      at('lib/cart/item.dart', item);
+      const generated = '// GENERATED CODE - DO NOT MODIFY BY HAND\n\n'
+          "part of 'item.dart';\n";
+      at('lib/cart/item.g.dart', generated);
+      // item.freezed.dart is not generated yet.
+
+      final result =
+          run(['--move', 'lib/cart/item.dart', 'lib/checkout/item.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(at('lib/checkout/item.dart').readAsStringSync(), item);
+      expect(at('lib/checkout/item.g.dart').readAsStringSync(), generated);
+      expect(at('lib/cart/item.g.dart').existsSync(), isFalse);
+      expect(result.stdout,
+          contains('Moved lib/cart/item.g.dart to lib/checkout/item.g.dart'));
     });
 
     test('--dry-run writes nothing; --diff shows the rename', () {

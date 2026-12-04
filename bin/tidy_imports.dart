@@ -3012,22 +3012,6 @@ int _move(
     }
     moves.add((from, to, folder));
   }
-  // No path twice and none inside another, so each file moves once and the
-  // renames can run in any order.
-  final paths = [
-    for (final (from, to, _) in moves) ...[from, to]
-  ];
-  for (final (i, a) in paths.indexed) {
-    for (final b in paths.skip(i + 1)) {
-      if (a == b) fail('$a is named twice, and --move moves a path once.');
-      final (outer, inner) = b.startsWith('$a/') ? (a, b) : (b, a);
-      if (inner.startsWith('$outer/')) {
-        fail('$inner is inside $outer, and one move takes no path inside '
-            'another of its paths.');
-      }
-    }
-  }
-
   final Map<String, File> scanned;
   try {
     scanned = _importers(currentPath, includeFiles, members);
@@ -3046,6 +3030,58 @@ int _move(
       files.walks(currentPath, path,
           includeFiles: includeFiles, members: members) &&
       !ignoreMatchers.any((m) => m.hasMatch('/$path'));
+
+  // A file's parts in its folder go with it, as in a folder move (#279). One
+  // not generated yet only has its URI aimed at the new folder.
+  final unbuilt = <String, String>{};
+  for (final (from, to, folder) in [...moves]) {
+    if (folder) continue;
+    final List<int> bytes;
+    try {
+      bytes = File('$currentPath/$from').readAsBytesSync();
+    } on FileSystemException catch (e) {
+      fail('could not read $from: ${e.osError?.message ?? e.message}');
+    }
+    final dir = from.substring(0, from.lastIndexOf('/') + 1);
+    for (final uri in sort
+        .partUris(utf8.decode(bytes, allowMalformed: true).split('\n'))) {
+      final part = resolveUri(uri,
+          from: from, packageName: packageName, packages: packages);
+      if (part == null ||
+          !part.startsWith(dir) ||
+          part.contains('/', dir.length) ||
+          moves.any((move) => move.$1 == part)) {
+        continue;
+      }
+      final next =
+          to.substring(0, to.lastIndexOf('/') + 1) + part.substring(dir.length);
+      if (!File('$currentPath/$part').existsSync()) {
+        unbuilt[part] = next;
+      } else if (FileSystemEntity.typeSync('$currentPath/$next',
+              followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        fail('$next already exists, and --move never writes over it.');
+      } else {
+        moves.add((part, next, false));
+      }
+    }
+  }
+
+  // No path twice and none inside another, so each file moves once and the
+  // renames can run in any order.
+  final paths = [
+    for (final (from, to, _) in moves) ...[from, to]
+  ];
+  for (final (i, a) in paths.indexed) {
+    for (final b in paths.skip(i + 1)) {
+      if (a == b) fail('$a is named twice, and --move moves a path once.');
+      final (outer, inner) = b.startsWith('$a/') ? (a, b) : (b, a);
+      if (inner.startsWith('$outer/')) {
+        fail('$inner is inside $outer, and one move takes no path inside '
+            'another of its paths.');
+      }
+    }
+  }
 
   // Where each moved Dart file goes, and each other file a folder takes along.
   final dartMoves = <String, String>{};
@@ -3080,8 +3116,10 @@ int _move(
     }
   }
   // A folder maps a path under it that is not there yet, an unbuilt part.
+  // So does a file, for the parts in its folder.
   final rewrites = {
     ...dartMoves,
+    ...unbuilt,
     for (final (from, to, folder) in moves)
       if (folder) from: to,
   };

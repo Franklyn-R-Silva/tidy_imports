@@ -186,6 +186,9 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   `lib/` is refused.
 - The moved file's own relative URIs are rewritten so they still reach the
   same files from its new folder, `part` and `part of` included.
+- The moved file's parts in its own folder move with it, as a folder move
+  would take them: `part 'user.g.dart';` stays as it is, and build_runner
+  writes the next one beside it. A part not generated yet keeps its URI too.
 - The files it changed are then sorted with your usual options, unless the
   run would leave them alone (generated, ignored, outside the folders it
   sorts). No other file is touched.

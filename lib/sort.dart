@@ -827,6 +827,14 @@ List<String> directiveUris(List<String> lines) => [
         if (!_isPartOf(body)) ..._directiveTargets(body),
     ];
 
+/// The URI of each `part` directive in [lines], `part of` aside: the files a
+/// single-file `--move` takes along when they sit in its folder (#279).
+List<String> partUris(List<String> lines) => [
+      for (final (_, body) in _fileDirectives(lines))
+        if (_leadingCode(body.first).startsWith('part') && !_isPartOf(body))
+          ..._directiveTargets(body),
+    ];
+
 /// Whether [lines] only export: one `export` directive at least, and no code
 /// but `export` and `library` directives. Such a barrel is a feature's public
 /// face, imported from outside by design, so `--report` never suggests moving
