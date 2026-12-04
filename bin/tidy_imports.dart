@@ -2101,7 +2101,7 @@ int _affected(
       null => '$because is not Dart: every test of its package',
       _ when because == test => 'changed',
       [] => 'imports $because',
-      final via? => '→ ${[...via, because].join(' → ')}',
+      final via => '→ ${[...via, because].join(' → ')}',
     };
     stdout.writeln('  ${test.padRight(width)}  $why');
   }
