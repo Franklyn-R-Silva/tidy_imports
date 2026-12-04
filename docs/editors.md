@@ -156,10 +156,17 @@ it, with that package's [own config](configuration.md#in-a-monorepo) when it
 has one. In a package under `packages/` or listed in `workspace:` it walks the
 [standard folders](getting-started.md#directories-scanned) under that package's
 root and nothing else, so its `tool/`, `web/` and `example/` are left alone
-from the root as they are from inside it; an `include_files` entry takes every
-file it matches. [`--sort-pubspec`](cleanup.md#sorting-pubspecyaml) sorts the
-pubspec of each of those packages too. A run inside such a package and a run
-from the root cover the same files and write the same thing.
+from the root as they are from inside it.
+[`--sort-pubspec`](cleanup.md#sorting-pubspecyaml) sorts the pubspec of each of
+those packages too. A run inside such a package and a run from the root cover
+the same files and write the same thing.
+
+List your packages under `workspace:`, which melos 7 and newer read anyway,
+not in `include_files`. An `include_files` entry takes every file it matches:
+a package it brings in is walked whole from the root, `tool/`, `web/` and
+`example/` too, while a run inside it checks only its standard folders. Root
+CI under `--exit-if-changed` can then fail on a file the per-package run never
+checks.
 
 ```yaml
 # pubspec.yaml at the workspace root (melos 7 and newer)
@@ -167,9 +174,9 @@ dev_dependencies:
   melos: ^8.0.0
   tidy_imports: ^2.8.0
 
-tidy_imports:
-  include_files:
-    - ^/apps/
+workspace:
+  - packages/core
+  - apps/mobile
 
 melos:
   scripts:
