@@ -1006,7 +1006,7 @@ void main() {}
           "import 'dart:io';",
           '',
           'class A {}',
-        ], 'demo', false, false, false);
+        ], 'demo');
 
         expect(
           result.sortedFile,
@@ -1027,7 +1027,7 @@ void main() {}
           'void f() {}',
           '// a note',
           "import 'dart:io';",
-        ], 'demo', false, false, false)
+        ], 'demo')
             .sortedFile,
         contains('/// Docs f.\nvoid f() {}\n'),
       );
