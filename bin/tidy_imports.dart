@@ -2617,7 +2617,11 @@ int _map(
     stdout.writeln('${'✔'.green()} The map in $writeTo is up to date');
     return 0;
   }
-  _add('changed', {'path': files.toPosix(writeTo)});
+  // From the project root as every path of the document; as typed outside it.
+  _add('changed', {
+    'path': files.projectRelative(currentPath, writeTo, mustExist: false) ??
+        files.toPosix(writeTo),
+  });
   if (check) {
     _error(
         'the map in $writeTo is out of date. Run '

@@ -4538,6 +4538,16 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
           '# Agents\n\nRead this first.\n\n${map}After.\n');
     });
 
+    test('the JSON names the --write file from the project root (#275)', () {
+      final result =
+          run(['--map', '--write', './AGENTS.md', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect((jsonDecode(result.stdout as String) as Map)['changed'], [
+        {'path': 'AGENTS.md'}
+      ]);
+    });
+
     test('--write creates the file, and keeps a CRLF file in CRLF', () {
       Directory('${temp.path}/docs').createSync();
       expect(run(['--map', '--write', 'docs/map.md']).exitCode, 0);
