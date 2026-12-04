@@ -149,16 +149,17 @@ public files), files outside every feature, generated files, `ignored_files`,
 a barrel that only exports, and a file whose move would add an import a
 [`forbidden_imports`](#imports-a-rule-forbids) rule forbids. A part stays with
 its owner, which imports it from its own feature. A file that owns parts, such
-as a freezed or json_serializable model, is never named either: build_runner
-writes the parts next to it, and `--move` takes the file alone.
+as a freezed or json_serializable model, is named, and `--move` takes the
+parts in its folder along. One with a part in another folder is never named:
+`--move` would leave that part behind.
 
 A file that imports files of two or more other features of its own package,
 such as a router or a DI file, wires features together. The shared folder
 and other packages do not count as features here. Such a file says nothing
-about where they belong, so a file is named only when the rule holds both
-with and without such importers: a page that only the router imports stays
-where it is, and so does one that the router and a single other page import.
-In the file's own feature, such an importer still keeps the file there.
+about where they belong, so it is left out: a page that only the router
+imports stays where it is, and one that the router and a single page of
+another feature import belongs to that page's feature. In the file's own
+feature, such an importer still keeps the file there.
 
 Nor is a file in an import cycle with files of the folder it would move into.
 Two pages in two features that import each other are each the other's only
@@ -595,7 +596,9 @@ It prints only those `dart test` can run from the root: the root package's and
 its workspace members'. The tests of another package (an `example/` app, a
 sub-package the `workspace:` does not list) do not resolve there. They are
 left out, and a warning on stderr says how many and in which folders to run
-them. The text and the JSON still list them.
+them. So are the tests under an `integration_test/`: `flutter test` refuses
+to run them with unit tests, so the warning says to run them apart, with
+`flutter test integration_test`. The text and the JSON still list them.
 
 No affected test is exit 0. The text still says so
 (`1 changed file → 0 of 212 tests`); `paths` prints nothing, so `xargs -r`

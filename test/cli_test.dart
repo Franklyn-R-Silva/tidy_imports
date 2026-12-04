@@ -1960,6 +1960,40 @@ tidy_imports:
       ]);
     });
 
+    test('a router does not hide the one feature that uses a file (#318)', () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
+          'tidy_imports:\n'
+          '  feature_depth: 2\n');
+      libFile('main.dart')
+          .writeAsStringSync("import 'app/router.dart';\nvoid main() {}\n");
+      at('lib/app/router.dart')
+          .writeAsStringSync("import '../features/cart/cart_page.dart';\n"
+              "import '../features/home/cart_badge.dart';\n"
+              "import '../features/home/home_page.dart';\n");
+      at('lib/features/home/home_page.dart')
+          .writeAsStringSync('class HomePage {}\n');
+      at('lib/features/home/cart_badge.dart')
+          .writeAsStringSync('class CartBadge {}\n');
+      at('lib/features/cart/cart_page.dart')
+          .writeAsStringSync("import '../home/cart_badge.dart';\n");
+
+      final json = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect(json['misplaced'], [
+        {
+          'path': 'lib/features/home/cart_badge.dart',
+          'rule': 'elsewhere',
+          'suggestedPath': 'lib/features/cart/cart_badge.dart',
+          'importers': [
+            'lib/app/router.dart',
+            'lib/features/cart/cart_page.dart',
+          ],
+        },
+      ]);
+      // The router is no reason given.
+      expect(out(['--report']), contains('only cart uses it'));
+    });
+
     test('the shared folder and another package are no features to compose',
         () {
       File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
@@ -1993,7 +2027,7 @@ tidy_imports:
       ]);
     });
 
-    test('a file that owns parts is never named (#288)', () {
+    test('a file is named with the parts --move takes along (#288, #319)', () {
       File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
           'tidy_imports:\n'
           '  feature_depth: 2\n');
@@ -2001,9 +2035,10 @@ tidy_imports:
           "import 'features/checkout/pay.dart';\nvoid main() {}\n");
       at('lib/features/checkout/pay.dart')
           .writeAsStringSync("import '../cart/cart_item.dart';\n"
+              "import '../cart/order.dart';\n"
               "import '../cart/promo.dart';\n");
       // build_runner writes the parts next to the model, the freezed one not
-      // yet: a --move of the model alone breaks the build.
+      // yet: --move takes both along.
       at('lib/features/cart/cart_item.dart')
           .writeAsStringSync("part 'cart_item.freezed.dart';\n"
               "part /* json */ 'cart_item.g.dart';\n"
@@ -2011,6 +2046,11 @@ tidy_imports:
       at('lib/features/cart/cart_item.g.dart')
           .writeAsStringSync('// GENERATED CODE - DO NOT MODIFY BY HAND\n'
               "part of 'cart_item.dart';\n");
+      // A part in another folder stays behind on a --move.
+      at('lib/features/cart/order.dart')
+          .writeAsStringSync("part 'gen/order.g.dart';\nclass Order {}\n");
+      at('lib/features/cart/gen/order.g.dart')
+          .writeAsStringSync("part of '../order.dart';\n");
       // A comment or a string that reads part owns nothing.
       at('lib/features/cart/promo.dart').writeAsStringSync(
           "// part 'promo.g.dart';\nconst p = \"part 'x.dart';\";\n");
@@ -2020,8 +2060,20 @@ tidy_imports:
       expect([
         for (final file in json['misplaced'] as List) file['path'],
       ], [
-        'lib/features/cart/promo.dart'
+        'lib/features/cart/cart_item.dart',
+        'lib/features/cart/promo.dart',
       ]);
+      expect((json['misplaced'] as List).first['suggestedPath'],
+          'lib/features/checkout/cart_item.dart');
+
+      // --move never writes a part over a file, so that move is no command.
+      at('lib/features/checkout/cart_item.g.dart')
+          .writeAsStringSync('class Stale {}\n');
+      final taken = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect((taken['misplaced'] as List).first['path'],
+          'lib/features/cart/cart_item.dart');
+      expect((taken['misplaced'] as List).first['suggestedPath'], isNull);
     });
 
     group('forbidden_imports', () {
@@ -4754,6 +4806,41 @@ lib/core/session.dart
           containsAll([
             'example/test/demo_example_test.dart',
             'packages/other/test/other_test.dart'
+          ]));
+    });
+
+    test('--format=paths leaves integration tests out (#320)', () {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\nworkspace:\n  - packages/core\n');
+      write('packages/core/pubspec.yaml', 'name: core\n');
+      for (final dir in ['', 'packages/core/']) {
+        write('${dir}integration_test/app_test.dart',
+            "import 'package:demo/core/session.dart';\n");
+      }
+
+      final result =
+          run(['--affected', 'lib/core/session.dart', '--format=paths']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stdout,
+          'test/auth/login_test.dart\n'
+          'test/core/session_test.dart\n'
+          'test/main_test.dart\n');
+      expect(
+          result.stderr,
+          'Warning: left out 2 affected integration tests, which flutter test '
+          'cannot run with unit tests. Run them with flutter test '
+          'integration_test from the root, packages/core.\n');
+      // The JSON still names them.
+      expect(
+          [
+            for (final entry in affected(['lib/core/session.dart']))
+              (entry as Map)['path'],
+          ],
+          containsAll([
+            'integration_test/app_test.dart',
+            'packages/core/integration_test/app_test.dart',
           ]));
     });
 
