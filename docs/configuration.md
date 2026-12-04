@@ -139,7 +139,11 @@ the same reason.
 replaces or narrows them. Once set, the walk starts at the project root and
 still skips links, hidden directories and a package's `build/` output. It
 takes every file an entry matches, a sub-package's `tool/` or `example/` too,
-which the standard walk leaves alone.
+which the standard walk leaves alone. So a package `include_files` brings in is
+walked whole from the root, while a run inside that package checks only its
+standard folders: the two runs can differ. To check a package the same way
+from both, list it under the root pubspec's
+[`workspace:`](getting-started.md#monorepos-and-pub-workspaces) instead.
 `ignored_files` wins over it, and a positional pattern narrows the combined
 set. A malformed regex stops the run before anything is written, with or
 without `--strict-config`.

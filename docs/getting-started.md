@@ -124,6 +124,10 @@ tidy_imports:
     - /apps/          # apps/mobile/, apps/web/, ...
 ```
 
+Such a package is walked whole from the root, its `tool/` and `example/` too,
+while a run inside it checks only its standard folders, so the two runs can
+differ. List it under `workspace:` to have both check the same files.
+
 Each file is sorted as the package of the nearest `pubspec.yaml` above it: in
 `packages/core/`, `package:core/…` imports are Project imports, and
 `--relative-imports` / `--package-imports` rewrite them inside that package's
