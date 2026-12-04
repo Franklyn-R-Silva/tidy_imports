@@ -990,6 +990,49 @@ void main() {}
       }
     });
 
+    test('a file comment above a plain one between imports goes above (#210)',
+        () {
+      for (final (above, below) in [
+        (['/// Docs the next thing.'], ['// TODO: drop b.']),
+        (['// ignore_for_file: x'], ['// a note']),
+        (['/// One.', '/** Two. */'], ['/* note */', '// note']),
+      ]) {
+        final result = sortImports([
+          "import 'package:b/b.dart';",
+          above.first,
+          below.first,
+          ...above.skip(1),
+          ...below.skip(1),
+          "import 'dart:io';",
+          '',
+          'class A {}',
+        ], 'demo');
+
+        expect(
+          result.sortedFile,
+          '${above.join('\n')}\n\n'
+          "// Dart imports:\nimport 'dart:io';\n\n"
+          "// Package imports:\nimport 'package:b/b.dart';\n\n"
+          '${below.join('\n')}\n\nclass A {}\n',
+          reason: '$above $below',
+        );
+      }
+
+      // Past a plain comment, not past code: in a file that does not compile
+      // yet, a doc comment above a declaration between imports is its own.
+      expect(
+        sortImports([
+          "import 'package:b/b.dart';",
+          '/// Docs f.',
+          'void f() {}',
+          '// a note',
+          "import 'dart:io';",
+        ], 'demo')
+            .sortedFile,
+        contains('/// Docs f.\nvoid f() {}\n'),
+      );
+    });
+
     test('a /* */ between imports is never cut at a doc-like line (#208)', () {
       for (final comment in [
         ['/* Back when we used x:', '// ignore_for_file: y */'],
@@ -2886,6 +2929,27 @@ part r'p.g.dart';
         "// Package imports:\n@Foo(r'\\')\nimport 'package:b/b.dart';\n"
         "import 'package:z/z.dart';\n",
       );
+    });
+
+    test('a raw string ending in a backslash hides no comment (#214)', () {
+      // The comment mask read `\` as an escape in a raw string too, so the
+      // string stayed open: `// why (` was code with an open `(`, and `'//'`
+      // a comment that swallowed the `)`.
+      for (final annotation in [r"@Foo(r'\') // why (", r"@Foo(r'\', '//')"]) {
+        expect(
+          sortImports([
+            "import 'package:z/z.dart';",
+            annotation,
+            "import 'package:b/b.dart';",
+            '',
+            'void main() {}',
+          ], 'demo')
+              .sortedFile,
+          '// Package imports:\n$annotation\nimport \'package:b/b.dart\';\n'
+          "import 'package:z/z.dart';\n\nvoid main() {}\n",
+          reason: annotation,
+        );
+      }
     });
 
     test('an annotation that never closes does not swallow an import', () {
