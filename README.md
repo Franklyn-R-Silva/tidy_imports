@@ -224,7 +224,8 @@ lints that contradict each other, is left standing.
 ## See your architecture
 
 The directives `tidy_imports` reads on every run *are* your dependency graph.
-`--report` says what it shows — and writes nothing:
+`--report` says what it shows — and writes nothing. Here, on a project whose
+config sets `shared_folder: lib/core`:
 
 ```
 $ dart run tidy_imports --report --feature-depth=2
@@ -241,9 +242,7 @@ $ dart run tidy_imports --report --feature-depth=2
 ┃  ✖ 1 package imported under lib/, bin/ or hook/ but declared only in dev_dependencies:
 ┃     mocktail — lib/features/home/home_page.dart
 ┃     (it builds here, where dev dependencies resolve; nobody who depends on this package can — move it to dependencies)
-┃  ! 5 files live in another feature's code:
-┃     lib/core/api_client.dart            auth, cart and core use it
-┃     lib/core/theme.dart                 auth and home use it
+┃  ! 3 files live in another feature's code:
 ┃     lib/features/auth/login_page.dart   only home uses it
 ┃       dart run tidy_imports --move lib/features/auth/login_page.dart lib/features/home/login_page.dart
 ┃     lib/features/cart/cart_page.dart    only home uses it
@@ -251,7 +250,7 @@ $ dart run tidy_imports --report --feature-depth=2
 ┃     lib/features/home/home_page.dart    only cart uses it
 ┃       dart run tidy_imports --move lib/features/home/home_page.dart lib/features/cart/home_page.dart
 ┃  […]
-┗━━ • 4 findings, 6 warnings
+┗━━ • 4 findings, 4 warnings
 ```
 
 `--format=mermaid` turns the same graph into a diagram GitHub draws in a README

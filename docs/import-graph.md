@@ -2,7 +2,8 @@
 
 `tidy_imports` already parses every directive in your project on every run.
 Those directives *are* a dependency graph — `--report` says what it shows. It
-sorts nothing and writes nothing.
+sorts nothing and writes nothing. Here, on a project whose config sets
+[`shared_folder: lib/core`](#files-in-another-features-folder):
 
 ```sh
 dart run tidy_imports --report --feature-depth=2
@@ -22,9 +23,7 @@ dart run tidy_imports --report --feature-depth=2
 ┃  ✖ 1 package imported under lib/, bin/ or hook/ but declared only in dev_dependencies:
 ┃     mocktail — lib/features/home/home_page.dart
 ┃     (it builds here, where dev dependencies resolve; nobody who depends on this package can — move it to dependencies)
-┃  ! 5 files live in another feature's code:
-┃     lib/core/api_client.dart            auth, cart and core use it
-┃     lib/core/theme.dart                 auth and home use it
+┃  ! 3 files live in another feature's code:
 ┃     lib/features/auth/login_page.dart   only home uses it
 ┃       dart run tidy_imports --move lib/features/auth/login_page.dart lib/features/home/login_page.dart
 ┃     lib/features/cart/cart_page.dart    only home uses it
@@ -55,7 +54,7 @@ dart run tidy_imports --report --feature-depth=2
 ┃     lib/features/home → lib/core  (2 imports)
 ┃     lib → lib/core  (1 import)
 ┃     lib → lib/features/home  (1 import)
-┗━━ • 4 findings, 6 warnings
+┗━━ • 4 findings, 4 warnings
 ```
 
 Cycles, [forbidden imports](#imports-a-rule-forbids), dead files and dev-only
