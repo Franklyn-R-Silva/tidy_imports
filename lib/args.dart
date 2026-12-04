@@ -128,10 +128,11 @@ Run modes
       --where <uri-or-path>      The project file a package: URI names, with its
                                  package; or, given a path, its package: URI.
       --from <file>              With --where: read a relative URI as written
-                                 in <file>, or, given a path, print the import
-                                 <file> needs to reach it, relative or package:
-                                 as --relative-imports, --package-imports or
-                                 else the project's own imports decide.
+                                 in <file>, or, given a path or a package:
+                                 URI, print the import <file> needs to reach
+                                 it, relative or package: as
+                                 --relative-imports, --package-imports or else
+                                 the project's own imports decide.
       --move <from> <to>         Move the Dart file or the folder <from> to
                                  <to>, both paths from the project root, and
                                  rewrite every import, export and part that

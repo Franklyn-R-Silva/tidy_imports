@@ -3576,6 +3576,22 @@ tidy_imports:
       expect(result.stdout, 'lib/core/user.dart  (demo)\n');
     });
 
+    test('a package: URI and --from give the directive too (#265)', () {
+      List<String> where(String query, [List<String> more = const []]) =>
+          ['--where', query, '--from', 'lib/features/auth/login.dart', ...more];
+
+      final result = run(where('package:demo/core/user.dart'));
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, "import '../../core/user.dart';\n");
+      // A URI written in the file names it, with the directive in JSON.
+      final json = jsonDecode(
+          run(where('../../core/user.dart', ['--format=json'])).stdout
+              as String) as Map;
+      expect(json['where'],
+          containsPair('directive', "import '../../core/user.dart';"));
+    });
+
     test('a path is answered with its package: URI', () {
       expect(run(['--where', 'lib/core/user.dart']).stdout,
           'package:demo/core/user.dart  (demo)\n');

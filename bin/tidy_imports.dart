@@ -2309,10 +2309,10 @@ int _deps(
 
 /// `--where` (#137): the project file [query] names, and its `package:` URI
 /// and package. [query] is a `package:` URI, a path from the project root, or,
-/// with [fromArg], a URI written in that file. A path given with [fromArg] is
-/// answered with the directive that file needs to reach it, in the form
-/// [package] asks for, or, when it is null, the form the project already
-/// writes. Returns the exit code.
+/// with [fromArg], a URI written in that file. With [fromArg] the answer has
+/// the directive that file needs to reach it, in the form [package] asks for,
+/// or, when it is null, the form the project already writes; the text gives
+/// it for a path or a `package:` URI. Returns the exit code.
 int _where(
   String currentPath,
   String packageName,
@@ -2394,8 +2394,9 @@ int _where(
   final uri =
       lib == null ? null : 'package:$name/${path.substring(lib.length)}';
 
+  // --from was ignored for a package: URI (#265).
   String? directive;
-  if (isPath && from != null) {
+  if (from != null) {
     // The form the project writes between these two folders, or else
     // between any two files of one lib/; relative on a tie, as Effective Dart
     // prefers. It only decides where both forms reach the file.
@@ -2436,8 +2437,9 @@ int _where(
     'directive': directive,
   };
   final about = '($name${dir.isEmpty ? '' : ', member $dir'})';
+  // A URI written in --from asks which file it names, not how to reach it.
   stdout.writeln(switch (directive) {
-    final line? => line,
+    final line? when isPath || query.startsWith('package:') => line,
     _ when !isPath => '$path  $about',
     _ => '${uri ?? '$path has no package: URI, being outside lib/'}  $about',
   });
