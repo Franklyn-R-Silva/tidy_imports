@@ -878,18 +878,34 @@ List<String> rewriteForMove(
   required String to,
   required String packageName,
   Map<String, String> packages = const {},
+}) =>
+    rewriteForMoves(lines,
+        file: file,
+        moves: {from: to},
+        packageName: packageName,
+        packages: packages);
+
+/// [rewriteForMove] for files that move together (`--moves`, a folder):
+/// [moves] maps each one's path to its new one, so a URI between two of them
+/// is written once, from [file]'s new folder to its target's new path.
+List<String> rewriteForMoves(
+  List<String> lines, {
+  required String file,
+  required Map<String, String> moves,
+  required String packageName,
+  Map<String, String> packages = const {},
 }) {
   final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
-  final at = file == from ? to : file;
+  final at = moves[file] ?? file;
 
   String? retarget(String uri) {
     // A conditional import's `== 'true'` is quoted too, and is not a path.
     if (!uri.endsWith('.dart')) return null;
     final was = resolveUri(uri,
             from: file, packageName: packageName, packages: packages) ??
-        (file == from ? _climbing(file, uri) : null);
+        (at != file ? _climbing(file, uri) : null);
     if (was == null) return null;
-    final target = was == from ? to : was;
+    final target = moves[was] ?? was;
     if (target == was && at == file) return null;
 
     final rewritten = importUri(at, target,
@@ -1018,13 +1034,15 @@ bool declaresMain(List<String> lines) {
   final scanner = _SourceScanner();
   for (final line in lines) {
     final at = scanner.codeStart(line);
-    final code = line.substring(at ?? line.length).trimLeft();
+    // A comment in front hides nothing: `/* legacy */ void main()` (#218).
+    final code = _leadingCode(line.substring(at ?? line.length));
     // A bare `main(` indented under a line that finished no declaration is a
     // call: `void run() =>` then `    main();`. At column 0 it counts as it
-    // did before #189, so `main() {}` under an annotation still does.
+    // did before #189, so `main() {}` under an annotation still does. The
+    // mask keeps the length, so code as long as the line starts at column 0.
     if (scanner.startsAtTopLevel &&
         _mainDeclaration.hasMatch(code) &&
-        (code == line ||
+        (code.length == line.length ||
             !code.startsWith('main') ||
             scanner.startsDeclaration)) {
       return true;

@@ -55,6 +55,7 @@ export 'sort.dart'
         isGenerated,
         onlyExports,
         rewriteForMove,
+        rewriteForMoves,
         sortImports;
 export 'files.dart'
     show

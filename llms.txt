@@ -10,11 +10,13 @@ Install with `dart pub add dev:tidy_imports` (or `flutter pub add dev:tidy_impor
 - `dart run tidy_imports --doctor` (`--apply`): check the configuration against `analysis_options.yaml` (and write the fixes)
 - `dart run tidy_imports --report`: import cycles, dead files, unused or dev-only dependencies, coupling, and files that live in another feature's folder with the `--move` that fixes each (`shared_folder` in the config names where shared code goes); `--format=mermaid|dot|json|sarif`
 - `dart run tidy_imports --where package:shop_core/src/cart/cart.dart`: the file a `package:` URI names in a workspace, and its member package; `--where lib/core/user.dart --from lib/features/auth/login.dart` prints the import line to paste, relative or `package:` as the project's config or its own imports say
-- `dart run tidy_imports --move lib/a.dart lib/b/a.dart`: move a Dart file and rewrite every import, export and part that points at it (`--dry-run --diff` to preview)
+- `dart run tidy_imports --move lib/a.dart lib/b/a.dart`: move a Dart file, or a folder with all it holds, and rewrite every import, export and part that points at it (`--dry-run --diff` to preview). A move that would add an import cycle or break a `forbidden_imports` rule is refused
+- `dart run tidy_imports --moves moves.txt`: many moves in one all-or-nothing run, one `<from> <to>` pair a line, `#` comments, `-` for stdin; each file is rewritten once
 - `dart run tidy_imports --deps lib/core/session.dart`: what the file imports (project files and packages), what imports it, the tests that reach it at any depth, and its cycle; `--depth=<n|all>` to go further, `--format=json` for a script or an agent
+- `dart run tidy_imports --affected --since=origin/main`: the tests that reach the files changed since the git ref (committed, uncommitted and untracked, deleted and renamed ones too), each with the reason; or `--affected <path>...` for given files. A file that is not Dart selects every test of its package. After an edit, run the tests it names: `--format=paths | xargs -r dart test`. No affected test is empty output and exit 0
 - `dart run tidy_imports --exit-if-changed --format=github`: in GitHub Actions, also mark each unsorted file in the pull request
 - `dart run tidy_imports --stdin=lib/main.dart < lib/main.dart`: sort one buffer from stdin to stdout, writing nothing, for an editor's format on save
-- `dart run tidy_imports --exit-if-changed --format=json`: any run but `--stdin` (a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--deps`, `--where`) prints one JSON document instead of the text: `mode`, `ok`, the `changed` files (with a `diff` under `--diff`), `skipped`, `moved`, `mismatches`, `deps`, `where`, `warnings` and `errors`. The exit code stays
+- `dart run tidy_imports --exit-if-changed --format=json`: any run but `--stdin` (a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--deps`, `--where`, `--affected`) prints one JSON document instead of the text: `mode`, `ok`, the `changed` files (with a `diff` under `--diff`), `skipped`, `moved` (each file moved, `{from, to}`), `mismatches`, `deps`, `where`, `affected`, `warnings` and `errors`. The exit code stays
 
 Every option is also a key in a `tidy_imports:` block of `pubspec.yaml` or in a standalone `tidy_imports.yaml`. Deleting anything (duplicate or unused imports) and sorting `pubspec.yaml` are opt-in.
 
@@ -29,7 +31,7 @@ Every option is also a key in a `tidy_imports:` block of `pubspec.yaml` or in a 
 - [Coming from import_sorter](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/migrating-from-import_sorter.md): How to switch, and what changed
 - [Shaping the output](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/output-shape.md): Groups, custom tiers, exports, folder grouping, test doubles
 - [Cleaning up](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/cleanup.md): Duplicate imports, unused imports, sorting `pubspec.yaml`
-- [The import graph](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/import-graph.md): `--report` findings, `forbidden_imports` rules, the Mermaid, DOT, JSON and SARIF output, and `--deps`
+- [The import graph](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/import-graph.md): `--report` findings, `forbidden_imports` rules, the Mermaid, DOT, JSON and SARIF output, `--deps` and `--affected`
 - [Tricky imports](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/tricky-imports.md): Multi-line, conditional and commented directives
 
 ## Package
