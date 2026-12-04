@@ -571,6 +571,12 @@ dart run tidy_imports --affected --since=origin/main
 dart run tidy_imports --affected --since=origin/main --format=paths | xargs -r flutter test
 ```
 
+It prints only those `dart test` can run from the root: the root package's and
+its workspace members'. The tests of another package (an `example/` app, a
+sub-package the `workspace:` does not list) do not resolve there. They are
+left out, and a warning on stderr says how many and in which folders to run
+them. The text and the JSON still list them.
+
 No affected test is exit 0. The text still says so
 (`1 changed file → 0 of 212 tests`); `paths` prints nothing, so `xargs -r`
 runs nothing. [CI](ci.md#only-the-tests-a-pull-request-reaches) has
@@ -687,6 +693,8 @@ means its own `lib/`, even when another package, the root or the package
 around it included, has the same name (a test fixture). An `example/` app is an
 entry point read whole, unless `workspace:` lists it. `--deps`, `--where` and
 `--affected` still resolve its own `package:` imports and count its tests, and
-the Packages line of `--map` names it. Its dependencies are not audited against
+the Packages line of `--map` names it. `--affected --format=paths` leaves its
+tests out, which `dart test` at the root cannot run, and says on stderr where
+to run them. Its dependencies are not audited against
 its own `pubspec.yaml`, only left out of the root's; run `--report` inside it
 for that.

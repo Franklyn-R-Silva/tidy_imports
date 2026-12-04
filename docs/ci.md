@@ -171,6 +171,9 @@ jobs:
   fails it instead of running no test. The default shell does not.
 - `xargs -r` runs nothing when no test is affected. In a Flutter app, use
   `flutter test`.
+- `--format=paths` names only the tests `dart test` can run from the root: the
+  root package's and its workspace members'. A warning names the folders of
+  the others, such as an `example/` app's, to run them there.
 
 ## Exit codes
 

@@ -4356,6 +4356,50 @@ lib/core/session.dart
       ]);
     });
 
+    test('--format=paths names only the tests the root runs (#295)', () {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\nworkspace:\n  - packages/core\n');
+      // A workspace member, a package outside the workspace and an example/
+      // app, each with a test that reaches session.
+      for (final (dir, name) in [
+        ('packages/core', 'core'),
+        ('packages/other', 'other'),
+        ('example', 'demo_example'),
+      ]) {
+        write('$dir/pubspec.yaml', 'name: $name\n');
+        write('$dir/lib/$name.dart',
+            "import 'package:demo/core/session.dart';\n");
+        write('$dir/test/${name}_test.dart',
+            "import 'package:$name/$name.dart';\n");
+      }
+
+      final result =
+          run(['--affected', 'lib/core/session.dart', '--format=paths']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stdout,
+          'packages/core/test/core_test.dart\n'
+          'test/auth/login_test.dart\n'
+          'test/core/session_test.dart\n'
+          'test/main_test.dart\n');
+      expect(
+          result.stderr,
+          'Warning: left out 2 affected tests of other packages, which dart '
+          'test cannot run from here. Run them inside example, '
+          'packages/other.\n');
+      // The text and the JSON still name them, with the reason.
+      expect(
+          [
+            for (final entry in affected(['lib/core/session.dart']))
+              (entry as Map)['path'],
+          ],
+          containsAll([
+            'example/test/demo_example_test.dart',
+            'packages/other/test/other_test.dart'
+          ]));
+    });
+
     for (final (args, error) in [
       (['--affected'], '--affected takes the changed files'),
       (['--since=main'], '--since says which changes --affected looks at'),

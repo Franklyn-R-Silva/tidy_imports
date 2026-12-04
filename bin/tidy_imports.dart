@@ -2793,7 +2793,26 @@ int _affected(
     _add('affected', {'path': test, 'because': because, 'through': through});
   }
   if (format == 'paths') {
-    affected.forEach(stdout.writeln);
+    // For `xargs dart test` at the root, which runs the root's tests and its
+    // workspace members': another package's (an example/ app, a sub-package
+    // outside the workspace) do not resolve there (#295).
+    final elsewhere = <String>{};
+    var left = 0;
+    for (final test in affected) {
+      final dir =
+          longest(graph.packages.keys.where((dir) => test.startsWith('$dir/')));
+      if (dir.isEmpty || members.contains(dir)) {
+        stdout.writeln(test);
+      } else {
+        elsewhere.add(dir);
+        left++;
+      }
+    }
+    if (left > 0) {
+      _warn('left out ${_plural(left, 'affected test')} of other packages, '
+          'which dart test cannot run from here. Run '
+          '${left == 1 ? 'it' : 'them'} inside ${elsewhere.join(', ')}.');
+    }
     return 0;
   }
   // Said for none too: silence read as a run that did not happen (#271).
