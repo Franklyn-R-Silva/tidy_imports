@@ -118,47 +118,41 @@ Future<void> main(List<String> args) async {
     exit(0);
   }
 
+  // The run mode is the mode flag given, the sort when there is none, and
+  // _modes says what each one takes.
+  final modes = [
+    for (final mode in _modes)
+      if (argResults.wasParsed(mode.flag)) mode,
+  ];
+  final mode = modes.firstOrNull ?? _sort;
+  final format = argResults['format'] as String;
+  final exitOnChange = argResults['exit-if-changed'] == true;
+  final dryRun = argResults['dry-run'] == true;
+
   // Under --format=json a run answers in one document on stdout (#135), set
   // up before the first check so a refused command line answers in it too.
-  // --report adds its own keys to it, and --stdin writes the file.
-  if (argResults['format'] == 'json' && argResults['stdin'] == null) {
-    final mode = switch (argResults) {
-      _ when argResults['doctor'] == true => 'doctor',
-      _ when argResults['report'] == true => 'report',
-      _ when argResults['move'] == true || argResults['moves'] != null =>
-        'move',
-      _ when argResults['deps'] == true => 'deps',
-      _ when argResults['where'] != null => 'where',
-      _ when argResults['affected'] == true => 'affected',
-      _ when argResults['map'] == true => 'map',
-      _ when argResults['exit-if-changed'] == true => 'check',
-      _ when argResults['dry-run'] == true => 'dry-run',
-      _ => 'sort',
-    };
+  // --report adds its own keys to it, and --stdin, which takes no format,
+  // writes the file.
+  if (format == 'json' && mode.formats.contains('json')) {
+    final name = modes.isNotEmpty
+        ? mode.json
+        : (exitOnChange ? 'check' : (dryRun ? 'dry-run' : 'sort'));
     _json = {
       // Bumped only when a field changes meaning or goes away, as the
       // report's is; a new field is not a new version.
       'schemaVersion': 1,
       'tool': version.packageName,
       'version': version.packageVersion,
-      'mode': mode,
+      'mode': name,
       'ok': true,
-      if (mode == 'doctor') 'mismatches': [],
-      if (mode == 'move') 'moved': [],
-      if (mode == 'deps') 'deps': [],
-      if (mode == 'where') 'where': null,
-      if (mode == 'affected') 'affected': [],
-      if (mode == 'map') 'map': null,
+      if (name == 'doctor') 'mismatches': [],
+      if (name == 'move') 'moved': [],
+      if (name == 'deps') 'deps': [],
+      if (name == 'where') 'where': null,
+      if (name == 'affected') 'affected': [],
+      if (name == 'map') 'map': null,
       'changed': [],
-      if (!const [
-        'doctor',
-        'report',
-        'move',
-        'deps',
-        'where',
-        'affected',
-        'map',
-      ].contains(mode)) ...{
+      if (modes.isEmpty) ...{
         'unchanged': 0,
         'skipped': [],
       },
@@ -167,226 +161,81 @@ Future<void> main(List<String> args) async {
     };
   }
 
-  final doctor = argResults['doctor'] == true;
-  if (argResults['apply'] == true && !doctor) {
-    _error(
-      '--apply writes what --doctor suggests, so it only works with '
-      '--doctor.',
-    );
+  // One mode a run, and an option or a format the mode does not take is an
+  // error, never ignored: it did nothing and said nothing (#157).
+  if (modes.length > 1) {
+    _error('--${modes[0].flag} and --${modes[1].flag} are separate run '
+        'modes. Pass one of them.');
     exit(1);
   }
-  if (doctor && argResults['report'] == true) {
-    _error(
-      '--doctor and --report are separate run modes. Pass one of them.',
-    );
+  void check(String what, bool Function(_Mode) takes) {
+    if (takes(mode)) return;
+    final owners = [
+      for (final m in _modes)
+        if (takes(m)) '--${m.flag}'
+    ];
+    _error(modes.isEmpty
+        ? '$what only works with ${owners.join(' or ')}.'
+        : '--${mode.flag} ${mode.does}, so it does not take $what.');
     exit(1);
   }
-  if (doctor && argResults['ignore-config'] == true) {
-    _error(
-      '--doctor judges the configuration, and --ignore-config leaves '
-      'it none to judge.',
-    );
-    exit(1);
+
+  if (argResults.rest.isNotEmpty) check('a file argument', (m) => m.files);
+  for (final name in argResults.options) {
+    if (argResults.wasParsed(name) &&
+        name != 'format' &&
+        !_modes.any((m) => m.flag == name)) {
+      check('--$name', (m) => m.takes.contains(name));
+    }
   }
-  final report = argResults['report'] == true;
-  if (argResults.wasParsed('feature-depth') && !report) {
-    _error(
-      '--feature-depth shapes what --report prints, so it only works '
-      'with --report.',
-    );
-    exit(1);
+  if (argResults.wasParsed('format')) {
+    check('--format=$format', (m) => m.formats.contains(format));
   }
-  // Each format belongs to a mode, and one asked of another is an error, never
-  // ignored: `github` marks the files the sort check finds unsorted, the rest
-  // render the report, `text` is the default of both, `paths` lists the tests
-  // --affected selects. `json` is every mode's (#135); --doctor takes no other.
-  final format = argResults['format'] as String;
-  final sortCheck =
-      argResults['exit-if-changed'] == true || argResults['dry-run'] == true;
-  final misplaced = switch (format) {
-    _ when !argResults.wasParsed('format') => null,
-    'json' => null,
-    _ when doctor => '--format=$format shapes what --report and the sort '
-        'check print, so it does not work with --doctor.',
-    'github' when report => '--format=github marks the files the sort check '
-        'finds unsorted, so it does not work with --report; --format=sarif '
-        'takes the report to GitHub.',
-    'paths' when argResults['affected'] != true => '--format=paths lists the '
-        'tests --affected selects, so it only works with --affected.',
-    'github' when !sortCheck => '--format=github marks the files that need '
-        'sorting, so it only works with --exit-if-changed or --dry-run.',
-    'text' || 'github' || 'paths' => null,
-    _ => report
-        ? null
-        : '--format=$format shapes what --report prints, so it only works '
-            'with --report.',
-  };
-  if (misplaced != null) {
-    _error(misplaced);
-    exit(1);
-  }
-  // `--diff` shows what a read-only sort would have written, so like the
-  // options above it is an error anywhere else, never silently ignored.
+
+  // What an option needs beside it in a mode that takes it.
   final showDiff = argResults['diff'] == true;
-  if (showDiff &&
-      argResults['dry-run'] != true &&
-      argResults['exit-if-changed'] != true) {
+  if (showDiff && !dryRun && !exitOnChange) {
     _error(
       '--diff shows what --dry-run or --exit-if-changed would change, '
       'so it only works with one of them.',
     );
     exit(1);
   }
-  if (showDiff && (doctor || argResults['report'] == true)) {
+  if (format == 'github' && !dryRun && !exitOnChange) {
+    _error('--format=github marks the files that need sorting, so it only '
+        'works with --exit-if-changed or --dry-run.');
+    exit(1);
+  }
+  // --doctor writes nothing without --apply, so a dry run of it alone did
+  // nothing and said nothing.
+  final doctor = argResults['doctor'] == true;
+  if (doctor && dryRun && argResults['apply'] != true) {
+    _error('--dry-run shows what --doctor --apply would write, so with '
+        '--doctor it only works with --apply.');
+    exit(1);
+  }
+  final report = argResults['report'] == true;
+  final stdinPath = argResults['stdin'] as String?;
+  // A move's two paths are the positional arguments, or --moves reads the
+  // pairs from a file.
+  final movesFile = argResults['moves'] as String?;
+  final move = argResults['move'] == true || movesFile != null;
+  if (argResults['move'] == true && argResults.rest.length != 2) {
     _error(
-      '--diff shows what the sort would change, and '
-      '--${doctor ? 'doctor' : 'report'} does not sort.',
+      '--move takes two paths, the file or folder and where it goes: '
+      '--move lib/a.dart lib/b.dart.',
     );
     exit(1);
   }
-
-  // An editor's filter: one buffer in, the same file sorted out. A mode that
-  // answers with something else, or a pass that rewrites files on disk, is
-  // not one; --dry-run is what --stdin does anyway.
-  final stdinPath = argResults['stdin'] as String?;
-  if (stdinPath != null) {
-    final clash = [
-      if (argResults.rest.isNotEmpty) 'a file argument',
-      for (final flag in const [
-        'doctor',
-        'report',
-        'exit-if-changed',
-        'sort-pubspec',
-        'remove-unused',
-        'diff',
-      ])
-        if (argResults[flag] == true) '--$flag',
-      // Its output is the file itself: nothing to diff, mark or render.
-      if (argResults.wasParsed('format')) '--format',
-    ];
-    if (clash.isNotEmpty) {
-      _error(
-        '--stdin sorts one file from stdin to stdout, so it does not '
-        'take ${clash.first}.',
-      );
-      exit(1);
-    }
-  }
-
-  // A move writes files somewhere else and the files that point at them, and
-  // sorts those. Its two paths are the positional arguments, or --moves reads
-  // the pairs from a file, so there is no pattern; a mode that answers a
-  // question, a gate or a pass over the whole project is not part of it.
-  // --dry-run is, and --diff with it, and --format=json.
-  final movesFile = argResults['moves'] as String?;
-  final move = argResults['move'] == true || movesFile != null;
-  if (move) {
-    final clash = [
-      if (movesFile != null && argResults['move'] == true) '--move',
-      if (movesFile != null && argResults.rest.isNotEmpty) 'a path argument',
-      for (final flag in const [
-        'doctor',
-        'report',
-        'deps',
-        'affected',
-        'exit-if-changed',
-        'sort-pubspec',
-        'remove-unused',
-      ])
-        if (argResults[flag] == true) '--$flag',
-      if (argResults['where'] != null) '--where',
-      if (stdinPath != null) '--stdin',
-      if (argResults.wasParsed('format') && format != 'json') '--format',
-    ];
-    if (clash.isNotEmpty) {
-      _error(
-        '--${movesFile == null ? 'move' : 'moves'} moves files and rewrites '
-        'what points at them, so it does not take ${clash.first}.',
-      );
-      exit(1);
-    }
-    if (movesFile == null && argResults.rest.length != 2) {
-      _error(
-        '--move takes two paths, the file or folder and where it goes: '
-        '--move lib/a.dart lib/b.dart.',
-      );
-      exit(1);
-    }
-  }
-
-  // --deps answers a question about the files it is given and writes nothing,
-  // so a mode that writes, or answers another question, is not part of it.
   final deps = argResults['deps'] == true;
-  if (argResults.wasParsed('depth') && !deps) {
-    _error('--depth says how far --deps follows the graph, so it only works '
-        'with --deps.');
+  if (deps && argResults.rest.isEmpty) {
+    _error('--deps takes the Dart files to look at: --deps lib/main.dart.');
     exit(1);
   }
-  if (deps) {
-    final clash = [
-      for (final flag in const [
-        'doctor',
-        'report',
-        'move',
-        'exit-if-changed',
-        'dry-run',
-        'sort-pubspec',
-        'remove-unused',
-      ])
-        if (argResults[flag] == true) '--$flag',
-      if (argResults['where'] != null) '--where',
-      if (stdinPath != null) '--stdin',
-    ];
-    if (clash.isNotEmpty) {
-      _error('--deps lists what a file imports and what imports it, so it '
-          'does not take ${clash.first}.');
-      exit(1);
-    }
-    if (argResults.rest.isEmpty) {
-      _error('--deps takes the Dart files to look at: --deps lib/main.dart.');
-      exit(1);
-    }
-  }
-
-  // --where answers a question about one URI or path and writes nothing, so
-  // a mode that writes, or answers another question, is not part of it.
   final where = argResults['where'] as String?;
-  if (argResults['from'] != null && where == null) {
-    _error('--from names the file a --where directive goes in, so it only '
-        'works with --where.');
-    exit(1);
-  }
-  if (where != null) {
-    final clash = [
-      if (argResults.rest.isNotEmpty) 'a file argument',
-      for (final flag in const [
-        'doctor',
-        'report',
-        'move',
-        'exit-if-changed',
-        'dry-run',
-        'sort-pubspec',
-        'remove-unused',
-      ])
-        if (argResults[flag] == true) '--$flag',
-      if (stdinPath != null) '--stdin',
-    ];
-    if (clash.isNotEmpty) {
-      _error('--where looks up one URI or path, so it does not take '
-          '${clash.first}.');
-      exit(1);
-    }
-  }
-
-  // --affected answers which tests a change reaches and writes nothing, as
-  // --deps does. Its files are the positional paths, or git's under --since.
+  // --affected's files are the positional paths, or git's under --since.
   final affected = argResults['affected'] == true;
   final since = argResults['since'] as String?;
-  if (since != null && !affected) {
-    _error('--since says which changes --affected looks at, so it only works '
-        'with --affected.');
-    exit(1);
-  }
   // No ref starts with `-`, and git would read one that does as an option:
   // `--since` comes from an MCP client too (#142).
   if (since != null && since.startsWith('-')) {
@@ -394,125 +243,24 @@ Future<void> main(List<String> args) async {
         'would read as an option.');
     exit(1);
   }
-  if (affected) {
-    final clash = [
-      for (final flag in const [
-        'doctor',
-        'report',
-        'move',
-        'deps',
-        'exit-if-changed',
-        'dry-run',
-        'sort-pubspec',
-        'remove-unused',
-      ])
-        if (argResults[flag] == true) '--$flag',
-      if (where != null) '--where',
-      if (stdinPath != null) '--stdin',
-    ];
-    if (clash.isNotEmpty) {
-      _error('--affected lists the tests a change reaches, so it does not '
-          'take ${clash.first}.');
-      exit(1);
-    }
-    if (since != null && argResults.rest.isNotEmpty) {
-      _error('--since reads the changed files from git, so --affected takes '
-          'no file with it.');
-      exit(1);
-    }
-    if (since == null && argResults.rest.isEmpty) {
-      _error('--affected takes the changed files, --affected lib/main.dart, or '
-          'reads them from git with --since=<git-ref>.');
-      exit(1);
-    }
+  if (affected && since != null && argResults.rest.isNotEmpty) {
+    _error('--since reads the changed files from git, so --affected takes '
+        'no file with it.');
+    exit(1);
   }
-
+  if (affected && since == null && argResults.rest.isEmpty) {
+    _error('--affected takes the changed files, --affected lib/main.dart, or '
+        'reads them from git with --since=<git-ref>.');
+    exit(1);
+  }
   // --map writes a short outline of the project (#138): to stdout, or into
   // the marked block of the --write file, which --exit-if-changed checks.
   final map = argResults['map'] == true;
   final writeTo = argResults['write'] as String?;
-  if (writeTo != null && !map) {
-    _error('--write says where --map writes the map, so it only works with '
-        '--map.');
+  if (map && exitOnChange && (writeTo == null || writeTo == '-')) {
+    _error('--map --exit-if-changed checks the map in a file, so it needs '
+        '--write <file>.');
     exit(1);
-  }
-  if (map) {
-    final clash = [
-      for (final flag in const [
-        'doctor',
-        'report',
-        'move',
-        'deps',
-        'affected',
-        'dry-run',
-        'diff',
-        'sort-pubspec',
-        'remove-unused',
-      ])
-        if (argResults[flag] == true) '--$flag',
-      if (argResults['moves'] != null) '--moves',
-      if (stdinPath != null) '--stdin',
-      if (where != null) '--where',
-      if (argResults.wasParsed('format') && format != 'json') '--format',
-    ];
-    if (clash.isNotEmpty) {
-      _error('--map writes an outline of the project, so it does not take '
-          '${clash.first}.');
-      exit(1);
-    }
-    if (argResults['exit-if-changed'] == true &&
-        (writeTo == null || writeTo == '-')) {
-      _error('--map --exit-if-changed checks the map in a file, so it needs '
-          '--write <file>.');
-      exit(1);
-    }
-  }
-
-  // --report, --doctor, --deps, --where, --affected and --map do not sort,
-  // so an option that shapes the sort, or a file for --doctor or --map, did
-  // nothing there and said nothing (#157). --report reads its positional
-  // patterns as its scope. --where reads the two that choose the form of
-  // the directive it writes.
-  if (doctor || report || deps || where != null || affected || map) {
-    final clash = [
-      if ((doctor || map) && argResults.rest.isNotEmpty) 'a file argument',
-      for (final flag in const [
-        'emojis',
-        'comments',
-        'blank-lines',
-        'sort-pubspec',
-        'sort-exports',
-        'remove-duplicates',
-        'flat',
-        'relative-imports',
-        'package-imports',
-        'attach-comments',
-        'remove-unused',
-        'group-by-folder',
-        'group-by-folder-depth',
-        'separate-relative-imports',
-        'test-imports',
-      ])
-        if (argResults.wasParsed(flag) &&
-            !(where != null &&
-                (flag == 'relative-imports' || flag == 'package-imports')))
-          '--$flag',
-    ];
-    if (clash.isNotEmpty) {
-      final mode = doctor
-          ? 'doctor'
-          : report
-              ? 'report'
-              : deps
-                  ? 'deps'
-                  : where != null
-                      ? 'where'
-                      : affected
-                          ? 'affected'
-                          : 'map';
-      _error('--$mode does not sort, so it does not take ${clash.first}.');
-      exit(1);
-    }
   }
 
   final currentPath = Directory.current.path;
@@ -619,13 +367,12 @@ Future<void> main(List<String> args) async {
   // `--doctor` judges the configuration — what every future run reads — so it
   // runs before any flag is resolved against it, and touches no Dart file.
   if (doctor) {
-    final exitOnChange = argResults['exit-if-changed'] == true;
     exit(_doctor(
       currentPath,
       config,
       pubspecYaml,
       apply: argResults['apply'] == true,
-      readOnly: exitOnChange || argResults['dry-run'] == true,
+      readOnly: exitOnChange || dryRun,
       failOnFindings: exitOnChange,
     ));
   }
@@ -718,8 +465,6 @@ Future<void> main(List<String> args) async {
 
   final sortFile = sorterFor(config);
   final ignoredFiles = config.ignoredFiles;
-  final exitOnChange = argResults['exit-if-changed'] == true;
-  final dryRun = argResults['dry-run'] == true;
 
   // File patterns are regular expressions; a malformed one is a user error,
   // not a crash.
@@ -727,11 +472,17 @@ Future<void> main(List<String> args) async {
   final Map<String, File> dartFiles;
   try {
     members = _workspaceMembers(currentPath, pubspecYaml['workspace']);
-    if (stdinPath == null) {
+    if (report || deps || where != null || affected || map) {
+      // A graph mode reads the project its own way (_importers), and threw
+      // the sorter's walk away. A bad pattern still stops it here.
+      files.compilePatterns(config.includeFiles, 'include_files entry');
+      files.filePatterns(currentPath, report ? argResults.rest : const []);
+      dartFiles = {};
+    } else if (stdinPath == null) {
       dartFiles = files.dartFiles(
         currentPath,
-        // Under --move, --deps and --affected they are paths, not patterns.
-        move || deps || affected ? const [] : argResults.rest,
+        // Under --move they are paths, not patterns.
+        move ? const [] : argResults.rest,
         includeFiles: config.includeFiles,
         members: members,
       );
@@ -786,27 +537,27 @@ Future<void> main(List<String> args) async {
   // Both dry-run and exit-if-changed are read-only: they never write files.
   final readOnly = dryRun || exitOnChange;
 
+  // Features are counted in folders, so anything but a whole number from 1
+  // up is a user error, said the way a bad --group-by-folder-depth is.
+  var featureDepth = config.featureDepth;
+  final featureDepthArg = argResults['feature-depth'] as String?;
+  if (featureDepthArg != null) {
+    final parsed = int.tryParse(featureDepthArg);
+    if (parsed == null || parsed < 1) {
+      _error(
+        '--feature-depth expects a whole number of folders, 1 or '
+        'more, got "$featureDepthArg".',
+      );
+      exit(1);
+    }
+    featureDepth = parsed;
+  }
+
   // `--report` answers questions about the project rather than tidying it, so
   // it runs on its own and writes nothing at all. It also discovers on its
   // own: the file set above is what the *sorter* touches, and using it as the
   // graph's node set deleted every edge leaving a filtered-out file.
   if (report) {
-    // Features are counted in folders, so anything but a whole number from 1
-    // up is a user error, said the way a bad --group-by-folder-depth is.
-    var featureDepth = config.featureDepth;
-    final featureDepthArg = argResults['feature-depth'] as String?;
-    if (featureDepthArg != null) {
-      final parsed = int.tryParse(featureDepthArg);
-      if (parsed == null || parsed < 1) {
-        _error(
-          '--feature-depth expects a whole number of folders, 1 or '
-          'more, got "$featureDepthArg".',
-        );
-        exit(1);
-      }
-      featureDepth = parsed;
-    }
-
     exit(_report(
       currentPath,
       packageName,
@@ -905,7 +656,7 @@ Future<void> main(List<String> args) async {
       ignoreMatchers: ignoreMatchers,
       reportRoots: config.reportRoots,
       forbiddenImports: config.forbiddenImports,
-      featureDepth: config.featureDepth,
+      featureDepth: featureDepth,
       // - is stdout, as for --moves -: it made a file named - (#277).
       writeTo: writeTo == '-' ? null : writeTo,
       check: exitOnChange,
@@ -1314,6 +1065,137 @@ Future<void> main(List<String> args) async {
   }
   exit(0);
 }
+
+/// A run mode: the flag that picks it, what it [does] for the sentence that
+/// refuses what it does not take, its JSON `mode`, whether it takes
+/// positional arguments, and the formats and options it takes. main() checks
+/// the modes and options of every command line against this table alone.
+typedef _Mode = ({
+  String flag,
+  String does,
+  String json,
+  bool files,
+  Set<String> formats,
+  Set<String> takes,
+});
+
+/// The options that shape the sort of a file, which every mode that sorts one
+/// takes. --sort-pubspec and --remove-unused cover the whole project, so only
+/// the sort itself takes them.
+const _sortOptions = {
+  'emojis',
+  'comments',
+  'blank-lines',
+  'sort-exports',
+  'remove-duplicates',
+  'flat',
+  'relative-imports',
+  'package-imports',
+  'attach-comments',
+  'group-by-folder',
+  'group-by-folder-depth',
+  'separate-relative-imports',
+  'test-imports',
+};
+
+const _configOptions = {'ignore-config', 'strict-config'};
+
+/// The modes a flag picks, in the order the JSON `mode` of a refused command
+/// line with two of them follows.
+const _modes = <_Mode>[
+  (
+    flag: 'stdin',
+    does: 'sorts one file from stdin to stdout',
+    json: 'stdin',
+    files: false,
+    formats: {},
+    takes: {..._sortOptions, ..._configOptions, 'dry-run'},
+  ),
+  (
+    flag: 'doctor',
+    does: 'judges the configuration',
+    json: 'doctor',
+    files: false,
+    formats: {'text', 'json'},
+    takes: {'strict-config', 'exit-if-changed', 'dry-run', 'apply'},
+  ),
+  (
+    flag: 'report',
+    does: 'reads the import graph',
+    json: 'report',
+    files: true,
+    formats: {'text', 'mermaid', 'dot', 'json', 'sarif'},
+    takes: {..._configOptions, 'exit-if-changed', 'feature-depth'},
+  ),
+  (
+    flag: 'move',
+    does: 'moves files and rewrites what points at them',
+    json: 'move',
+    files: true,
+    formats: {'text', 'json'},
+    takes: {..._sortOptions, ..._configOptions, 'dry-run', 'diff'},
+  ),
+  (
+    flag: 'moves',
+    does: 'moves files and rewrites what points at them',
+    json: 'move',
+    files: false,
+    formats: {'text', 'json'},
+    takes: {..._sortOptions, ..._configOptions, 'dry-run', 'diff'},
+  ),
+  (
+    flag: 'deps',
+    does: 'lists what a file imports and what imports it',
+    json: 'deps',
+    files: true,
+    formats: {'text', 'json'},
+    takes: {..._configOptions, 'depth'},
+  ),
+  (
+    flag: 'where',
+    does: 'looks up one URI or path',
+    json: 'where',
+    files: false,
+    formats: {'text', 'json'},
+    // The two that choose the form of the directive it writes.
+    takes: {..._configOptions, 'relative-imports', 'package-imports', 'from'},
+  ),
+  (
+    flag: 'affected',
+    does: 'lists the tests a change reaches',
+    json: 'affected',
+    files: true,
+    formats: {'text', 'json', 'paths'},
+    takes: {..._configOptions, 'since'},
+  ),
+  (
+    flag: 'map',
+    does: 'writes an outline of the project',
+    json: 'map',
+    files: false,
+    formats: {'text', 'json'},
+    takes: {..._configOptions, 'exit-if-changed', 'feature-depth', 'write'},
+  ),
+];
+
+/// The sort, the mode of a run with no mode flag. Its JSON `mode` is `check`
+/// under --exit-if-changed and `dry-run` under --dry-run.
+const _Mode _sort = (
+  flag: '',
+  does: 'sorts the imports',
+  json: 'sort',
+  files: true,
+  formats: {'text', 'json', 'github'},
+  takes: {
+    ..._sortOptions,
+    ..._configOptions,
+    'sort-pubspec',
+    'remove-unused',
+    'exit-if-changed',
+    'dry-run',
+    'diff',
+  },
+);
 
 /// The document `--format=json` writes for this run, or null when it writes
 /// none (#135).

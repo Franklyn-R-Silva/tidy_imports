@@ -665,8 +665,8 @@ Health: 0 cycles · 1 dead file · 0 forbidden imports. Run `dart run tidy_impor
   fixture, and is left out.
 - **Entry points**: each `main()` under a package's `lib/`, `bin/` or `hook/`,
   and its `lib/<package>.dart`.
-- **Features**: each [feature](#coupling-between-features) at `feature_depth`,
-  its file count, the features it imports (the most imports first) and its
+- **Features**: each [feature](#coupling-between-features) at `feature_depth`
+  (or `--feature-depth`, as for `--report`), its file count, the features it imports (the most imports first) and its
   instability.
 - **Start here**: the ten most imported files.
 - **Rules**: each `forbidden_imports` rule.

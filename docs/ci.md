@@ -187,8 +187,10 @@ jobs:
 Under `--remove-unused` a failing `dart fix` exits with whatever code `dart fix`
 returned, so a broken analysis stays distinguishable from an unsorted file.
 
-Every user error is one line on stderr — never a stack trace. If you ever see
-one, that is a bug worth
+Every user error is one line on stderr — never a stack trace. An option or a
+`--format` the run's mode does not take is one: refused, never ignored, so a
+CI step cannot pass on a flag that did nothing. If you ever see a stack trace,
+that is a bug worth
 [reporting](https://github.com/Franklyn-R-Silva/tidy_imports/issues).
 
 ## JSON for scripts and agents
