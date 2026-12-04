@@ -232,7 +232,7 @@ dart run tidy_imports --exit-if-changed --format=json
 | `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |
 | `skipped` | A sort, a check or a dry run: each file left alone, as `{"path", "reason"}`. The reason is `generated` |
 | `where` | `--where`: `{"path", "uri", "package", "member", "directive"}`. `uri` is `null` for a file outside every `lib/`, `member` is `null` for the root package, and `directive` is `null` unless a path came with `--from`. `changed` is empty |
-| `moved` | `--move`: `{"from", "to"}`, with the rename's `"diff"` under `--diff`. `null` when the move was refused |
+| `moved` | `--move` and `--moves`: each file that moved, as `{"from", "to"}`, with the rename's `"diff"` under `--diff`. A folder lists every file in it. Empty when the move was refused |
 | `mismatches` | `--doctor`: one entry per key the configuration should change, `{"key", "found", "want", "fixable", "kind", "message"}`. `found` is the value the configuration reads as now, and `kind` is `fight` or `suggestion`, both fixable with `--apply`. A `conflict` between two lints has no key of ours to set: `key`, `found` and `want` are `null`, and `fixable` is `false` |
 | `deps` | `--deps`: one entry per path, `{"path", "imports", "packages", "importedBy", "tests", "cycle"}`, described in [the import graph](import-graph.md#one-file---deps). `changed` is empty |
 | `affected` | `--affected`: one entry per test, `{"path", "because", "through"}`, described in [the import graph](import-graph.md#the-tests-a-change-reaches---affected). Empty when no test is affected. `changed` is empty |

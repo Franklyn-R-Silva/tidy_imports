@@ -130,13 +130,19 @@ Run modes
                                  <file> needs to reach it, relative or package:
                                  as --relative-imports, --package-imports or
                                  else the project's own imports decide.
-      --move <from> <to>         Move the Dart file <from> to <to>, both paths
-                                 from the project root, and rewrite every
-                                 import, export and part that points at it,
-                                 and the moved file's own relative ones. Then
-                                 sort the files it touched. Never writes over
-                                 a file. With --dry-run (and --diff), it says
-                                 what would change and writes nothing.
+      --move <from> <to>         Move the Dart file or the folder <from> to
+                                 <to>, both paths from the project root, and
+                                 rewrite every import, export and part that
+                                 points at a moved file, and the moved files'
+                                 own relative ones. Then sort the files it
+                                 touched. Never writes over a file, and
+                                 refuses a move that adds an import cycle or
+                                 breaks a forbidden_imports rule. With
+                                 --dry-run (and --diff), it says what would
+                                 change and writes nothing.
+      --moves <file>             Several moves in one run, all or nothing:
+                                 one <from> <to> pair a line, # for a
+                                 comment. - reads them from stdin.
       --deps <path>...           For each Dart file: the project files it
                                  imports and the packages, the files that
                                  import it, the tests that reach it at any
@@ -203,6 +209,8 @@ Examples
   dart run tidy_imports --no-emojis
   dart run tidy_imports --stdin=lib/main.dart < lib/main.dart
   dart run tidy_imports --move lib/auth/user.dart lib/core/user.dart
+  dart run tidy_imports --move lib/features/auth lib/features/account
+  dart run tidy_imports --moves moves.txt --dry-run --diff
   dart run tidy_imports --affected --since=origin/main  # tests to run
 
 More

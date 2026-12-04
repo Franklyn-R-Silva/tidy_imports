@@ -64,8 +64,9 @@ is a dependency swap.
   since a git ref, each with the reason, so CI and agents run those instead of
   the whole suite.
 - **Move a file, keep its imports** — [`--move`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file)
-  moves a Dart file and rewrites every import, export and part that points at
-  it, as your editor does on rename, for a `git mv`, a script or an agent.
+  moves a Dart file or a folder and rewrites every import, export and part
+  that points at it, as your editor does on rename, for a `git mv`, a script
+  or an agent. `--moves` makes many moves in one all-or-nothing run.
 - **Your `pubspec.yaml`, checked against your imports** — dependencies nothing
   imports, dev dependencies your `lib/` quietly ships, and dependencies only
   your tests use.
@@ -335,7 +336,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--format=json` | Any run but `--stdin`: [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents) on stdout instead of the text, for a script or an agent |
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
 | `--where <uri-or-path>` · `--from <file>` | The file a `package:` URI names, or a path's `package:` URI · the import `<file>` needs to reach it |
-| `--move <from> <to>` | Move a Dart file and rewrite every import, export and part that points at it |
+| `--move <from> <to>` · `--moves <file>` | Move a Dart file or a folder and rewrite every import, export and part that points at it · many moves in one run, one pair a line |
 | `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
 | `--affected <path>...` · `--since=<git-ref>` | The tests that reach the changed files · the files changed since a git ref (`--format=paths` for `xargs`) |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
@@ -470,8 +471,9 @@ tidy_imports:
 
 `dart run tidy_imports --move lib/old.dart lib/core/old.dart` moves it and
 rewrites every import, export and part that points at it, in the form each was
-written: relative stays relative, `package:` stays `package:`. Add
-`--dry-run --diff` to see the change first —
+written: relative stays relative, `package:` stays `package:`. `<from>` can be
+a folder, and `--moves moves.txt` makes many moves at once, all or nothing.
+Add `--dry-run --diff` to see the change first —
 [details](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file).
 
 ### Does it remove unused imports?
