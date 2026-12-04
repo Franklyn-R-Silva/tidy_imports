@@ -1662,7 +1662,8 @@ int _report(
       roots: roots,
       inScope: inScope,
       rules: rules,
-      sharedFolder: sharedFolder);
+      sharedFolder: sharedFolder,
+      cycles: cycles);
 
   // A drawing is of the library — what the architecture is made of. Tests,
   // tools and examples still count as importers above; drawn, they would bury
@@ -1817,7 +1818,8 @@ typedef _Misplaced = ({
 /// files of two or more other features import (`shared`: the same path under
 /// [sharedFolder], when it is set). Left out: [roots], files out of
 /// [inScope], files outside every feature, generated files, a barrel that
-/// only exports, and a move one of [rules] would newly forbid. A part is left
+/// only exports, a move one of [rules] would newly forbid, and a file in one
+/// of [cycles] with files of the folder it would move into. A part is left
 /// out too: its owner imports it from its own feature.
 List<_Misplaced> _misplaced(
   String currentPath,
@@ -1827,6 +1829,7 @@ List<_Misplaced> _misplaced(
   required bool Function(String path) inScope,
   required List<(RegExp, RegExp)> rules,
   required String? sharedFolder,
+  required List<List<String>> cycles,
 }) {
   // Null for a file directly in a lib/ or lib/src/, which is in no feature.
   String? featureOf(String path) {
@@ -1844,6 +1847,11 @@ List<_Misplaced> _misplaced(
     }
   });
 
+  final cycleOf = {
+    for (final group in cycles)
+      for (final file in group) file: group,
+  };
+
   final found = <_Misplaced>[];
   final claimed = <String>{};
   for (final path in graph.edges.keys.toList()..sort()) {
@@ -1858,18 +1866,24 @@ List<_Misplaced> _misplaced(
     final features = {for (final file in users) featureOf(file)!};
     final others = features.difference({own});
     final String rule;
-    final String? to;
+    final String? into;
     if (others.length == 1 && !features.contains(own)) {
       rule = 'elsewhere';
-      to = '${others.single}${path.substring(own.length)}';
+      into = others.single;
     } else if (others.length > 1) {
       rule = 'shared';
-      to = sharedFolder == null
-          ? null
-          : '$sharedFolder${path.substring(own.length)}';
+      into = sharedFolder;
     } else {
       continue;
     }
+    // A move does not break a cycle. With files where it would go, the cycle
+    // is what to fix, and a finding already: two files that import each other
+    // across features were each sent into the other's feature (#254).
+    if (into != null &&
+        (cycleOf[path] ?? const []).any((file) => file.startsWith('$into/'))) {
+      continue;
+    }
+    final to = into == null ? null : '$into${path.substring(own.length)}';
     // The suggestion must not add a finding.
     bool breaksRule(String to) =>
         users.any((file) => forbids(file, to) && !forbids(file, path)) ||

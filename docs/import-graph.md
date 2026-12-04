@@ -23,13 +23,9 @@ dart run tidy_imports --report --feature-depth=2
 ┃  ✖ 1 package imported under lib/, bin/ or hook/ but declared only in dev_dependencies:
 ┃     mocktail — lib/features/home/home_page.dart
 ┃     (it builds here, where dev dependencies resolve; nobody who depends on this package can — move it to dependencies)
-┃  ! 3 files live in another feature's code:
+┃  ! 1 file lives in another feature's code:
 ┃     lib/features/auth/login_page.dart   only home uses it
 ┃       dart run tidy_imports --move lib/features/auth/login_page.dart lib/features/home/login_page.dart
-┃     lib/features/cart/cart_page.dart    only home uses it
-┃       dart run tidy_imports --move lib/features/cart/cart_page.dart lib/features/home/cart_page.dart
-┃     lib/features/home/home_page.dart    only cart uses it
-┃       dart run tidy_imports --move lib/features/home/home_page.dart lib/features/cart/home_page.dart
 ┃  Most imported:
 ┃     4  lib/core/theme.dart
 ┃     3  lib/core/api_client.dart
@@ -54,7 +50,7 @@ dart run tidy_imports --report --feature-depth=2
 ┃     lib/features/home → lib/core  (2 imports)
 ┃     lib → lib/core  (1 import)
 ┃     lib → lib/features/home  (1 import)
-┗━━ • 4 findings, 4 warnings
+┗━━ • 4 findings, 2 warnings
 ```
 
 Cycles, [forbidden imports](#imports-a-rule-forbids), dead files and dev-only
@@ -154,6 +150,11 @@ files), files outside every feature, generated files, `ignored_files`, a
 barrel that only exports, and a file whose move would add an import a
 [`forbidden_imports`](#imports-a-rule-forbids) rule forbids. A part stays with
 its owner, which imports it from its own feature.
+
+Nor is a file in an import cycle with files of the folder it would move into.
+Two pages in two features that import each other are each the other's only
+user, and moving either one does not break the cycle. The cycle is the
+finding to fix, and the report names it already.
 
 ### Checking imports against `pubspec.yaml`
 
