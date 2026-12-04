@@ -283,7 +283,9 @@ fresh on every call:
 | `move_files` | `--move` of a file or a folder from `from` to `to`; `dry_run` is true unless set to false, and adds `--diff` | yes |
 
 A tool that writes is marked `destructiveHint`, and one that only reads
-`readOnlyHint`, so the client can ask before a write. `isError` is true when
+`readOnlyHint`, so the client can ask before a write. Each input schema has
+`additionalProperties: false`, and an argument a tool does not take is an
+error that names it, never dropped. `isError` is true when
 the mode exits non-zero (an error, or a check that found an unsorted file),
 when an argument has the wrong type, and when the program cannot be started
 again. The server speaks JSON-RPC 2.0, one message per line, with the

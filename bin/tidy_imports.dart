@@ -3939,6 +3939,7 @@ Future<void> _mcp() async {
                     'type': 'object',
                     'properties': tool.properties,
                     'required': tool.required,
+                    'additionalProperties': false,
                   },
                   'annotations': {
                     'readOnlyHint': !tool.writes,
@@ -3989,7 +3990,17 @@ Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
         'isError': isError,
       };
   // A bad argument is the model's to fix, so it gets the sentence (MCP
-  // 2025-11-25, tool execution errors).
+  // 2025-11-25, tool execution errors). One it misspelled was dropped in
+  // silence, and the tool ran without it.
+  for (final key in arguments.keys) {
+    if (!tool.properties.containsKey(key)) {
+      final takes = tool.properties.keys.map((k) => '"$k"').join(', ');
+      return answer(
+          '$name takes no argument "$key"'
+          '${takes.isEmpty ? '' : '; it takes $takes'}.',
+          isError: true);
+    }
+  }
   final List<String> args;
   try {
     args = tool.args(arguments);

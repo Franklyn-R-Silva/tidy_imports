@@ -2760,6 +2760,7 @@ ignored_files:
         map,
         affected,
         sneaky,
+        typo,
         move,
         sort
       ] = await session([
@@ -2786,6 +2787,10 @@ ignored_files:
           'files': ['lib/z.dart']
         }),
         call(12, 'affected_tests', {'since': '--output=out.txt'}),
+        call(13, 'file_deps', {
+          'paths': ['lib/z.dart'],
+          'dpeth': 'all',
+        }),
         call(7, 'move_files', {'from': 'lib/z.dart', 'to': 'lib/core/z.dart'}),
         call(8, 'sort_imports', {}),
       ]);
@@ -2813,6 +2818,8 @@ ignored_files:
           {'readOnlyHint': false, 'destructiveHint': true});
       expect(tools['file_deps']['annotations'], {'readOnlyHint': true});
       expect(tools['file_deps']['inputSchema']['required'], ['paths']);
+      expect(tools.values.map((t) => t['inputSchema']['additionalProperties']),
+          everyElement(false));
 
       // Unsorted: the check fails, with the file and its diff.
       expect((check['result'] as Map)['isError'], true);
@@ -2833,6 +2840,17 @@ ignored_files:
       expect((document(sneaky)['errors'] as List).single,
           contains('starts with "-"'));
       expect(File('${temp.path}/out.txt').existsSync(), isFalse);
+      // A misspelled argument is named, never dropped in silence.
+      expect(typo['result'], {
+        'content': [
+          {
+            'type': 'text',
+            'text': 'file_deps takes no argument "dpeth"; it takes "paths", '
+                '"depth".',
+          }
+        ],
+        'isError': true,
+      });
 
       // A dry run unless told otherwise: the diff, and nothing moved.
       expect((move['result'] as Map)['isError'], false);
