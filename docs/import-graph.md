@@ -474,7 +474,12 @@ dart run tidy_imports --affected --since=origin/main
   test and that nothing imports selects every test in that folder, since a
   test loads it some other way (`flutter test` loads
   `flutter_test_config.dart`) or reads it as a fixture. That holds too when
-  such a file imports a changed one. The reason names the file.
+  such a file imports a changed one. A package inside a test folder is a
+  fixture, so its files count as files of the test folder around it. The
+  reason names the file.
+- **Run it from the root.** Inside a workspace member it sees only that
+  member: a change to the root's `pubspec.lock` or to another member selects
+  none of its tests.
 - A test is a `_test.dart` file under the `test/` or `integration_test/` of
   the root or of any package in the graph, as for `--deps`. A deleted test is
   not run.

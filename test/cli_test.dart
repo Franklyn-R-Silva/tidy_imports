@@ -3630,6 +3630,25 @@ lib/core/session.dart
               'pubspec.yaml is not Dart: every test of its package\n'));
     });
 
+    test('a package under a test folder is data for the tests around it', () {
+      // A fixture with a pubspec of its own: its scope held no test.
+      write('packages/core/pubspec.yaml', 'name: core\n');
+      write('packages/core/test/core_test.dart', '');
+      write('packages/core/test/fixtures/fx/pubspec.yaml', 'name: fx\n');
+      write('packages/core/test/fixtures/fx/data.json', '{}');
+      write('packages/core/test/fixtures/fx/test/helper.dart', '');
+
+      for (final file in ['data.json', 'pubspec.yaml', 'test/helper.dart']) {
+        expect([
+          for (final entry
+              in affected(['packages/core/test/fixtures/fx/$file']))
+            (entry as Map)['path'],
+        ], [
+          'packages/core/test/core_test.dart'
+        ], reason: file);
+      }
+    });
+
     for (final (args, error) in [
       (['--affected'], '--affected takes the changed files'),
       (['--since=main'], '--since says which changes --affected looks at'),

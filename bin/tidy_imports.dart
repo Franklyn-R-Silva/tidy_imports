@@ -2250,19 +2250,23 @@ int _affected(
   // that is not Dart (pubspec.yaml, an asset): those under its package, a
   // nested package's too. A file under a test folder that is not a test and
   // that nothing imports, which a test loads some other way
-  // (flutter_test_config.dart) or nothing does: those in that folder.
+  // (flutter_test_config.dart) or nothing does: those in that folder. A
+  // package inside a test folder is a fixture, data for the tests around it,
+  // so the outermost test folder decides: a fixture's own scope ran none.
   String longest(Iterable<String> prefixes) =>
       prefixes.fold('', (a, b) => b.length > a.length ? b : a);
   final untraced = {
     for (final path in changed.toList()..sort())
       if (!path.endsWith('.dart'))
-        path: longest(
-            graph.packages.keys.map((dir) => '$dir/').where(path.startsWith)),
+        path: longest(graph.packages.keys.map((dir) => '$dir/').where(
+            (dir) => path.startsWith(dir) && !testFolders.any(dir.startsWith))),
     for (final file in toward.keys)
       if (!isTest(file) &&
           !importers.containsKey(file) &&
           testFolders.any(file.startsWith))
-        file: longest(testFolders.where(file.startsWith)),
+        file: testFolders
+            .where(file.startsWith)
+            .reduce((a, b) => b.length < a.length ? b : a),
   };
   untraced.forEach((file, scope) {
     for (final test in tests) {
