@@ -3674,4 +3674,75 @@ void main() {}
       expect(directiveUris(lines), ['dart:io']);
     });
   });
+
+  test('a directive on the line a /* */ closes on is sorted (#197)', () {
+    final lines = [
+      "import 'package:b/b.dart';",
+      '/* legacy',
+      "*/ import 'dart:io'; // why",
+      '',
+      'void main() {}',
+    ];
+    final result = sortImports(lines, 'demo', false, false, false);
+
+    expect(result.sortedFile, '''
+// Dart imports:
+import 'dart:io'; // why
+
+// Package imports:
+import 'package:b/b.dart';
+
+/* legacy
+*/
+
+void main() {}
+''');
+    expect(lines[2], "*/ import 'dart:io'; // why", reason: 'input untouched');
+    final again = sortImports(const LineSplitter().convert(result.sortedFile),
+        'demo', false, false, false);
+    expect(again.updated, isFalse);
+
+    // A header of ours above the comment is ours, or it stayed on one run
+    // and went on the next.
+    final headed = sortImports([
+      '// Dart imports:',
+      '/* legacy',
+      "*/ import 'dart:io';",
+    ], 'demo', false, false, false);
+    expect(headed.sortedFile,
+        "/* legacy\n*/\n\n// Dart imports:\nimport 'dart:io';\n");
+
+    // An annotation above the comment stays on its import. Split only when
+    // the loop reached the line, the import moved and the annotation was
+    // left to annotate main().
+    final annotated = sortImports([
+      "import 'package:b/b.dart';",
+      "@Deprecated('x')",
+      '/* legacy',
+      "*/ import 'dart:io';",
+      '',
+      'void main() {}',
+    ], 'demo', false, false, false);
+    expect(annotated.sortedFile, '''
+// Dart imports:
+@Deprecated('x')
+/* legacy
+*/
+import 'dart:io';
+
+// Package imports:
+import 'package:b/b.dart';
+
+void main() {}
+''');
+
+    // The split line still counts as one for the line number.
+    final open = sortImports(
+        ['/* legacy', "*/ import 'dart:io'", 'void main() {}'],
+        'demo',
+        false,
+        false,
+        false);
+    expect(open.unterminatedAt, 2);
+  });
 }
