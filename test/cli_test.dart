@@ -3317,6 +3317,27 @@ tidy_imports:
           "import 'package:shop_core/src/cart/cart.dart';\n");
     });
 
+    test('the config of the package --from is in decides the form (#232)', () {
+      write('packages/core/pubspec.yaml',
+          'name: shop_core\ntidy_imports:\n  package_imports: true\n');
+      write('packages/core/lib/src/user.dart', 'class User {}\n');
+      List<String> where([List<String> more = const []]) => [
+            '--where',
+            'packages/core/lib/src/user.dart',
+            '--from',
+            'packages/core/lib/src/cart/cart.dart',
+            ...more,
+          ];
+
+      // The sort writes package: in that file, though the root leans relative.
+      expect(
+          run(where()).stdout, "import 'package:shop_core/src/user.dart';\n");
+      expect(run(where(['--relative-imports'])).stdout,
+          "import '../user.dart';\n");
+      expect(
+          run(where(['--ignore-config'])).stdout, "import '../user.dart';\n");
+    });
+
     test('with no import between the two folders, the project decides', () {
       write('lib/core/session.dart', "import 'package:demo/core/user.dart';\n");
       write('lib/features/auth/login.dart',
@@ -4058,6 +4079,165 @@ lib/core/session.dart
         ]);
       }, skip: skip);
     });
+  });
+
+  group('--map (#138)', () {
+    void write(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    // Two features on core, a cycle in core, a domain file that breaks the
+    // rule and is dead with the data file it imports, a test and a script.
+    setUp(() {
+      write('tidy_imports.yaml', '''
+feature_depth: 2
+forbidden_imports:
+  - from: /domain/
+    to: /data/
+''');
+      write(
+          'lib/main.dart',
+          "import 'features/auth/login.dart';\n"
+              "import 'features/cart/cart.dart';\n"
+              'void main() {}\n');
+      write('lib/core/api.dart', "import 'session.dart';\n");
+      write('lib/core/session.dart', "import 'api.dart';\n");
+      write('lib/features/auth/login.dart', "import '../../core/api.dart';\n");
+      write(
+          'lib/features/cart/cart.dart',
+          "import '../../core/api.dart';\n"
+              "import '../auth/login.dart';\n");
+      write('lib/domain/user.dart', "import '../data/repo.dart';\n");
+      write('lib/data/repo.dart', '\n');
+      write('test/api_test.dart',
+          "import 'package:demo/core/api.dart';\nvoid main() {}\n");
+      write('tool/build.dart', 'void main() {}\n');
+    });
+
+    const map = '''
+<!-- tidy_imports:map -->
+## Project map (tidy_imports)
+
+Packages: `demo` at `.`
+Entry points: `lib/main.dart`
+
+| Feature | Files | Imports | Instability |
+|---|---|---|---|
+| lib | 1 | lib/features/auth, lib/features/cart | 1.00 |
+| lib/core | 2 | — | 0.00 |
+| lib/data | 1 | — | 0.00 |
+| lib/domain | 1 | lib/data | 1.00 |
+| lib/features/auth | 1 | lib/core | 0.33 |
+| lib/features/cart | 1 | lib/core, lib/features/auth | 0.67 |
+
+Start here (the most imported): `lib/core/api.dart` (4), `lib/features/auth/login.dart` (2), `lib/core/session.dart` (1), `lib/data/repo.dart` (1), `lib/features/cart/cart.dart` (1)
+
+Rules (forbidden_imports, regular expressions on the path):
+- files matching `/domain/` may not import files matching `/data/`
+
+Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_imports --report` for the details.
+<!-- /tidy_imports:map -->
+''';
+
+    test('prints the outline of the project', () {
+      final result = run(['--map']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, map);
+    });
+
+    test('--write appends the block, then replaces only the block', () {
+      final agents = File('${temp.path}/AGENTS.md')
+        ..writeAsStringSync('# Agents\n\nRead this first.');
+
+      expect(run(['--map', '--write', 'AGENTS.md']).exitCode, 0);
+      expect(agents.readAsStringSync(), '# Agents\n\nRead this first.\n\n$map');
+
+      agents.writeAsStringSync(
+          '${agents.readAsStringSync().replaceFirst('(4)', '(9)')}After.\n');
+      expect(run(['--map', '--write', 'AGENTS.md']).exitCode, 0);
+      expect(agents.readAsStringSync(),
+          '# Agents\n\nRead this first.\n\n${map}After.\n');
+    });
+
+    test('--write creates the file, and keeps a CRLF file in CRLF', () {
+      Directory('${temp.path}/docs').createSync();
+      expect(run(['--map', '--write', 'docs/map.md']).exitCode, 0);
+      expect(File('${temp.path}/docs/map.md').readAsStringSync(), map);
+
+      final crlf = File('${temp.path}/CLAUDE.md')
+        ..writeAsStringSync('# Notes\r\n');
+      expect(run(['--map', '--write', 'CLAUDE.md']).exitCode, 0);
+      expect(crlf.readAsStringSync(),
+          '# Notes\r\n\r\n${map.replaceAll('\n', '\r\n')}');
+      final check = run(['--map', '--write', 'CLAUDE.md', '--exit-if-changed']);
+      expect(check.exitCode, 0, reason: '${check.stderr}');
+    });
+
+    test('--exit-if-changed fails on a stale block and writes nothing', () {
+      final agents = File('${temp.path}/AGENTS.md')..writeAsStringSync(map);
+      final fresh = run(['--map', '--write', 'AGENTS.md', '--exit-if-changed']);
+      expect(fresh.exitCode, 0, reason: '${fresh.stderr}');
+
+      write('lib/core/theme.dart', '\n');
+      final stale = run([
+        '--map',
+        '--write',
+        'AGENTS.md',
+        '--exit-if-changed',
+        '--format=json',
+      ]);
+
+      expect(stale.exitCode, 1);
+      expect(agents.readAsStringSync(), map);
+      final json = jsonDecode(stale.stdout as String) as Map;
+      expect(json['mode'], 'map');
+      expect(json['ok'], false);
+      expect(json['changed'], [
+        {'path': 'AGENTS.md'}
+      ]);
+      expect(json['map'], contains('| lib/core | 3 | — | 0.00 |'));
+      expect(json.containsKey('unchanged'), isFalse);
+    });
+
+    test('a file with one marker and not the other is left alone', () {
+      final agents = File('${temp.path}/AGENTS.md')
+        ..writeAsStringSync('<!-- tidy_imports:map -->\nmine\n');
+
+      final result = run(['--map', '--write', 'AGENTS.md']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr, contains('Fix it by hand; nothing was written.'));
+      expect(agents.readAsStringSync(), '<!-- tidy_imports:map -->\nmine\n');
+    });
+
+    test('a marker quoted in the text is not the block', () {
+      const prose = 'The map sits between `<!-- tidy_imports:map -->` and '
+          '`<!-- /tidy_imports:map -->`.\n';
+      final agents = File('${temp.path}/AGENTS.md')..writeAsStringSync(prose);
+
+      expect(run(['--map', '--write', 'AGENTS.md']).exitCode, 0);
+      expect(agents.readAsStringSync(), '$prose\n$map');
+    });
+
+    for (final (args, error) in [
+      (['--write', 'AGENTS.md'], '--write says where --map writes the map'),
+      (['--map', '--exit-if-changed'], 'so it needs --write <file>'),
+      (['--map', 'lib/main.dart'], 'does not take a file argument'),
+      (['--map', '--report'], 'does not take --report'),
+      (['--map', '--dry-run'], 'does not take --dry-run'),
+      (['--map', '--flat'], 'does not take --flat'),
+      (['--map', '--where', 'lib/main.dart'], 'does not take --where'),
+      (['--map', '--affected', 'lib/main.dart'], 'does not take --affected'),
+      (['--map', '--moves', 'moves.txt'], 'does not take --moves'),
+    ]) {
+      test('refuses ${args.join(' ')}', () {
+        final result = run(args);
+
+        expect(result.exitCode, 1);
+        expect(result.stderr, contains(error));
+      });
+    }
   });
 
   group('--sort-pubspec', () {
