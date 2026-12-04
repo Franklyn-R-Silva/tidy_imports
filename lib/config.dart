@@ -473,19 +473,35 @@ int _readFeatureDepth(final YamlMap config, final List<String> issues) {
   return 1;
 }
 
-/// Reads `shared_folder`, a `/` at either end dropped: `/lib/core`, written
-/// the way ignored_files is, made every suggestion an absolute path. A blank
-/// one names no folder, and is said so rather than dropped (#239).
+/// Reads `shared_folder` as a path from the root: `\` read as `/`, and `.`
+/// and empty segments dropped, so `/lib/core/`, `./lib/core` and `lib\core`
+/// all name `lib/core` (#289). A blank one names no folder, and is said so
+/// rather than dropped (#239). One outside every `lib/` is said and dropped
+/// too: a file moved there could not be imported from `lib/`.
 String? _readSharedFolder(final YamlMap config, final List<String> issues) {
-  final folder =
+  final segments =
       _readTyped<String>(config, 'shared_folder', 'a folder path', issues)
-          ?.replaceAll(RegExp(r'^/+|/+$'), '');
-  if (folder != '') return folder;
-  issues.add(
-    'option `shared_folder` names no folder, so a file several features '
-    'import gets no --move. Ignoring it.',
-  );
-  return null;
+          ?.replaceAll(r'\', '/')
+          .split('/')
+          .where((segment) => segment.isNotEmpty && segment != '.')
+          .toList();
+  if (segments == null) return null;
+  if (segments.isEmpty) {
+    issues.add(
+      'option `shared_folder` names no folder, so a file several features '
+      'import gets no --move. Ignoring it.',
+    );
+    return null;
+  }
+  final folder = segments.join('/');
+  if (!segments.contains('lib') || segments.contains('..')) {
+    issues.add(
+      'option `shared_folder` is `$folder`, which is not a folder under a '
+      'lib/, and lib/ cannot import a file outside it. Ignoring it.',
+    );
+    return null;
+  }
+  return folder;
 }
 
 /// Reads `group_project_by_folder_depth`, which `--group-by-folder-depth`

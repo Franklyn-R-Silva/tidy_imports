@@ -1942,8 +1942,8 @@ tidy_imports:
           "import 'features/cart/cart_page.dart';\nvoid main() {}\n");
       // The app uses the member's file: that is the member's API, not a
       // file of the app's cart feature.
-      at('lib/features/cart/cart_page.dart')
-          .writeAsStringSync("import 'package:shop_core/src/cart/cart.dart';\n");
+      at('lib/features/cart/cart_page.dart').writeAsStringSync(
+          "import 'package:shop_core/src/cart/cart.dart';\n");
       at('packages/core/pubspec.yaml')
           .writeAsStringSync('name: shop_core\nresolution: workspace\n');
       at('packages/core/lib/shop_core.dart')
@@ -2027,13 +2027,13 @@ tidy_imports:
               "import '../cart/promo.dart';\n");
       // build_runner writes the parts next to the model, the freezed one not
       // yet: a --move of the model alone breaks the build.
-      at('lib/features/cart/cart_item.dart').writeAsStringSync(
-          "part 'cart_item.freezed.dart';\n"
-          "part /* json */ 'cart_item.g.dart';\n"
-          'class CartItem {}\n');
-      at('lib/features/cart/cart_item.g.dart').writeAsStringSync(
-          '// GENERATED CODE - DO NOT MODIFY BY HAND\n'
-          "part of 'cart_item.dart';\n");
+      at('lib/features/cart/cart_item.dart')
+          .writeAsStringSync("part 'cart_item.freezed.dart';\n"
+              "part /* json */ 'cart_item.g.dart';\n"
+              'class CartItem {}\n');
+      at('lib/features/cart/cart_item.g.dart')
+          .writeAsStringSync('// GENERATED CODE - DO NOT MODIFY BY HAND\n'
+              "part of 'cart_item.dart';\n");
       // A comment or a string that reads part owns nothing.
       at('lib/features/cart/promo.dart').writeAsStringSync(
           "// part 'promo.g.dart';\nconst p = \"part 'x.dart';\";\n");

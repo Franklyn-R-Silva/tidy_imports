@@ -135,8 +135,8 @@
     },
     "shared_folder": {
       "type": "string",
-      "pattern": "[^/]",
-      "description": "Where --report suggests moving a file that several features import, such as lib/core. Without it, such a file is only named."
+      "pattern": "(^|[/\\\\])lib([/\\\\]|$)",
+      "description": "Where --report suggests moving a file that several features import: a folder under a lib/, such as lib/core. Without it, such a file is only named."
     },
     "forbidden_imports": {
       "type": "array",
