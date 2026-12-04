@@ -88,7 +88,8 @@ instead of leaving it in the job log:
 - With `--dry-run` instead, the files are marked and the step passes.
 
 Anywhere else, `--format=github` is an error: a run that writes has nothing
-left to mark, and `--report` and `--doctor` have formats of their own.
+left to mark, `--report` has formats of its own, and `--doctor` takes only
+`json`.
 
 ### Findings in code scanning
 
@@ -143,6 +144,64 @@ returned, so a broken analysis stays distinguishable from an unsorted file.
 Every user error is one line on stderr — never a stack trace. If you ever see
 one, that is a bug worth
 [reporting](https://github.com/Franklyn-R-Silva/tidy_imports/issues).
+
+## JSON for scripts and agents
+
+A script, an editor extension or an AI agent should not read the text: its
+wording, colours and box drawing change between releases. Add `--format=json`
+to a sort, `--dry-run`, `--exit-if-changed`, `--move` or `--doctor`, and the
+run prints one JSON document instead, and nothing else on stdout:
+
+```sh
+dart run tidy_imports --exit-if-changed --format=json
+```
+
+```json
+{
+  "schemaVersion": 1,
+  "tool": "tidy_imports",
+  "version": "2.11.0",
+  "mode": "check",
+  "ok": false,
+  "changed": [
+    {
+      "path": "lib/b.dart"
+    }
+  ],
+  "unchanged": 1,
+  "skipped": [
+    {
+      "path": "lib/a.g.dart",
+      "reason": "generated"
+    }
+  ],
+  "warnings": [],
+  "errors": []
+}
+```
+
+| Key | What it holds |
+|---|---|
+| `schemaVersion` | `1`. Bumped only when a key changes meaning or goes away; a new key is not a new version |
+| `tool`, `version` | `tidy_imports` and the version `--version` prints |
+| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move` or `doctor` |
+| `ok` | `true` when the run exits 0. The exit code is the same as without `--format=json` |
+| `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, the config file `--doctor --apply` wrote. Not yet a file only `dart fix` changed under `--remove-unused` |
+| `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |
+| `skipped` | A sort, a check or a dry run: each file left alone, as `{"path", "reason"}`. The reason is `generated` |
+| `moved` | `--move`: `{"from", "to"}`, with the rename's `"diff"` under `--diff`. `null` when the move was refused |
+| `mismatches` | `--doctor`: one entry per key the configuration should change, `{"key", "found", "want", "fixable", "kind", "message"}`. `found` is the value the configuration reads as now, and `kind` is `fight` or `suggestion`, both fixable with `--apply`. A `conflict` between two lints has no key of ours to set: `key`, `found` and `want` are `null`, and `fixable` is `false` |
+| `warnings` | Each warning, as stderr says it without the `Warning:` label. Under `--doctor`, its notes and the problems reading `analysis_options.yaml` too |
+| `errors` | Each error, the same way. A file a check finds unsorted is not one: it is in `changed`, and `ok` is `false` |
+
+Paths are from the project root, with `/` on every platform. stderr does not
+change: warnings and errors still go there too, as under `--report --format`,
+so a person watching the run sees them. A command line that does not parse has
+no format yet, so its error is on stderr alone.
+
+`--report --format=json` keeps its own document, described in
+[the import graph](import-graph.md#json). `--stdin` writes the file to stdout,
+so it takes no `--format`.
 
 ## pre-commit
 

@@ -91,7 +91,8 @@ what `from` matched, so "no feature imports another" is one rule per feature,
 as the `auth` one above; a rule with a back-reference (`\1`, `\k<name>`) is
 skipped with a warning, since Dart would read it as another character, and the
 JSON Schema rejects it. A malformed pattern stops the run with an error, and an
-entry without both keys is skipped with a warning.
+entry without both keys is skipped with a warning. So is one with an empty
+`from` or `to`: as a regex it matches every file.
 
 ### Checking imports against `pubspec.yaml`
 
@@ -144,7 +145,9 @@ which already reports it with a fix.
 Anything you can run or publish, so it is unreferenced by definition:
 
 - `lib/main.dart`, and every `lib/main_*.dart` flavour
-- any file under `lib/` that declares a top-level `main()`
+- any file under `lib/` that declares a top-level `main()`, indented or not;
+  a `main()` inside a class or function body does not count, nor does a
+  `main();` call that `dart format` puts on a line of its own
 - every file outside `lib/` — tests, `bin/`, `tool/`, `example/`, `web/`,
   `benchmark/`, `hook/`
 - for a **library** — no `publish_to: none`, no `lib/main.dart` — every file
@@ -197,6 +200,8 @@ dart run tidy_imports --report --feature-depth=2
 `--format` prints the graph for somewhere other than a terminal. Only the
 artifact goes to stdout; warnings go to stderr, so a redirect captures exactly
 the file. `--exit-if-changed` keeps its exit code in every format.
+`--report --format=json` is the document below, not the one the other runs
+print [for scripts and agents](ci.md#json-for-scripts-and-agents).
 
 | Format | For | Draws |
 |---|---|---|
@@ -382,7 +387,9 @@ pubspec's [`workspace:`](getting-started.md#monorepos-and-pub-workspaces), or
 brought in by [`include_files`](configuration.md#the-configuration-block) like
 `apps/mobile/`, or nested in a folder the run walks, like `src/server/` — is
 resolved: its `package:` imports are edges, its cycles are
-found and its `lib/src/` files can be reported dead. An `example/` app is an
+found and its `lib/src/` files can be reported dead. Inside it, its own name
+means its own `lib/`, even when another package, the root included, has the
+same name (a test fixture). An `example/` app is an
 entry point read whole, unless `workspace:` lists it. Its dependencies are not audited against
 its own `pubspec.yaml`, only left out of the root's; run `--report` inside it
 for that.
