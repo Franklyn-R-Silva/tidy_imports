@@ -648,6 +648,21 @@ void main() {
       expect(directiveUris(lines), ['user.dart']);
     });
 
+    test('rewrites a directive with code after it on its line (#256)', () {
+      expect(
+        move([
+          "import 'user.dart'; import 'user.dart' as u; void main() => "
+              "print('user.dart');",
+          "import 'user.dart' as v; class X {}",
+        ], file: 'lib/auth/login.dart'),
+        [
+          "import '../core/user.dart'; import '../core/user.dart' as u; "
+              "void main() => print('user.dart');",
+          "import '../core/user.dart' as v; class X {}",
+        ],
+      );
+    });
+
     test('a file outside lib/ reaches lib/ by package:, never ../lib/ (#145)',
         () {
       expect(

@@ -564,6 +564,32 @@ dependencies:
       expect(loadYaml(result), isA<YamlMap>());
     });
 
+    test('an alias under its anchor in the same entry sorts (#258)', () {
+      const input = 'name: demo\n'
+          'dependencies:\n'
+          '  zeta: ^1.0.0\n'
+          '  alpha:\n'
+          '    git:\n'
+          '      url: &repo https://example.com/r.git\n'
+          '      path: *repo\n';
+      final unsortable = <String>[];
+
+      final result = sortPubspec(input, onUnsortable: unsortable.add);
+
+      expect(unsortable, isEmpty);
+      expect(
+        result,
+        'name: demo\n'
+        'dependencies:\n'
+        '  alpha:\n'
+        '    git:\n'
+        '      url: &repo https://example.com/r.git\n'
+        '      path: *repo\n'
+        '  zeta: ^1.0.0\n',
+      );
+      expect(loadYaml(result), isA<YamlMap>());
+    });
+
     test('a comment after the section header does not hide the section', () {
       const input = 'name: demo\n'
           'dependencies: # runtime\n'

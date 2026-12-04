@@ -491,8 +491,9 @@ lib/core/session.dart
 `--depth=<n>` follows imports and importers `n` steps out instead of one, and
 `--depth=all` follows them to the end. A package counts as one step past the
 file that imports it, so at `--depth=2` the packages are the file's own and
-those of the files it imports. Give several paths for several answers. A path the graph does
-not know is one `Error:` line and exit 1.
+those of the files it imports. Give several paths for several answers. A
+`package:` URI works too, resolved as [`--where`](getting-started.md#finding-a-file-and-the-import-that-reaches-it)
+resolves it. A path the graph does not know is one `Error:` line and exit 1.
 
 It reads what `--report` reads: the same files, with the same workspace and
 `package:` resolution, so a relative import from another folder, a member
@@ -507,14 +508,22 @@ per path:
 {
   "path": "lib/core/session.dart",
   "imports": ["lib/core/api_client.dart"],
-  "packages": ["package:shared_preferences"],
-  "importedBy": ["lib/core/api_client.dart", "lib/features/auth/login.dart", "test/core/session_test.dart"],
+  "packages": ["shared_preferences"],
+  "importers": ["lib/core/api_client.dart", "lib/features/auth/login.dart", "test/core/session_test.dart"],
   "tests": ["test/core/session_test.dart", "test/features/auth/login_test.dart"],
-  "cycle": ["lib/core/api_client.dart", "lib/core/session.dart"]
+  "cycleFiles": ["lib/core/api_client.dart", "lib/core/session.dart"]
 }
 ```
 
-`cycle` is the whole group of files that import each other, or `null`.
+- `packages` names each package bare, as `--where`'s `package` and
+  `--report`'s `dependencies` do. Only the text puts `package:` before it, to
+  tell it from a file.
+- `importers` is the list of files that import it, the name `--report`'s
+  `misplaced` entries use too. `--report`'s `importedBy` is a count.
+- `cycleFiles` is the whole group of files that import each other, or
+  `null`. `--report`'s `cycle` is an index into its `cycles`.
+- `tests` lists each test by its path from the project root. `--affected`
+  names a test the same way, as the `path` of its entry, next to the reason.
 
 ## The tests a change reaches: `--affected`
 
@@ -534,7 +543,7 @@ dart run tidy_imports --affected --since=origin/main
 ```
 
 - **The changed files.** `--affected <path>...` takes them as paths from the
-  project root. `--affected --since=<git-ref>` reads them from git instead:
+  project root, or as `package:` URIs. `--affected --since=<git-ref>` reads them from git instead:
   what changed since the commit `<git-ref>` and `HEAD` share, committed or
   not, and the files git does not track yet. It is the only command that runs
   git. Without a repository, or with a ref git does not know, it is one
@@ -571,8 +580,15 @@ dart run tidy_imports --affected --since=origin/main
 dart run tidy_imports --affected --since=origin/main --format=paths | xargs -r flutter test
 ```
 
-No affected test is empty output and exit 0, in the text and in `paths`, so
-`xargs -r` runs nothing. [CI](ci.md#only-the-tests-a-pull-request-reaches) has
+It prints only those `dart test` can run from the root: the root package's and
+its workspace members'. The tests of another package (an `example/` app, a
+sub-package the `workspace:` does not list) do not resolve there. They are
+left out, and a warning on stderr says how many and in which folders to run
+them. The text and the JSON still list them.
+
+No affected test is exit 0. The text still says so
+(`1 changed file → 0 of 212 tests`); `paths` prints nothing, so `xargs -r`
+runs nothing. [CI](ci.md#only-the-tests-a-pull-request-reaches) has
 a workflow that runs the affected tests on a pull request and every test on
 `main`.
 
@@ -630,8 +646,9 @@ Health: 0 cycles · 1 dead file · 0 forbidden imports. Run `dart run tidy_impor
 <!-- /tidy_imports:map -->
 ```
 
-- **Packages**: the root package and each sub-package or workspace member,
-  with its folder.
+- **Packages**: the root package and each sub-package, workspace member or
+  `example/` app, with its folder. A package under a `test/` folder is a
+  fixture, and is left out.
 - **Entry points**: each `main()` under a package's `lib/`, `bin/` or `hook/`,
   and its `lib/<package>.dart`.
 - **Features**: each [feature](#coupling-between-features) at `feature_depth`,
@@ -651,7 +668,8 @@ dart run tidy_imports --map --write AGENTS.md
 `--write <file>` replaces the block between `<!-- tidy_imports:map -->` and
 `<!-- /tidy_imports:map -->`, each a line of its own, and touches nothing
 outside it. A marker quoted inside a line of text is text. A file without
-the block gets it at the end, and a missing file is created. A file with only
+the block gets it at the end, and a missing file is created. `--write -`
+prints the block, as `--map` alone does. A file with only
 one of the two lines is one `Error:` and is not written. With
 `--exit-if-changed` it writes nothing and exits 1 when the block is out of
 date, so CI keeps the map true:
@@ -663,7 +681,8 @@ dart run tidy_imports --map --write AGENTS.md --exit-if-changed
 Under `--format=json` the block is the `map` key of
 [the JSON document](ci.md#json-for-scripts-and-agents), mode `map`, and
 `changed` lists the `--write` file when it changed or, under
-`--exit-if-changed`, would change.
+`--exit-if-changed`, would change. A block out of date is a finding, not an
+error: `errors` stays empty and `ok` is `false`, as for a check.
 
 ## What it cannot see
 
@@ -681,8 +700,10 @@ resolved: its `package:` imports are edges, its cycles are
 found and its `lib/src/` files can be reported dead. Inside it, its own name
 means its own `lib/`, even when another package, the root or the package
 around it included, has the same name (a test fixture). An `example/` app is an
-entry point read whole, unless `workspace:` lists it. `--deps` and `--where`
-still resolve its own `package:` imports. `--affected` does not count its
-tests, which `dart test` at the root cannot run. Its dependencies are not audited against
+entry point read whole, unless `workspace:` lists it. `--deps`, `--where` and
+`--affected` still resolve its own `package:` imports and count its tests, and
+the Packages line of `--map` names it. `--affected --format=paths` leaves its
+tests out, which `dart test` at the root cannot run, and says on stderr where
+to run them. Its dependencies are not audited against
 its own `pubspec.yaml`, only left out of the root's; run `--report` inside it
 for that.

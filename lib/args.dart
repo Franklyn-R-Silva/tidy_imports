@@ -117,7 +117,8 @@ Run modes
                                  that needs sorting, so the pull request marks
                                  it.
                                  With --affected: paths prints one test per
-                                 line, for xargs.
+                                 line, for xargs: those dart test can run
+                                 from the root.
                                  Any other run but --stdin takes json: one
                                  JSON document instead of the text — what
                                  changed or would change, the warnings and the
@@ -128,10 +129,11 @@ Run modes
       --where <uri-or-path>      The project file a package: URI names, with its
                                  package; or, given a path, its package: URI.
       --from <file>              With --where: read a relative URI as written
-                                 in <file>, or, given a path, print the import
-                                 <file> needs to reach it, relative or package:
-                                 as --relative-imports, --package-imports or
-                                 else the project's own imports decide.
+                                 in <file>, or, given a path or a package:
+                                 URI, print the import <file> needs to reach
+                                 it, relative or package: as
+                                 --relative-imports, --package-imports or else
+                                 the project's own imports decide.
       --move <from> <to>         Move the Dart file or the folder <from> to
                                  <to>, both paths from the project root, and
                                  rewrite every import, export and part that
@@ -149,15 +151,17 @@ Run modes
                                  imports and the packages, the files that
                                  import it, the tests that reach it at any
                                  depth, and the cycle it is in. Paths from the
-                                 project root. Sorts nothing, writes nothing.
+                                 project root, or package: URIs. Sorts
+                                 nothing, writes nothing.
       --depth=<n|all>            With --deps: how many steps it follows the
                                  imports both ways. Default 1.
       --affected <path>...       The tests that reach the changed files, paths
-                                 from the project root, through the import
-                                 graph, each with the reason. A file that is
-                                 not Dart, or a helper under test/ that
-                                 nothing imports, selects every test of its
-                                 package. Writes nothing.
+                                 from the project root or package: URIs,
+                                 through the import graph, each with the
+                                 reason. A file that is not Dart selects every
+                                 test of its package, and a helper under
+                                 test/ that nothing imports every test in
+                                 that folder. Writes nothing.
       --since=<git-ref>          With --affected: read the changed files from
                                  git instead, everything since the commit
                                  <git-ref> and HEAD share, the working tree
@@ -169,9 +173,9 @@ Run modes
                                  imports --report finds. For people and AI
                                  agents new to the code.
       --write <file>             With --map: put the map between its marker
-                                 lines in <file>, or at its end. With
-                                 --exit-if-changed, exit 1 instead when that
-                                 block is out of date.
+                                 lines in <file>, or at its end; - prints it.
+                                 With --exit-if-changed, exit 1 instead when
+                                 that block is out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
                                  --where, --map, --affected and --move as MCP
                                  tools on stdin and stdout, for an AI agent.

@@ -113,11 +113,18 @@ directive at all. Moving one out of a comment would bring dead code back to
 life; moving one out of a string would change what the program prints.
 
 A directive that never ends — its `;` or a closing quote missing — leaves the
-whole file as it is, and the run reports it as a file it could not read, as
-`dart format` does with a syntax error. Read on to the next `;`, the code
+whole file as it is, and the run fails with an error that names the file
+and the line, as `dart format` does with a syntax error. The summary counts
+such files on a line of their own, apart from files that could not be read or
+written. Read on to the next `;`, the code
 below it was sorted into the imports. That is for a keyword at column 0. An
 indented line that does not read as a whole directive is code, not a broken
 one: `  part = 'x';` in a function body assigns a local named `part`.
+
+A directive ends at its own `;`. Code after it on the same line,
+`import 'c.dart'; void main() => c();`, is not part of it: the sort moves
+that code to a line of its own below the imports, and a second directive on
+the line is sorted with the others.
 
 The body of the file below the imports is never reordered: exactly one blank
 line separates the directives from the first line of code, and every blank line
