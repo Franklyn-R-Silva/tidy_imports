@@ -94,6 +94,34 @@ void main() {
         reason: "the fixture's own a.dart did not move",
       );
     });
+
+    test(
+        'a fixture named like the package it sits in reads its own lib/ (#211)',
+        () {
+      // The outer package first, as a walk that lists pubspec.yaml before
+      // test/ finds them.
+      const packages = {
+        'packages/foo': 'foo',
+        'packages/foo/test/fixtures/foo': 'foo',
+      };
+      String? from(String file) => resolveUri('package:foo/a.dart',
+          from: file, packageName: 'app', packages: packages);
+
+      expect(from('packages/foo/test/fixtures/foo/lib/main.dart'),
+          'packages/foo/test/fixtures/foo/lib/a.dart');
+      expect(from('packages/foo/lib/main.dart'), 'packages/foo/lib/a.dart');
+      expect(from('lib/main.dart'), 'packages/foo/lib/a.dart');
+      expect(
+        rewriteForMove(["import 'package:foo/a.dart';"],
+            file: 'packages/foo/test/fixtures/foo/lib/main.dart',
+            from: 'packages/foo/lib/a.dart',
+            to: 'packages/foo/lib/b.dart',
+            packageName: 'app',
+            packages: packages),
+        ["import 'package:foo/a.dart';"],
+        reason: "the fixture's own a.dart did not move",
+      );
+    });
   });
 
   group('resolveUri edge cases', () {

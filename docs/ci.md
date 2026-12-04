@@ -149,7 +149,7 @@ one, that is a bug worth
 
 A script, an editor extension or an AI agent should not read the text: its
 wording, colours and box drawing change between releases. Add `--format=json`
-to a sort, `--dry-run`, `--exit-if-changed`, `--move` or `--doctor`, and the
+to a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--deps` or `--where`, and the
 run prints one JSON document instead, and nothing else on stdout:
 
 ```sh
@@ -184,13 +184,15 @@ dart run tidy_imports --exit-if-changed --format=json
 |---|---|
 | `schemaVersion` | `1`. Bumped only when a key changes meaning or goes away; a new key is not a new version |
 | `tool`, `version` | `tidy_imports` and the version `--version` prints |
-| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move` or `doctor` |
+| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `doctor`, `deps` or `where` |
 | `ok` | `true` when the run exits 0. The exit code is the same as without `--format=json` |
 | `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, the config file `--doctor --apply` wrote. Not yet a file only `dart fix` changed under `--remove-unused` |
 | `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |
 | `skipped` | A sort, a check or a dry run: each file left alone, as `{"path", "reason"}`. The reason is `generated` |
+| `where` | `--where`: `{"path", "uri", "package", "member", "directive"}`. `uri` is `null` for a file outside every `lib/`, `member` is `null` for the root package, and `directive` is `null` unless a path came with `--from`. `changed` is empty |
 | `moved` | `--move`: `{"from", "to"}`, with the rename's `"diff"` under `--diff`. `null` when the move was refused |
 | `mismatches` | `--doctor`: one entry per key the configuration should change, `{"key", "found", "want", "fixable", "kind", "message"}`. `found` is the value the configuration reads as now, and `kind` is `fight` or `suggestion`, both fixable with `--apply`. A `conflict` between two lints has no key of ours to set: `key`, `found` and `want` are `null`, and `fixable` is `false` |
+| `deps` | `--deps`: one entry per path, `{"path", "imports", "packages", "importedBy", "tests", "cycle"}`, described in [the import graph](import-graph.md#one-file---deps). `changed` is empty |
 | `warnings` | Each warning, as stderr says it without the `Warning:` label. Under `--doctor`, its notes and the problems reading `analysis_options.yaml` too |
 | `errors` | Each error, the same way. A file a check finds unsorted is not one: it is in `changed`, and `ok` is `false` |
 

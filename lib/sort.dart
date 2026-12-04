@@ -20,77 +20,201 @@ const _groupLabels = <List<String>>[
 /// symbols is already 25 lines — the old bound of 24 silently dropped it.
 const _maxDirectiveLines = 512;
 
+/// How [sortImports] shapes a file.
+///
+/// The defaults are the CLI's defaults: `sortImports(lines, name)` writes
+/// what `dart run tidy_imports` writes for a project with no configuration.
+class SortOptions {
+  /// Whether each group header carries its emoji (`// 🎯 Dart imports:`).
+  final bool emojis;
+
+  /// Whether the group headers are left out.
+  final bool noComments;
+
+  /// Whether the blank lines between groups are left out.
+  final bool noBlankLines;
+
+  /// Extra groups between the package and project groups, each holding the
+  /// imports whose URI starts with its pattern.
+  final List<CustomTier> customTiers;
+
+  /// Whether the project group is split by folder.
+  final bool groupProjectByFolder;
+
+  /// How many folder segments the project group is split by. 0 keeps the
+  /// whole path; above 0 it turns [groupProjectByFolder] on by itself.
+  final int groupProjectByFolderDepth;
+
+  /// Whether test doubles (files named with one of [testImportPrefixes]) get
+  /// their own group.
+  final bool testImports;
+
+  /// The file-name prefixes [testImports] treats as test doubles.
+  final List<String> testImportPrefixes;
+
+  /// Whether a blank line separates the `package:<self>/…` and relative
+  /// halves of the project group. On by default, as `dart format` 3.13+
+  /// writes it; suppressed under [noBlankLines].
+  final bool separateRelativeImports;
+
+  /// Whether `export` directives are sorted into their own block.
+  final bool sortExports;
+
+  /// Drops a directive that repeats one already kept, keeping the first
+  /// occurrence.
+  ///
+  /// It compares text, not meaning, so it only ever folds away a directive
+  /// written identically twice — the shape a merge or a double auto-import
+  /// produces. An `// ignore:` right above a directive counts as part of it;
+  /// an annotation or a note above the dropped copy moves onto the kept one,
+  /// so nothing written there is lost. Removing an import that is merely
+  /// *unused* is a different question, one that needs a resolved element
+  /// model; `dart fix --apply --code=unused_import` answers it, and the CLI's
+  /// `--remove-unused` runs exactly that before sorting.
+  final bool removeDuplicates;
+
+  /// Drops the groups entirely and emits one alphabetical run per section —
+  /// `dart:`, then `package:`, then relative — which is the order the
+  /// `directives_ordering` lint expects. Grouping options are ignored under
+  /// it, since there are no groups left to shape (import_sorter#58, #28).
+  final bool flat;
+
+  /// Rewrites `package:<packageName>/…` URIs as paths relative to the
+  /// `libRelativePath` given to [sortImports], the file's own location under
+  /// `lib/`. Without that path there is nothing to be relative *to*, so the
+  /// rewrite is skipped — as it is for files outside `lib/`, which cannot
+  /// reach it with a relative URI at all (import_sorter#59).
+  final bool relativeImports;
+
+  /// The other direction, for `always_use_package_imports`: a relative URI
+  /// that stays inside `lib/` becomes `package:<packageName>/…`. One that
+  /// climbs out of `lib/`, is root-relative (`/x.dart`) or carries a scheme is
+  /// left as written. The two are opposites, so [sortImports] throws an
+  /// [ArgumentError] when both are on.
+  final bool packageImports;
+
+  /// Keeps a `//` or `/* */` comment written directly above a directive with
+  /// that directive. Off by default: without it such a comment is not part of
+  /// the directive, so once the block has been rebuilt it ends up below the
+  /// sorted imports, explaining whatever now follows it. A comment above the
+  /// *first* directive is the file's own header either way and stays on top.
+  final bool attachComments;
+
+  const SortOptions({
+    this.emojis = false,
+    this.noComments = false,
+    this.noBlankLines = false,
+    this.customTiers = const [],
+    this.groupProjectByFolder = false,
+    this.groupProjectByFolderDepth = 0,
+    this.testImports = false,
+    this.testImportPrefixes = TidyConfig.defaultTestImportPrefixes,
+    this.separateRelativeImports = true,
+    this.sortExports = false,
+    this.removeDuplicates = false,
+    this.flat = false,
+    this.relativeImports = false,
+    this.packageImports = false,
+    this.attachComments = false,
+  });
+
+  /// The options [config] asks for. The CLI starts from these and lets each
+  /// flag typed on the command line override its option.
+  SortOptions.fromConfig(TidyConfig config)
+      : this(
+          emojis: config.emojis,
+          noComments: config.noComments,
+          noBlankLines: config.noBlankLines,
+          customTiers: config.customTiers,
+          groupProjectByFolder: config.groupProjectByFolder,
+          groupProjectByFolderDepth: config.groupProjectByFolderDepth,
+          testImports: config.testImports,
+          testImportPrefixes: config.testImportPrefixes,
+          separateRelativeImports: config.separateRelativeImports,
+          sortExports: config.sortExports,
+          removeDuplicates: config.removeDuplicates,
+          flat: config.flat,
+          relativeImports: config.relativeImports,
+          packageImports: config.packageImports,
+          attachComments: config.attachComments,
+        );
+
+  /// A copy with the given options replaced.
+  SortOptions copyWith({
+    bool? emojis,
+    bool? noComments,
+    bool? noBlankLines,
+    List<CustomTier>? customTiers,
+    bool? groupProjectByFolder,
+    int? groupProjectByFolderDepth,
+    bool? testImports,
+    List<String>? testImportPrefixes,
+    bool? separateRelativeImports,
+    bool? sortExports,
+    bool? removeDuplicates,
+    bool? flat,
+    bool? relativeImports,
+    bool? packageImports,
+    bool? attachComments,
+  }) =>
+      SortOptions(
+        emojis: emojis ?? this.emojis,
+        noComments: noComments ?? this.noComments,
+        noBlankLines: noBlankLines ?? this.noBlankLines,
+        customTiers: customTiers ?? this.customTiers,
+        groupProjectByFolder: groupProjectByFolder ?? this.groupProjectByFolder,
+        groupProjectByFolderDepth:
+            groupProjectByFolderDepth ?? this.groupProjectByFolderDepth,
+        testImports: testImports ?? this.testImports,
+        testImportPrefixes: testImportPrefixes ?? this.testImportPrefixes,
+        separateRelativeImports:
+            separateRelativeImports ?? this.separateRelativeImports,
+        sortExports: sortExports ?? this.sortExports,
+        removeDuplicates: removeDuplicates ?? this.removeDuplicates,
+        flat: flat ?? this.flat,
+        relativeImports: relativeImports ?? this.relativeImports,
+        packageImports: packageImports ?? this.packageImports,
+        attachComments: attachComments ?? this.attachComments,
+      );
+}
+
 /// Sort the imports of a dart file.
 ///
 /// Returns [ImportSortData] containing the sorted file content and whether
 /// any changes were made. Pure: it reads nothing, writes nothing, and never
 /// terminates the process — what an unsorted file means is the caller's call.
 ///
-/// [removeDuplicates] drops a directive that repeats one already kept, keeping
-/// the first occurrence. It compares text, not meaning, so it only ever folds
-/// away a directive written identically twice — the shape a merge or a
-/// double auto-import produces. An `// ignore:` right above a directive counts
-/// as part of it; an annotation or a note above the dropped copy moves onto
-/// the kept one, so nothing written there is lost. Removing an import that is
-/// merely *unused* is a different question, one that needs a resolved element
-/// model; `dart fix --apply --code=unused_import` answers it, and the CLI's
-/// `--remove-unused` runs exactly that before sorting.
+/// [options] shapes the result; its defaults are the CLI's.
+/// [libRelativePath] is the file's path under `lib/`, which
+/// [SortOptions.relativeImports] and [SortOptions.packageImports] resolve
+/// against; leave it out for a file outside `lib/`.
 ///
-/// [flat] drops the groups entirely and emits one alphabetical run per
-/// section — `dart:`, then `package:`, then relative — which is the order the
-/// `directives_ordering` lint expects. Grouping options are ignored under it,
-/// since there are no groups left to shape (import_sorter#58, #28).
-///
-/// [attachComments] keeps a `//` or `/* */` comment written directly above a
-/// directive with that directive. Off by default: without it such a comment is
-/// not part of the directive, so once the block has been rebuilt it ends up
-/// below the sorted imports, explaining whatever now follows it. A comment
-/// above the *first* directive is the file's own header either way and stays
-/// on top.
-///
-/// [relativeImports] rewrites `package:<packageName>/…` URIs as paths relative
-/// to [libRelativePath], the file's own location under `lib/`. Without that
-/// path there is nothing to be relative *to*, so the rewrite is skipped — as
-/// it is for files outside `lib/`, which cannot reach it with a relative URI
-/// at all (import_sorter#59).
-///
-/// [packageImports] is the other direction, for `always_use_package_imports`:
-/// a relative URI that stays inside `lib/` becomes `package:<packageName>/…`.
-/// One that climbs out of `lib/`, is root-relative (`/x.dart`) or carries a
-/// scheme is left as written. The two are opposites, so asking for both is an
-/// [ArgumentError].
+/// Throws an [ArgumentError] when [options] asks for both
+/// [SortOptions.relativeImports] and [SortOptions.packageImports].
 ImportSortData sortImports(
   List<String> lines,
-  String packageName,
-  bool emojis,
-  @Deprecated(
-    'Has no effect since 1.4.2: lib/ no longer calls exit(). bin/ checks the '
-    'whole project and fails once, so every unsorted file gets reported '
-    '(import_sorter#87). Kept through 2.0.0 so the upgrade is one change, not '
-    'two; removed in 3.0.0.',
-  )
-  bool exitIfChanged,
-  bool noComments, {
-  @Deprecated(
-    'Has no effect since 1.4.2; it only ever fed the message the removed '
-    'exit() printed. Kept through 2.0.0; removed in 3.0.0.',
-  )
-  String? filePath,
-  bool noBlankLines = false,
-  List<CustomTier> customTiers = const [],
-  bool groupProjectByFolder = false,
-  bool testImports = false,
-  List<String> testImportPrefixes = TidyConfig.defaultTestImportPrefixes,
-  bool separateRelativeImports = false,
-  bool sortExports = false,
-  int groupProjectByFolderDepth = 0,
-  bool removeDuplicates = false,
-  bool flat = false,
-  bool relativeImports = false,
-  bool packageImports = false,
+  String packageName, {
+  SortOptions options = const SortOptions(),
   String? libRelativePath,
-  bool attachComments = false,
 }) {
+  final SortOptions(
+    :emojis,
+    :noComments,
+    :noBlankLines,
+    :customTiers,
+    :groupProjectByFolder,
+    :groupProjectByFolderDepth,
+    :testImports,
+    :testImportPrefixes,
+    :separateRelativeImports,
+    :sortExports,
+    :removeDuplicates,
+    :flat,
+    :relativeImports,
+    :packageImports,
+    :attachComments,
+  ) = options;
+
   if (relativeImports && packageImports) {
     throw ArgumentError(
       'relativeImports and packageImports rewrite in opposite directions; '
@@ -427,14 +551,14 @@ ImportSortData sortImports(
         if (uri != null) {
           // Written back at column 0, as `dart format` writes it (#148).
           body[0] = body[0].trimLeft();
-          // A doc comment or an `// ignore_for_file:` right above it
-          // belongs to no directive. Left below the block, the doc comment
-          // documented the first declaration (#164): it goes above the
-          // block, with the file's own comments.
+          // A doc comment or an `// ignore_for_file:` above it, past any
+          // plain comment, belongs to no directive. Left below the block,
+          // the doc comment documented the first declaration (#164, #210):
+          // it goes above the block, with the file's own comments.
           final at = beforeLines.length;
           // Last first, each inserted at [at]: removing a later run leaves
           // the indices of the earlier ones as they were (#193).
-          for (final run in _fileCommentsAtEnd(afterLines, gapStart)) {
+          for (final run in _fileComments(afterLines, gapStart)) {
             beforeLines.insertAll(at, afterLines.sublist(run.$1, run.$2));
             afterLines.removeRange(run.$1, run.$2);
           }
@@ -729,12 +853,6 @@ List<String> rewriteForMove(
 }) {
   final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
   final at = file == from ? to : file;
-  // The package directory [path] belongs to; the root's is ''.
-  String packageOf(String path) => packages.keys.fold(
-        '',
-        (found, dir) =>
-            dir.length > found.length && path.startsWith('$dir/') ? dir : found,
-      );
 
   String? retarget(String uri) {
     // A conditional import's `== 'true'` is quoted too, and is not a path.
@@ -746,22 +864,19 @@ List<String> rewriteForMove(
     final target = was == from ? to : was;
     if (target == was && at == file) return null;
 
+    final rewritten = importUri(at, target,
+        packageName: packageName,
+        packages: packages,
+        package: uri.startsWith('package:'));
+    // Root-relative stays so while the target is in the file's own lib/.
     final lib = graph.libraryRoot(target);
-    if (lib != null) {
-      final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
-      // A file outside that lib/ (test/, bin/, another package) reaches it
-      // only by `package:`: `../lib/` is a second name for the library, and
-      // what avoid_relative_lib_imports reports (#145).
-      if (uri.startsWith('package:') ||
-          packageOf(at) != dir ||
-          graph.libraryRoot(at) != lib) {
-        return 'package:${graph.packages[dir]}/${target.substring(lib.length)}';
-      }
-      if (uri.startsWith('/') && graph.libraryRoot(at) == lib) {
-        return '/${target.substring(lib.length)}';
-      }
+    if (uri.startsWith('/') &&
+        lib != null &&
+        rewritten != null &&
+        !rewritten.startsWith('package:')) {
+      return '/${target.substring(lib.length)}';
     }
-    return _relativePath(at, target);
+    return rewritten;
   }
 
   final out = [...lines];
@@ -775,6 +890,40 @@ List<String> rewriteForMove(
     out.setRange(start, start + body.length, rewritten);
   }
   return out;
+}
+
+/// The URI [file] writes to reach the project file [target], both
+/// project-relative paths as [resolveUri] reads them; null for an empty
+/// [target].
+///
+/// A [target] in the `lib/` [file] is in is reached by a relative path, or by
+/// `package:` when [package] asks for it. One in a `lib/` the file is not in —
+/// another package's, or its own from `test/` — is reached by `package:`: a
+/// relative path into it is a second name for the same library, and what
+/// `avoid_relative_lib_imports` reports (#145). One outside every `lib/` has
+/// no `package:` form, so it is reached by a relative path.
+String? importUri(
+  String file,
+  String target, {
+  required String packageName,
+  Map<String, String> packages = const {},
+  bool package = false,
+}) {
+  final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
+  final lib = graph.libraryRoot(target);
+  if (lib != null) {
+    final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
+    // The package directory [file] belongs to; the root's is ''.
+    final own = packages.keys.fold(
+      '',
+      (found, d) =>
+          d.length > found.length && file.startsWith('$d/') ? d : found,
+    );
+    if (package || own != dir || graph.libraryRoot(file) != lib) {
+      return 'package:${graph.packages[dir]}/${target.substring(lib.length)}';
+    }
+  }
+  return _relativePath(file, target);
 }
 
 /// Every `import`, `export`, `part` and `part of` directive in [lines] that
@@ -903,17 +1052,17 @@ bool _isFileComment(String line) {
 }
 
 /// The runs of [lines], from [from] on, that are file comments
-/// ([_isFileComment], a `/** */` whole), with only blank lines after them, as
-/// `(start, end)` ranges, last first.
-List<(int, int)> _fileCommentsAtEnd(List<String> lines, int from) {
+/// ([_isFileComment], a `/** */` whole), as `(start, end)` ranges, last first.
+List<(int, int)> _fileComments(List<String> lines, int from) {
   // Whether each line begins inside a `/* */`. Such a line is that comment's
   // text: read as a file comment, it was cut out of it and the `/*` was left
   // open below the block (#208).
   final mask = _CommentMask();
   final inComment = <bool>[];
+  final hasCode = <bool>[];
   for (var i = from; i < lines.length; i++) {
     inComment.add(mask.inComment);
-    mask.mask(lines[i]);
+    hasCode.add(mask.mask(lines[i]).trim().isNotEmpty);
   }
 
   final runs = <(int, int)>[];
@@ -929,8 +1078,12 @@ List<(int, int)> _fileCommentsAtEnd(List<String> lines, int from) {
     while (start > from && inComment[start - from]) {
       start--;
     }
-    if (!_isFileComment(lines[start])) break;
-    runs.add((start, end));
+    // A doc comment above code, in a file that does not compile yet,
+    // documents that code.
+    if (hasCode.sublist(start - from, end - from).contains(true)) break;
+    // A plain comment under a file comment stays below the block. Stopping
+    // there left the file comment below too, on the first declaration (#210).
+    if (_isFileComment(lines[start])) runs.add((start, end));
     end = start;
   }
   return runs;
@@ -1141,6 +1294,8 @@ class _CommentMask {
     final out = StringBuffer();
     String? quote;
     var escaped = false;
+    // In `r'\'` the backslash is a plain character and the quote closes (#214).
+    var raw = false;
     var i = 0;
     bool at(String pair) =>
         i + 1 < line.length && line[i] == pair[0] && line[i + 1] == pair[1];
@@ -1162,7 +1317,7 @@ class _CommentMask {
         out.write(char);
         if (escaped) {
           escaped = false;
-        } else if (char == r'\') {
+        } else if (char == r'\' && !raw) {
           escaped = true;
         } else if (char == quote) {
           quote = null;
@@ -1172,6 +1327,7 @@ class _CommentMask {
       }
       if (char == "'" || char == '"') {
         quote = char;
+        raw = _isRawPrefix(line, i);
       } else if (at('//')) {
         out.write(' ' * (line.length - i));
         break;
