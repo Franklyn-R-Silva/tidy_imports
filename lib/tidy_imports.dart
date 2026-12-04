@@ -51,6 +51,7 @@ export 'sort.dart'
         SortOptions,
         declaresMain,
         directiveUris,
+        importUri,
         isGenerated,
         rewriteForMove,
         sortImports;

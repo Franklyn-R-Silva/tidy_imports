@@ -121,6 +121,13 @@ Run modes
       --feature-depth=<n>        With --report: how many folders under lib/
                                  make a feature (lib/src/ is looked through).
                                  Default 1; lib/features/<name>/ wants 2.
+      --where <uri-or-path>      The project file a package: URI names, with its
+                                 package; or, given a path, its package: URI.
+      --from <file>              With --where: read a relative URI as written
+                                 in <file>, or, given a path, print the import
+                                 <file> needs to reach it, relative or package:
+                                 as --relative-imports, --package-imports or
+                                 else the project's own imports decide.
       --move <from> <to>         Move the Dart file <from> to <to>, both paths
                                  from the project root, and rewrite every
                                  import, export and part that points at it,
@@ -140,7 +147,7 @@ Run modes
                                  imported files, forbidden_imports rules and
                                  the count of --report's findings. For people
                                  and AI agents new to the code.
-      --write=<file>             With --map: put the map between its marker
+      --write <file>             With --map: put the map between its marker
                                  lines in <file>, or at its end. With
                                  --exit-if-changed, exit 1 instead when that
                                  block is out of date.

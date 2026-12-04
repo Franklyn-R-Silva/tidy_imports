@@ -21,6 +21,7 @@ import 'package:tidy_imports/graph.dart';
 import 'package:tidy_imports/graph_export.dart';
 import 'package:tidy_imports/pubspec_sort.dart' as pubspec_sort;
 import 'package:tidy_imports/sort.dart' as sort;
+import 'package:tidy_imports/src/edit_distance.dart';
 import 'package:tidy_imports/src/version.dart' as version;
 
 Future<void> main(List<String> args) async {
@@ -68,6 +69,8 @@ Future<void> main(List<String> args) async {
     ..addFlag('move', negatable: false)
     ..addFlag('deps', negatable: false)
     ..addOption('depth', valueHelp: 'n|all')
+    ..addOption('where', valueHelp: 'uri-or-path')
+    ..addOption('from', valueHelp: 'file')
     ..addFlag('map', negatable: false)
     ..addOption('write', valueHelp: 'file');
 
@@ -101,6 +104,7 @@ Future<void> main(List<String> args) async {
       _ when argResults['doctor'] == true => 'doctor',
       _ when argResults['move'] == true => 'move',
       _ when argResults['deps'] == true => 'deps',
+      _ when argResults['where'] != null => 'where',
       _ when argResults['map'] == true => 'map',
       _ when argResults['exit-if-changed'] == true => 'check',
       _ when argResults['dry-run'] == true => 'dry-run',
@@ -117,9 +121,10 @@ Future<void> main(List<String> args) async {
       if (mode == 'doctor') 'mismatches': [],
       if (mode == 'move') 'moved': null,
       if (mode == 'deps') 'deps': [],
+      if (mode == 'where') 'where': null,
       if (mode == 'map') 'map': null,
       'changed': [],
-      if (!const ['doctor', 'move', 'deps', 'map'].contains(mode)) ...{
+      if (!const ['doctor', 'move', 'deps', 'where', 'map'].contains(mode)) ...{
         'unchanged': 0,
         'skipped': [],
       },
@@ -287,6 +292,7 @@ Future<void> main(List<String> args) async {
         'remove-unused',
       ])
         if (argResults[flag] == true) '--$flag',
+      if (argResults['where'] != null) '--where',
       if (stdinPath != null) '--stdin',
     ];
     if (clash.isNotEmpty) {
@@ -296,6 +302,36 @@ Future<void> main(List<String> args) async {
     }
     if (argResults.rest.isEmpty) {
       _error('--deps takes the Dart files to look at: --deps lib/main.dart.');
+      exit(1);
+    }
+  }
+
+  // --where answers a question about one URI or path and writes nothing, so
+  // a mode that writes, or answers another question, is not part of it.
+  final where = argResults['where'] as String?;
+  if (argResults['from'] != null && where == null) {
+    _error('--from names the file a --where directive goes in, so it only '
+        'works with --where.');
+    exit(1);
+  }
+  if (where != null) {
+    final clash = [
+      if (argResults.rest.isNotEmpty) 'a file argument',
+      for (final flag in const [
+        'doctor',
+        'report',
+        'move',
+        'exit-if-changed',
+        'dry-run',
+        'sort-pubspec',
+        'remove-unused',
+      ])
+        if (argResults[flag] == true) '--$flag',
+      if (stdinPath != null) '--stdin',
+    ];
+    if (clash.isNotEmpty) {
+      _error('--where looks up one URI or path, so it does not take '
+          '${clash.first}.');
       exit(1);
     }
   }
@@ -323,6 +359,7 @@ Future<void> main(List<String> args) async {
       ])
         if (argResults[flag] == true) '--$flag',
       if (stdinPath != null) '--stdin',
+      if (where != null) '--where',
       if (argResults.wasParsed('format') && format != 'json') '--format',
     ];
     if (clash.isNotEmpty) {
@@ -337,10 +374,12 @@ Future<void> main(List<String> args) async {
     }
   }
 
-  // --report, --doctor, --deps and --map do not sort, so an option that shapes
-  // the sort, or a file for --doctor or --map, did nothing there and said
-  // nothing (#157). --report reads its positional patterns as its scope.
-  if (doctor || report || deps || map) {
+  // --report, --doctor, --deps, --where and --map do not sort, so an option
+  // that shapes the sort, or a file for --doctor or --map, did nothing there
+  // and said nothing (#157). --report reads its positional patterns as its
+  // scope. --where reads the two that choose the form of the directive it
+  // writes.
+  if (doctor || report || deps || where != null || map) {
     final clash = [
       if ((doctor || map) && argResults.rest.isNotEmpty) 'a file argument',
       for (final flag in const [
@@ -360,13 +399,15 @@ Future<void> main(List<String> args) async {
         'separate-relative-imports',
         'test-imports',
       ])
-        if (argResults.wasParsed(flag)) '--$flag',
+        if (argResults.wasParsed(flag) &&
+            !(where != null &&
+                (flag == 'relative-imports' || flag == 'package-imports')))
+          '--$flag',
     ];
     if (clash.isNotEmpty) {
       _error(
-        '--${doctor ? 'doctor' : report ? 'report' : deps ? 'deps' : 'map'} '
-        'does not sort, '
-        'so it does not take ${clash.first}.',
+        '--${doctor ? 'doctor' : report ? 'report' : deps ? 'deps' : map ? 'map' : 'where'} '
+        'does not sort, so it does not take ${clash.first}.',
       );
       exit(1);
     }
@@ -696,6 +737,27 @@ Future<void> main(List<String> args) async {
       includeFiles: config.includeFiles,
       members: members,
       depth: depth,
+    ));
+  }
+
+  if (where != null) {
+    // The directive's form: the typed flag, else the config, else (null) what
+    // the project already writes. A config with both gets neither, and two
+    // typed flags have been refused by now, so both on means one was typed.
+    final relativeImports = resolve('relative-imports', config.relativeImports);
+    final packageImports = resolve('package-imports', config.packageImports);
+    exit(_where(
+      currentPath,
+      packageName,
+      where,
+      argResults['from'] as String?,
+      includeFiles: config.includeFiles,
+      members: members,
+      package: relativeImports && packageImports
+          ? argResults.wasParsed('package-imports')
+          : packageImports
+              ? true
+              : (relativeImports ? false : null),
     ));
   }
 
@@ -1958,6 +2020,132 @@ int _deps(
     section('imported by', importedBy);
     section('tests that reach it', tests);
   }
+  return 0;
+}
+
+/// `--where` (#137): the project file [query] names, and its `package:` URI
+/// and package. [query] is a `package:` URI, a path from the project root, or,
+/// with [fromArg], a URI written in that file. A path given with [fromArg] is
+/// answered with the directive that file needs to reach it, in the form
+/// [package] asks for, or, when it is null, the form the project already
+/// writes. Returns the exit code.
+int _where(
+  String currentPath,
+  String packageName,
+  String query,
+  String? fromArg, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required bool? package,
+}) {
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  final read = _readGraph(currentPath, packageName, scanned, members);
+  if (read == null) return 1;
+  final (:graph, :directives, mains: _, :packages) = read;
+
+  final from = fromArg == null
+      ? null
+      : files.projectRelative(currentPath, fromArg, mustExist: false);
+  if (fromArg != null && from == null) {
+    _error('--from takes a file inside the project, and $fromArg is '
+        'outside it.');
+    return 1;
+  }
+
+  final asPath = query.startsWith('package:')
+      ? null
+      : files.projectRelative(currentPath, query, mustExist: false);
+  final isPath = asPath != null && directives.containsKey(asPath);
+  final path = isPath
+      ? asPath
+      : query.startsWith('package:') || from != null
+          ? resolveUri(query,
+              from: from ?? '', packageName: packageName, packages: packages)
+          : asPath;
+  if (path == null || !directives.containsKey(path)) {
+    final name = RegExp(r'^package:([^/]+)/').firstMatch(query)?[1];
+    if (name != null && !graph.packages.containsValue(name)) {
+      _error('$query is in package:$name, which is not a package of this '
+          'project.');
+      return 1;
+    }
+    // The file it most likely meant: fewest edits from what was asked.
+    String? closest;
+    var best = 0;
+    for (final file in directives.keys) {
+      final distance = editDistance(file, path ?? query);
+      if (closest == null || distance < best) {
+        closest = file;
+        best = distance;
+      }
+    }
+    _error('$query names no Dart file in the project'
+        '${closest == null ? '.' : '. The closest is $closest.'}');
+    return 1;
+  }
+
+  final dir = packages.keys.fold(
+    '',
+    (found, d) => d.length > found.length && path.startsWith('$d/') ? d : found,
+  );
+  final name = graph.packages[dir]!;
+  final lib = graph.libraryRoot(path);
+  final uri =
+      lib == null ? null : 'package:$name/${path.substring(lib.length)}';
+
+  String? directive;
+  if (isPath && from != null) {
+    // The form the project writes between these two folders, or else
+    // between any two files of one lib/; relative on a tie, as Effective Dart
+    // prefers. It only decides where both forms reach the file.
+    String folder(String file) => file.substring(0, file.lastIndexOf('/') + 1);
+    int lean(bool Function(String file, String target) counts) {
+      var lean = 0;
+      for (final MapEntry(key: file, value: uris) in directives.entries) {
+        final own = graph.libraryRoot(file);
+        for (final written in uris) {
+          final target = resolveUri(written,
+              from: file, packageName: packageName, packages: packages);
+          if (own == null ||
+              target == null ||
+              graph.libraryRoot(target) != own ||
+              !counts(file, target)) {
+            continue;
+          }
+          lean += written.startsWith('package:') ? 1 : -1;
+        }
+      }
+      return lean;
+    }
+
+    final here = lean((file, target) =>
+        folder(file) == folder(from) && folder(target) == folder(path));
+    final written = sort.importUri(from, path,
+        packageName: packageName,
+        packages: packages,
+        package: package ?? (here != 0 ? here : lean((_, __) => true)) > 0);
+    directive = "import '$written';";
+  }
+
+  _json?['where'] = {
+    'path': path,
+    'uri': uri,
+    'package': name,
+    'member': dir.isEmpty ? null : dir,
+    'directive': directive,
+  };
+  final about = '($name${dir.isEmpty ? '' : ', member $dir'})';
+  stdout.writeln(switch (directive) {
+    final line? => line,
+    _ when !isPath => '$path  $about',
+    _ => '${uri ?? '$path has no package: URI, being outside lib/'}  $about',
+  });
   return 0;
 }
 
