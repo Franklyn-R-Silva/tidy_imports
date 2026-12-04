@@ -333,6 +333,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--where <uri-or-path>` · `--from <file>` | The file a `package:` URI names, or a path's `package:` URI · the import `<file>` needs to reach it |
 | `--move <from> <to>` | Move a Dart file and rewrite every import, export and part that points at it |
 | `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
+| `--mcp` | An [MCP server](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#an-mcp-server---mcp), so an AI agent calls these modes as tools |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 

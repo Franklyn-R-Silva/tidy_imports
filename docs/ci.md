@@ -205,6 +205,45 @@ no format yet, so its error is on stderr alone.
 [the import graph](import-graph.md#json). `--stdin` writes the file to stdout,
 so it takes no `--format`.
 
+### An MCP server: `--mcp`
+
+AI coding agents (Claude Code, Cursor, VS Code, Windsurf, Zed and others) call
+outside tools through the Model Context Protocol. `--mcp` starts an MCP server
+on stdin and stdout, for the project in the folder it starts in:
+
+```sh
+claude mcp add tidy_imports -- dart run tidy_imports --mcp
+```
+
+```json
+{
+  "mcpServers": {
+    "tidy_imports": {"command": "dart", "args": ["run", "tidy_imports", "--mcp"]}
+  }
+}
+```
+
+The second form is the `mcpServers` file of Cursor (`.cursor/mcp.json`) and
+most other clients. Each tool runs the matching mode with `--format=json`
+and answers with its JSON document, so it reads the config and the files
+fresh on every call:
+
+| Tool | Runs | Writes |
+|---|---|---|
+| `sort_imports` | a sort of `files`, or of the project | yes |
+| `check_imports` | `--exit-if-changed --diff` on `files`, or on the project | no |
+| `import_report` | `--report`, narrowed by `patterns` | no |
+| `file_deps` | `--deps` on `paths`, with `depth` | no |
+| `where` | `--where` on `query`, with `from` | no |
+| `move_files` | `--move` from `from` to `to`; `dry_run` is true unless set to false, and adds `--diff` | yes |
+
+A tool that writes is marked `destructiveHint`, and one that only reads
+`readOnlyHint`, so the client can ask before a write. `isError` is true when
+the mode exits non-zero: an error, or a check that found an unsorted file.
+The server speaks JSON-RPC 2.0, one message per line, with the `initialize`
+handshake of MCP 2025-11-25 and the versions before it. Protocol messages are
+the whole of stdout; what the modes say on stderr goes to stderr.
+
 ## pre-commit
 
 ```yaml

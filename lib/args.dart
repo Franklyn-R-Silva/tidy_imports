@@ -142,6 +142,10 @@ Run modes
                                  project root. Sorts nothing, writes nothing.
       --depth=<n|all>            With --deps: how many steps it follows the
                                  imports both ways. Default 1.
+      --mcp                      Serve the sort, the check, --report, --deps,
+                                 --where and --move as MCP tools on stdin and
+                                 stdout, for an AI agent. Each tool answers
+                                 with its mode's --format=json document.
       --dry-run                  Report what would change; write nothing.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format
@@ -191,6 +195,7 @@ Examples
   dart run tidy_imports --no-emojis
   dart run tidy_imports --stdin=lib/main.dart < lib/main.dart
   dart run tidy_imports --move lib/auth/user.dart lib/core/user.dart
+  claude mcp add tidy_imports -- dart run tidy_imports --mcp
 
 More
   Docs:   https://github.com/Franklyn-R-Silva/tidy_imports/tree/main/docs
