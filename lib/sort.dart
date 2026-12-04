@@ -826,6 +826,34 @@ List<String> directiveUris(List<String> lines) => [
         if (!_isPartOf(body)) ..._directiveTargets(body),
     ];
 
+/// Whether [lines] only export: one `export` directive at least, and no code
+/// but `export` and `library` directives. Such a barrel is a feature's public
+/// face, imported from outside by design, so `--report` never suggests moving
+/// it (#139).
+bool onlyExports(List<String> lines) {
+  final directives = _fileDirectives(lines).toList();
+  if (directives.isEmpty ||
+      directives.any((d) => !_leadingCode(d.$2.first).startsWith('export'))) {
+    return false;
+  }
+  final inDirective = {
+    for (final (start, body) in directives)
+      for (var i = start; i < start + body.length; i++) i,
+  };
+  final scanner = _SourceScanner();
+  for (final (index, line) in lines.indexed) {
+    final at = scanner.codeStart(line);
+    if (at != null && !inDirective.contains(index)) {
+      final code = _leadingCode(line.substring(at));
+      if (code.isNotEmpty && !code.startsWith(RegExp(r'library\b'))) {
+        return false;
+      }
+    }
+    scanner.consume(line);
+  }
+  return true;
+}
+
 /// [lines], the source of the project file [file], with its directive URIs
 /// rewritten for `--move`: the file at [from] now sits at [to]. All three are
 /// project-relative paths, as [resolveUri] reads them, and [packageName] and

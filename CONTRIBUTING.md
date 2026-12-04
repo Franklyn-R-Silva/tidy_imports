@@ -219,6 +219,7 @@ written, and CI refuses the push if any of them lags behind:
      outside contributors
    - the two lines the README hands people to copy: `tidy_imports: ^x.y.z`
      and the pre-commit `rev: 'vx.y.z'`
+   - every `tidy_imports: ^x.y.z` in `docs/` (the melos example)
 3. Check it locally before pushing — this is the same gate CI runs:
 
 ```sh

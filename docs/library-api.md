@@ -70,6 +70,7 @@ sortImports(source.split('\n'), 'my_app',
 | `importUri(file, target, packageName:, {packages, package})` | The URI `file` writes to reach `target`, by the rule `--move` and `--where` follow: relative inside the same `lib/` (`package:` when `package` is true), `package:` into another `lib/`, relative to a file outside every `lib/` |
 | `declaresMain(lines)` | Whether the file declares a top-level `main()` |
 | `isGenerated(lines)` | Whether the file opens with build_runner's or mockito's generated-code header — the files the CLI leaves alone |
+| `onlyExports(lines)` | Whether the file is a barrel: an `export` at least, and no code but `export` and `library` directives. `--report` never suggests moving one |
 
 ## Configuration
 
@@ -97,7 +98,7 @@ sortImports(source.split('\n'), 'my_app',
 | `resolveUri(uri, from:, packageName:, packages:)` | One URI to a project-relative path, or `null` when it points outside |
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)` | The JSON document, as a map, with `reportSchemaVersion` |
-| `reportSarif(graph, cycles:, unreachable:, devOnly:)` | The findings as a SARIF 2.1.0 log, as a map, for GitHub code scanning |
+| `reportSarif(graph, cycles:, unreachable:, devOnly:, misplaced:)` | The findings as a SARIF 2.1.0 log, as a map, for GitHub code scanning |
 | `githubError(file, message)` | One GitHub Actions `::error` annotation on line 1 of `file`, escaped |
 | `auditDependencies(pubspec, directivesByFile:, …)` | Unused, dev-only and test-only dependencies, as a `DependencyAudit` |
 | `isAppPackage(pubspec, files)` | Whether the package is an app (`publish_to: none` or a `lib/main.dart`) — what the audit and the dead-file roots decide from |
