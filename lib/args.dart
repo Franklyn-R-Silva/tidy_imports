@@ -172,10 +172,10 @@ Run modes
                                  --exit-if-changed, exit 1 instead when that
                                  block is out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
-                                 --where, --affected and --move as MCP tools
-                                 on stdin and stdout, for an AI agent. Each
-                                 tool answers with its mode's --format=json
-                                 document.
+                                 --where, --map, --affected and --move as MCP
+                                 tools on stdin and stdout, for an AI agent.
+                                 Each tool answers with its mode's
+                                 --format=json document.
       --dry-run                  Report what would change; write nothing.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format

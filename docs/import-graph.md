@@ -505,7 +505,8 @@ dart run tidy_imports --affected --since=origin/main
   what changed since the commit `<git-ref>` and `HEAD` share, committed or
   not, and the files git does not track yet. It is the only command that runs
   git. Without a repository, or with a ref git does not know, it is one
-  `Error:` line and exit 1.
+  `Error:` line and exit 1. So is a ref that starts with `-`, which git
+  would read as an option.
 - **The reason.** `changed` for a test that changed itself, `imports` for one
   that imports a changed file, and otherwise the shortest chain of imports
   from the test to a change.

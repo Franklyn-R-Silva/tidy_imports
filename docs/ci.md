@@ -279,6 +279,7 @@ fresh on every call:
 | `import_report` | `--report`, narrowed by `patterns` | no |
 | `file_deps` | `--deps` on `paths`, with `depth` | no |
 | `where` | `--where` on `query`, with `from` | no |
+| `project_map` | `--map`, the Markdown under `map` | no |
 | `affected_tests` | `--affected` on `files`, or `--since` the git ref `since` | no |
 | `move_files` | `--move` of a file or a folder from `from` to `to`; `dry_run` is true unless set to false, and adds `--diff` | yes |
 

@@ -46,7 +46,8 @@ run.
 
 An agent that speaks the Model Context Protocol can call tidy_imports as
 tools instead of through a shell: `sort_imports`, `check_imports`,
-`import_report`, `file_deps`, `where`, `affected_tests` and `move_files`.
+`import_report`, `file_deps`, `where`, `project_map`, `affected_tests` and
+`move_files`.
 In Claude Code:
 
 ```sh

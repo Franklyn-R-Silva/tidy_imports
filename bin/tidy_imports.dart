@@ -381,6 +381,13 @@ Future<void> main(List<String> args) async {
         'with --affected.');
     exit(1);
   }
+  // No ref starts with `-`, and git would read one that does as an option:
+  // `--since` comes from an MCP client too (#142).
+  if (since != null && since.startsWith('-')) {
+    _error('--since takes a git ref, and "$since" starts with "-", which git '
+        'would read as an option.');
+    exit(1);
+  }
   if (affected) {
     final clash = [
       for (final flag in const [
@@ -3674,6 +3681,18 @@ final _tools = <String, _Tool>{
           '--where=${_string(a, 'query', required: true)}',
           if (_string(a, 'from') case final from?) '--from=$from',
         ],
+  ),
+  'project_map': (
+    description: 'A short Markdown map of the project: its packages, entry '
+        'points, features and what each imports, the most imported files, '
+        'the forbidden_imports rules and the count of import cycles, dead '
+        'files and forbidden imports. Read it before working on an unfamiliar '
+        'project. Writes nothing. Returns the JSON document of --map, the '
+        'Markdown under "map".',
+    properties: {},
+    required: [],
+    writes: false,
+    args: (a) => ['--map'],
   ),
   'affected_tests': (
     description: 'The tests that reach the changed files through the import '

@@ -2693,8 +2693,19 @@ ignored_files:
 
     test('lists the tools and answers each with its mode\'s document',
         () async {
-      final [init, list, check, report, deps, where, affected, move, sort] =
-          await session([
+      final [
+        init,
+        list,
+        check,
+        report,
+        deps,
+        where,
+        map,
+        affected,
+        sneaky,
+        move,
+        sort
+      ] = await session([
         {
           'jsonrpc': '2.0',
           'id': 1,
@@ -2713,9 +2724,11 @@ ignored_files:
           'paths': ['lib/z.dart']
         }),
         call(6, 'where', {'query': 'package:demo/z.dart'}),
+        call(11, 'project_map', {}),
         call(9, 'affected_tests', {
           'files': ['lib/z.dart']
         }),
+        call(12, 'affected_tests', {'since': '--output=out.txt'}),
         call(7, 'move_files', {'from': 'lib/z.dart', 'to': 'lib/core/z.dart'}),
         call(8, 'sort_imports', {}),
       ]);
@@ -2735,6 +2748,7 @@ ignored_files:
         'import_report',
         'file_deps',
         'where',
+        'project_map',
         'affected_tests',
         'move_files',
       ]);
@@ -2753,8 +2767,15 @@ ignored_files:
       expect((document(deps)['deps'] as List).single['tests'],
           ['test/z_test.dart']);
       expect((document(where)['where'] as Map)['path'], 'lib/z.dart');
+      expect(document(map)['map'], startsWith('<!-- tidy_imports:map -->'));
+      expect(document(map)['map'], contains('Packages: `demo` at `.`'));
       expect((document(affected)['affected'] as List).single['path'],
           'test/z_test.dart');
+      // A ref that git would read as an option never reaches git.
+      expect((sneaky['result'] as Map)['isError'], true);
+      expect((document(sneaky)['errors'] as List).single,
+          contains('starts with "-"'));
+      expect(File('${temp.path}/out.txt').existsSync(), isFalse);
 
       // A dry run unless told otherwise: the diff, and nothing moved.
       expect((move['result'] as Map)['isError'], false);
@@ -4135,6 +4156,8 @@ lib/core/session.dart
     for (final (args, error) in [
       (['--affected'], '--affected takes the changed files'),
       (['--since=main'], '--since says which changes --affected looks at'),
+      // Never handed to git, where it would be an option.
+      (['--affected', '--since=--output=x'], 'starts with "-", which git'),
       (['--affected', '--since=main', 'lib/main.dart'], 'no file with it'),
       (['--affected', 'lib/nope.dart'], 'lib/nope.dart is not a file in'),
       (['--affected', 'lib/main.dart', '--dry-run'], 'not take --dry-run'),
