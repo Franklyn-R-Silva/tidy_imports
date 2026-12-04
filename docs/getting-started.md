@@ -250,7 +250,8 @@ dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.
 - What it takes: a `package:` URI, a path from the project root, or, with
   `--from`, a URI written in that file (`../../core/user.dart`). With
   `--from`, an argument that names a project file from the root is a path;
-  anything else is read as a URI.
+  anything else is read as a URI. `--from` names a file, one not written yet
+  too (`lib/features/auth/new.dart`); a folder is an error.
 - The directive follows the rules `--move` follows. Inside the same `lib/` it
   is relative, or `package:` under `--package-imports` (the flag or
   `package_imports: true`); `--relative-imports` asks for relative. The
