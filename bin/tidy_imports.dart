@@ -2244,8 +2244,9 @@ int _move(
       fail('--move takes paths inside the project, and '
           '${from == null ? fromArg : toArg} is outside it.');
     }
-    if (from.isEmpty)
+    if (from.isEmpty) {
       fail('--move moves what is in the project, not all of it.');
+    }
     final type =
         FileSystemEntity.typeSync('$currentPath/$from', followLinks: false);
     if (type == FileSystemEntityType.notFound) {
