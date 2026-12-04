@@ -2622,11 +2622,11 @@ int _map(
     'path': files.projectRelative(currentPath, writeTo, mustExist: false) ??
         files.toPosix(writeTo),
   });
+  // What the check found, not what went wrong: not in the JSON errors, as an
+  // unsorted file is not (#276).
   if (check) {
-    _error(
-        'the map in $writeTo is out of date. Run '
-        '`dart run tidy_imports --map --write $writeTo`.',
-        label: '🚨 ');
+    stderr.writeln('🚨 the map in $writeTo is out of date. Run '
+        '`dart run tidy_imports --map --write $writeTo`.');
     return 1;
   }
   try {

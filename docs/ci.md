@@ -238,7 +238,7 @@ dart run tidy_imports --exit-if-changed --format=json
 | `affected` | `--affected`: one entry per test, `{"path", "because", "through"}`, described in [the import graph](import-graph.md#the-tests-a-change-reaches---affected). Empty when no test is affected. `changed` is empty |
 | `map` | `--map`: the Markdown block, [described in the import graph](import-graph.md#a-map-of-the-project---map). `changed` holds the `--write` file when it changed or would change |
 | `warnings` | Each warning, as stderr says it without the `Warning:` label. Under `--doctor`, its notes and the problems reading `analysis_options.yaml` too |
-| `errors` | Each error, the same way. A file a check finds unsorted is not one: it is in `changed`, and `ok` is `false` |
+| `errors` | Each error, the same way. A file a check finds unsorted is not one: it is in `changed`, and `ok` is `false`. Nor is a map `--map --write --exit-if-changed` finds out of date |
 
 Paths are from the project root, with `/` on every platform. stderr does not
 change: warnings and errors still go there too, as under `--report --format`,

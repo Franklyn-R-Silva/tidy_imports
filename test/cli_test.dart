@@ -4586,6 +4586,9 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
       ]);
       expect(json['map'], contains('| lib/core | 3 | — | 0.00 |'));
       expect(json.containsKey('unchanged'), isFalse);
+      // A finding, as an unsorted file is, not an error (#276).
+      expect(json['errors'], isEmpty);
+      expect(stale.stderr, contains('the map in AGENTS.md is out of date'));
     });
 
     test('a file with one marker and not the other is left alone', () {

@@ -665,7 +665,8 @@ dart run tidy_imports --map --write AGENTS.md --exit-if-changed
 Under `--format=json` the block is the `map` key of
 [the JSON document](ci.md#json-for-scripts-and-agents), mode `map`, and
 `changed` lists the `--write` file when it changed or, under
-`--exit-if-changed`, would change.
+`--exit-if-changed`, would change. A block out of date is a finding, not an
+error: `errors` stays empty and `ok` is `false`, as for a check.
 
 ## What it cannot see
 
