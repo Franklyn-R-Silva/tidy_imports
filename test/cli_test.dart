@@ -1768,6 +1768,101 @@ tidy_imports:
       expect(run(['--report', '--exit-if-changed']).exitCode, 0);
     });
 
+    test('names a file that lives in another feature, with its --move (#139)',
+        () {
+      void config(String shared) =>
+          File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
+              'tidy_imports:\n'
+              '  feature_depth: 2\n'
+              '$shared'
+              '  forbidden_imports:\n'
+              '    - {from: /checkout/, to: json}\n');
+      config('  shared_folder: lib/core/\n');
+      libFile('main.dart')
+          .writeAsStringSync("import 'features/auth/auth.dart';\n"
+              "import 'features/cart/cart_page.dart';\n"
+              "import 'features/checkout/pay.dart';\n"
+              "import 'features/home/page.dart';\n"
+              'void main() {}\n');
+      at('lib/features/checkout/pay.dart')
+          .writeAsStringSync("import '../auth/auth.dart';\n"
+              "import '../cart/cart.g.dart';\n"
+              "import '../cart/dto.dart';\n"
+              "import '../cart/promo.dart';\n"
+              "import '../home/price.dart';\n");
+      // Only checkout uses it: it belongs there.
+      at('lib/features/cart/promo.dart').writeAsStringSync('class Promo {}\n');
+      // Only checkout uses it too, but there it would import json.dart, which
+      // a rule forbids checkout to.
+      at('lib/features/cart/dto.dart')
+          .writeAsStringSync("import '../../core/json.dart';\n");
+      at('lib/core/json.dart').writeAsStringSync('class Json {}\n');
+      at('lib/features/cart/cart.g.dart').writeAsStringSync(
+          '// GENERATED CODE - DO NOT MODIFY BY HAND\nclass Gen {}\n');
+      at('lib/features/cart/cart_page.dart')
+          .writeAsStringSync("import '../home/price.dart';\n");
+      // Three features use it: shared code.
+      at('lib/features/home/price.dart').writeAsStringSync('class Price {}\n');
+      at('lib/features/home/page.dart')
+          .writeAsStringSync("import 'price.dart';\n");
+      // A barrel is imported from outside by design.
+      at('lib/features/auth/auth.dart').writeAsStringSync(
+          "// The auth API.\nlibrary;\n\nexport 'login.dart';\n");
+      at('lib/features/auth/login.dart').writeAsStringSync('class Login {}\n');
+      // A test is not a feature.
+      at('test/promo_test.dart').writeAsStringSync(
+          "import 'package:demo/features/cart/promo.dart';\n");
+
+      final text = run(['--report', '--exit-if-changed']);
+
+      expect(text.exitCode, 0, reason: '${text.stdout}${text.stderr}');
+      expect(
+        text.stdout,
+        contains("┃  ! 2 files live in another feature's code:\n"
+            '┃     lib/features/cart/promo.dart   only checkout uses it\n'
+            '┃       dart run tidy_imports --move lib/features/cart/promo.dart '
+            'lib/features/checkout/promo.dart\n'
+            '┃     lib/features/home/price.dart   cart, checkout and home use '
+            'it\n'
+            '┃       dart run tidy_imports --move lib/features/home/price.dart '
+            'lib/core/price.dart\n'),
+      );
+      expect(text.stdout, contains('0 findings, 2 warnings'));
+
+      final json = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect(json['misplaced'], [
+        {
+          'path': 'lib/features/cart/promo.dart',
+          'rule': 'elsewhere',
+          'suggestedPath': 'lib/features/checkout/promo.dart',
+          'importers': ['lib/features/checkout/pay.dart'],
+        },
+        {
+          'path': 'lib/features/home/price.dart',
+          'rule': 'shared',
+          'suggestedPath': 'lib/core/price.dart',
+          'importers': [
+            'lib/features/cart/cart_page.dart',
+            'lib/features/checkout/pay.dart',
+            'lib/features/home/page.dart',
+          ],
+        },
+      ]);
+
+      final sarif = jsonDecode(out(['--report', '--format=sarif']));
+      final results = sarif['runs'][0]['results'] as List;
+      expect([for (final r in results) r['ruleId']],
+          ['misplaced-file', 'misplaced-file']);
+      expect(results.first['message']['text'], contains('only checkout'));
+
+      config('');
+      final named = out(['--report']);
+
+      expect(named, contains('lib/features/home/price.dart   cart, checkout'));
+      expect(named, isNot(contains('--move lib/features/home/price.dart')));
+    });
+
     group('forbidden_imports', () {
       void writeLayers({String to = '/data/'}) {
         File('${temp.path}/pubspec.yaml').writeAsStringSync('''
@@ -3321,6 +3416,7 @@ tidy_imports:
   "cycles": [],
   "unreachable": [],
   "forbidden": [],
+  "misplaced": [],
   "metrics": {
     "mostImported": [
       {

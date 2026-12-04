@@ -54,8 +54,10 @@ is a dependency swap.
   `always_use_package_imports`.
 - **A picture of your architecture** — [`--report`](#see-your-architecture)
   finds import cycles, dead files and coupling between features, checks the
-  boundaries you set in `forbidden_imports`, and draws it all as Mermaid, DOT
-  or JSON, or hands the findings to GitHub code scanning as SARIF.
+  boundaries you set in `forbidden_imports`, names the files that live in
+  another feature's folder with the `--move` that fixes each, and draws it all
+  as Mermaid, DOT or JSON, or hands the findings to GitHub code scanning as
+  SARIF.
 - **One file's neighbours** — [`--deps`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#one-file---deps)
   lists what a file imports, what imports it and the tests that reach it,
   from the resolved graph rather than a grep.
@@ -342,7 +344,7 @@ The lists, with no flag:
 |---|---|
 | `include_files` · `ignored_files` | Regexes on the path from the project root: files outside the scanned folders to sort too · files never sorted nor reported |
 | `tiers` · `test_import_prefixes` | Groups of your own, between Package and Project imports · the file-name prefixes `--test-imports` looks for |
-| `report_roots` · `forbidden_imports` · `ignored_dependencies` | For `--report`: extra entry points · imports that are a finding · dependencies it never flags |
+| `report_roots` · `forbidden_imports` · `ignored_dependencies` · `shared_folder` | For `--report`: extra entry points · imports that are a finding · dependencies it never flags · where code several features import goes |
 
 → [Every flag and config key](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/configuration.md)
 

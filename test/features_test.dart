@@ -1377,6 +1377,7 @@ report_roots:
 ignored_dependencies:
   - flutter_native_splash
 feature_depth: 2
+shared_folder: lib/core
 forbidden_imports:
   - from: /domain/
     to: /data/
