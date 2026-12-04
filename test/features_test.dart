@@ -24,14 +24,10 @@ void main() {
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        customTiers: const [CustomTier('Shared imports:', 'package:acme_')],
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(customTiers: const [
+            CustomTier('Shared imports:', 'package:acme_')
+          ]));
 
       expect(result.updated, isTrue);
       expect(
@@ -68,14 +64,10 @@ import 'package:acme_shared/utils.dart';
 void main() {}
 ''';
 
-      final result = sortImports(
-        sorted.split('\n'),
-        'demo',
-        false,
-        false,
-        false,
-        customTiers: const [CustomTier('Shared imports:', 'package:acme_')],
-      );
+      final result = sortImports(sorted.split('\n'), 'demo',
+          options: SortOptions(customTiers: const [
+            CustomTier('Shared imports:', 'package:acme_')
+          ]));
 
       expect(result.updated, isFalse);
     });
@@ -89,14 +81,9 @@ import 'package:firebase_core/firebase_core.dart';
 final app = Firebase.app();
 ''';
 
-      final result = sortImports(
-        file.split('\n'),
-        'demo',
-        false,
-        false,
-        false,
-        customTiers: const [CustomTier('Firebase', 'package:firebase')],
-      );
+      final result = sortImports(file.split('\n'), 'demo',
+          options: SortOptions(
+              customTiers: const [CustomTier('Firebase', 'package:firebase')]));
 
       expect(result.updated, isFalse,
           reason: 'only a `… imports:` label below the block is an emptied '
@@ -107,26 +94,19 @@ final app = Firebase.app();
       for (final name in ['Shared imports: ', '', 'Shared imports:\n']) {
         for (final emojis in [false, true]) {
           final tiers = [CustomTier(name, 'package:acme_')];
-          final first = sortImports(
-            [
-              "import 'package:acme_shared/utils.dart';",
-              "import 'package:http/http.dart';",
-              '',
-              'void main() {}',
-            ],
-            'demo',
-            emojis,
-            false,
-            false,
-            customTiers: tiers,
-          );
+          final first = sortImports([
+            "import 'package:acme_shared/utils.dart';",
+            "import 'package:http/http.dart';",
+            '',
+            'void main() {}',
+          ], 'demo', options: SortOptions(emojis: emojis, customTiers: tiers));
           // `dart format` trims trailing whitespace from every line.
           final formatted =
               first.sortedFile.split('\n').map((l) => l.trimRight()).toList();
 
           expect(
-            sortImports(formatted, 'demo', emojis, false, false,
-                    customTiers: tiers)
+            sortImports(formatted, 'demo',
+                    options: SortOptions(emojis: emojis, customTiers: tiers))
                 .updated,
             isFalse,
             reason: 'name ${jsonEncode(name)}, emojis $emojis: a header the '
@@ -139,22 +119,18 @@ final app = Firebase.app();
 
     test('a header an earlier version wrote untrimmed is still ours (#108)',
         () {
-      final result = sortImports(
-        [
-          '// Package imports:',
-          "import 'package:http/http.dart';",
-          '',
-          '// Shared imports: ',
-          "import 'package:acme_shared/utils.dart';",
-          '',
-          'void main() {}',
-        ],
-        'demo',
-        false,
-        false,
-        false,
-        customTiers: const [CustomTier('Shared imports: ', 'package:acme_')],
-      );
+      final result = sortImports([
+        '// Package imports:',
+        "import 'package:http/http.dart';",
+        '',
+        '// Shared imports: ',
+        "import 'package:acme_shared/utils.dart';",
+        '',
+        'void main() {}',
+      ], 'demo',
+          options: SortOptions(customTiers: const [
+            CustomTier('Shared imports: ', 'package:acme_')
+          ]));
 
       expect(result.sortedFile, '''
 // Package imports:
@@ -178,14 +154,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        groupProjectByFolder: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(groupProjectByFolder: true));
 
       expect(
         result.sortedFile,
@@ -212,14 +182,8 @@ import 'package:demo/bbb/baz.dart';
 void main() {}
 ''';
 
-      final result = sortImports(
-        sorted.split('\n'),
-        'demo',
-        false,
-        false,
-        false,
-        groupProjectByFolder: true,
-      );
+      final result = sortImports(sorted.split('\n'), 'demo',
+          options: SortOptions(groupProjectByFolder: true));
 
       expect(result.updated, isFalse);
     });
@@ -234,14 +198,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        separateRelativeImports: true,
-      );
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -266,14 +223,7 @@ import 'another_file.dart';
 void main() {}
 ''';
 
-      final result = sortImports(
-        sorted.split('\n'),
-        'demo',
-        false,
-        false,
-        false,
-        separateRelativeImports: true,
-      );
+      final result = sortImports(sorted.split('\n'), 'demo');
 
       expect(result.updated, isFalse);
     });
@@ -286,15 +236,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        noBlankLines: true,
-        separateRelativeImports: true,
-      );
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(noBlankLines: true));
 
       expect(
         result.sortedFile,
@@ -316,14 +259,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        separateRelativeImports: true,
-      );
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -345,14 +281,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        separateRelativeImports: true,
-      );
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -374,15 +303,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        groupProjectByFolder: true,
-        separateRelativeImports: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(groupProjectByFolder: true));
 
       expect(
         result.sortedFile,
@@ -406,15 +328,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        testImports: true,
-        separateRelativeImports: true,
-      );
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(testImports: true));
 
       expect(
         result.sortedFile,
@@ -442,14 +357,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        noBlankLines: true,
-      );
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(noBlankLines: true));
 
       expect(
         result.sortedFile,
@@ -747,14 +656,8 @@ dependencies:
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        testImports: true,
-      );
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(testImports: true));
 
       expect(
         result.sortedFile,
@@ -767,6 +670,7 @@ import 'package:demo/app.dart';
 
 // Test imports:
 import 'package:demo/mock_auth_service.dart';
+
 import 'fake_cliente_details_repository.dart';
 
 void main() {}
@@ -782,13 +686,14 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
         '''
 // Project imports:
 import 'package:demo/app.dart';
+
 import 'fake_repo.dart';
 
 void main() {}
@@ -805,14 +710,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        testImports: true,
-      );
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(testImports: true));
 
       expect(
         result.sortedFile,
@@ -837,15 +736,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        testImports: true,
-        testImportPrefixes: const ['stub_'],
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(
+              testImports: true, testImportPrefixes: const ['stub_']));
 
       expect(
         result.sortedFile,
@@ -863,13 +756,8 @@ void main() {}
 
     test('writes the emoji label when emojis are on', () {
       final result = sortImports(
-        ["import 'fake_repo.dart';", '', 'void main() {}'],
-        'demo',
-        true,
-        false,
-        false,
-        testImports: true,
-      );
+          ["import 'fake_repo.dart';", '', 'void main() {}'], 'demo',
+          options: SortOptions(emojis: true, testImports: true));
 
       expect(
         result.sortedFile,
@@ -893,14 +781,8 @@ import 'fake_repo.dart';
 void main() {}
 ''';
 
-      final result = sortImports(
-        sorted.split('\n'),
-        'demo',
-        false,
-        false,
-        false,
-        testImports: true,
-      );
+      final result = sortImports(sorted.split('\n'), 'demo',
+          options: SortOptions(testImports: true));
 
       expect(result.updated, isFalse);
     });
@@ -917,7 +799,7 @@ void main() {}
         '\'\'\';',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(result.sortedFile, contains('// Dart imports:\n'));
       expect(
@@ -1113,6 +995,8 @@ tidy_imports:
         reason: 'every other broken config is a sentence. This one threw a '
             'five-line YAML stack trace for a missing colon',
       );
+      expect(config.issues.single, endsWith('earlier? Using the defaults.'),
+          reason: 'the message ends a sentence already (#213)');
       expect(config.emojis, isFalse, reason: 'and the run goes on');
     });
 
