@@ -118,7 +118,7 @@ Run modes
                                  it.
                                  With --affected: paths prints one test per
                                  line, for xargs.
-                                 Any other run but --stdin takes json: one
+                                 Every run but --stdin takes json: one
                                  JSON document instead of the text — what
                                  changed or would change, the warnings and the
                                  errors — and nothing else on stdout.

@@ -3872,6 +3872,9 @@ tidy_imports:
         ['--format=json', '['],
         ['--format=json', '--diff'],
         ['--format=json', '--move', 'lib/a.dart'],
+        // --report too, so the MCP tool import_report always answers JSON.
+        ['--report', '--format=json', '--diff'],
+        ['--report', '--format=json', '['],
       ]) {
         final result = run(args);
 
@@ -3885,7 +3888,7 @@ tidy_imports:
       expect(libFile('a.dart').readAsStringSync(), unsorted);
     });
 
-    test('--report keeps its own document, byte for byte', () {
+    test('--report adds its own keys to the document, byte for byte', () {
       libFile('main.dart')
           .writeAsStringSync("import 'a.dart';\n\nvoid main() {}\n");
       libFile('a.dart').writeAsStringSync('class A {}\n');
@@ -3894,9 +3897,14 @@ tidy_imports:
 
       expect(result.exitCode, 0);
       expect(result.stderr, isEmpty);
-      expect(result.stdout, r'''
+      expect(result.stdout, '''
 {
   "schemaVersion": 1,
+  "tool": "tidy_imports",
+  "version": "${tidy.packageVersion}",
+  "mode": "report",
+  "ok": true,
+  "changed": [],
   "package": "demo",
   "featureDepth": 1,
   "files": [
@@ -3953,7 +3961,9 @@ tidy_imports:
     "unused": [],
     "devOnly": [],
     "testOnly": []
-  }
+  },
+  "warnings": [],
+  "errors": []
 }
 ''');
     });

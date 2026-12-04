@@ -120,12 +120,11 @@ Future<void> main(List<String> args) async {
 
   // Under --format=json a run answers in one document on stdout (#135), set
   // up before the first check so a refused command line answers in it too.
-  // --report writes its own document, and --stdin writes the file.
-  if (argResults['format'] == 'json' &&
-      argResults['report'] != true &&
-      argResults['stdin'] == null) {
+  // --report adds its own keys to it, and --stdin writes the file.
+  if (argResults['format'] == 'json' && argResults['stdin'] == null) {
     final mode = switch (argResults) {
       _ when argResults['doctor'] == true => 'doctor',
+      _ when argResults['report'] == true => 'report',
       _ when argResults['move'] == true || argResults['moves'] != null =>
         'move',
       _ when argResults['deps'] == true => 'deps',
@@ -151,8 +150,15 @@ Future<void> main(List<String> args) async {
       if (mode == 'affected') 'affected': [],
       if (mode == 'map') 'map': null,
       'changed': [],
-      if (!const ['doctor', 'move', 'deps', 'where', 'affected', 'map']
-          .contains(mode)) ...{
+      if (!const [
+        'doctor',
+        'report',
+        'move',
+        'deps',
+        'where',
+        'affected',
+        'map',
+      ].contains(mode)) ...{
         'unchanged': 0,
         'skipped': [],
       },
@@ -1333,6 +1339,20 @@ void _warn(String message) {
 /// Adds [entry] to the document's list under [key], when there is a document.
 void _add(String key, Object entry) => (_json?[key] as List?)?.add(entry);
 
+/// Puts the keys of `--report`'s [document] into the run's (#135), before
+/// `warnings` and `errors`, which stay last as in every other mode. Both have
+/// `schemaVersion` 1, which keeps its place.
+void _putReport(Map<String, Object?> document) {
+  final json = _json!;
+  final last = {
+    'warnings': json.remove('warnings'),
+    'errors': json.remove('errors'),
+  };
+  json
+    ..addAll(document)
+    ..addAll(last);
+}
+
 /// Whether [before] and [after] read as the same YAML document, mapping key
 /// order aside — all `--sort-pubspec` is allowed to change.
 bool _samePubspec(String before, String after) {
@@ -1577,15 +1597,18 @@ int _report(
           'testOnly': <Object>[],
         },
       );
-      stdout.write(switch (format) {
-        'json' => '${const JsonEncoder.withIndent('  ').convert(document)}\n',
-        'dot' => toDot(empty, nodes: const [], cycles: const []),
-        'sarif' => '${const JsonEncoder.withIndent('  ').convert(
-            reportSarif(empty,
-                root: currentPath, cycles: const [], unreachable: const []),
-          )}\n',
-        _ => toMermaid(empty, nodes: const [], cycles: const []),
-      });
+      if (format == 'json') {
+        _putReport(document);
+      } else {
+        stdout.write(switch (format) {
+          'dot' => toDot(empty, nodes: const [], cycles: const []),
+          'sarif' => '${const JsonEncoder.withIndent('  ').convert(
+              reportSarif(empty,
+                  root: currentPath, cycles: const [], unreachable: const []),
+            )}\n',
+          _ => toMermaid(empty, nodes: const [], cycles: const []),
+        });
+      }
     }
     if (failOnFindings) {
       stderr.writeln('🚨 --exit-if-changed with nothing to check. '
@@ -1671,7 +1694,7 @@ int _report(
   final drawn = scope.where(graph.isLibraryFile);
   switch (format) {
     case 'json':
-      stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportJson(
+      _putReport(reportJson(
         graph,
         packageName: packageName,
         files: scope,
@@ -1689,7 +1712,7 @@ int _report(
               'importers': file.importers,
             },
         ],
-      )));
+      ));
     case 'sarif':
       stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportSarif(
         graph,

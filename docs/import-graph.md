@@ -264,8 +264,9 @@ dart run tidy_imports --report --feature-depth=2
 `--format` prints the graph for somewhere other than a terminal. Only the
 artifact goes to stdout; warnings go to stderr, so a redirect captures exactly
 the file. `--exit-if-changed` keeps its exit code in every format.
-`--report --format=json` is the document below, not the one the other runs
-print [for scripts and agents](ci.md#json-for-scripts-and-agents).
+`--report --format=json` is the document below: the one every run prints
+[for scripts and agents](ci.md#json-for-scripts-and-agents), with the
+report's keys added.
 
 | Format | For | Draws |
 |---|---|---|
@@ -348,6 +349,11 @@ dart run tidy_imports --report --format=json > imports.json
 ```jsonc
 {
   "schemaVersion": 1,
+  "tool": "tidy_imports",
+  "version": "2.11.0",
+  "mode": "report",
+  "ok": true,           // false when the run exits 1
+  "changed": [],
   "package": "shop",
   "featureDepth": 1,
   "files": [
@@ -380,12 +386,17 @@ dart run tidy_imports --report --format=json > imports.json
     "unused": ["intl"],
     "devOnly": [{ "package": "mocktail", "files": ["lib/features/home/home_page.dart"] }],
     "testOnly": [{ "package": "fake_async", "files": ["test/cart_test.dart"] }]
-  }
+  },
+  "warnings": [],
+  "errors": []
 }
 ```
 
 `schemaVersion` changes only when a field changes meaning or goes away; a new
-field is not a new version.
+field is not a new version. `tool`, `version`, `mode`, `ok`, `changed`,
+`warnings` and `errors` are [the keys every run has](ci.md#json-for-scripts-and-agents).
+A refused run, or one that cannot read the graph, still prints the document,
+with `ok: false`, the sentence in `errors` and none of the report's keys.
 
 ### SARIF
 
