@@ -1017,6 +1017,50 @@ void main() {}
       }
     });
 
+    test('a /* */ between imports is never cut at a doc-like line (#208)', () {
+      for (final comment in [
+        ['/* Back when we used x:', '// ignore_for_file: y */'],
+        ['/*', "import 'package:old/old.dart';", '/// Old docs.', '*/'],
+        ['/* a', '/** b */', '*/'],
+      ]) {
+        final result = sortImports([
+          "import 'package:b/b.dart';",
+          ...comment,
+          "import 'dart:io';",
+          '',
+          'void main() {}',
+        ], 'demo', false, false, false);
+
+        expect(
+          result.sortedFile,
+          "// Dart imports:\nimport 'dart:io';\n\n"
+          "// Package imports:\nimport 'package:b/b.dart';\n\n"
+          '${comment.join('\n')}\n\nvoid main() {}\n',
+          reason: '$comment',
+        );
+      }
+    });
+
+    test('a /** */ doc between imports goes above whole (#208)', () {
+      final result = sortImports([
+        "import 'package:b/b.dart';",
+        '/**',
+        '  Not every line starts with a star.',
+        ' */',
+        "import 'dart:io';",
+        '',
+        'void main() {}',
+      ], 'demo', false, false, false);
+
+      expect(
+        result.sortedFile,
+        '/**\n  Not every line starts with a star.\n */\n\n'
+        "// Dart imports:\nimport 'dart:io';\n\n"
+        "// Package imports:\nimport 'package:b/b.dart';\n\n"
+        'void main() {}\n',
+      );
+    });
+
     test('a // comment never opens a block comment', () {
       final lines = [
         '// mind the /* in this sentence',
