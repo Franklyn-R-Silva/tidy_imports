@@ -2888,6 +2888,27 @@ part r'p.g.dart';
       );
     });
 
+    test('a raw string ending in a backslash hides no comment (#214)', () {
+      // The comment mask read `\` as an escape in a raw string too, so the
+      // string stayed open: `// why (` was code with an open `(`, and `'//'`
+      // a comment that swallowed the `)`.
+      for (final annotation in [r"@Foo(r'\') // why (", r"@Foo(r'\', '//')"]) {
+        expect(
+          sortImports([
+            "import 'package:z/z.dart';",
+            annotation,
+            "import 'package:b/b.dart';",
+            '',
+            'void main() {}',
+          ], 'demo')
+              .sortedFile,
+          '// Package imports:\n$annotation\nimport \'package:b/b.dart\';\n'
+          "import 'package:z/z.dart';\n\nvoid main() {}\n",
+          reason: annotation,
+        );
+      }
+    });
+
     test('an annotation that never closes does not swallow an import', () {
       // In a file that does not compile yet, a stray `)` below can close it.
       // (`@Foo(r'(\')` used to stand in for one, but it closes: a backslash
