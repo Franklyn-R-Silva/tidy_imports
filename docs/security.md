@@ -14,8 +14,9 @@ vulnerability; please report it.
    and file discovery does not follow links out of it.
 2. **It writes only what it says.** Sorted Dart files; `pubspec.yaml` with
    `--sort-pubspec`; the configuration with `--doctor --apply`; files moved and
-   the imports pointing at them with `--move`. `--dry-run` and
-   `--exit-if-changed` write nothing.
+   the imports pointing at them with `--move` and `--moves`; the map block in
+   the `--write` file with `--map`. `--dry-run` and `--exit-if-changed` write
+   nothing.
 3. **A failed write does not lose the file.** When a write fails partway (a
    full disk), the original bytes are put back.
 4. **It runs no code from the project.** Dart files, `pubspec.yaml`,

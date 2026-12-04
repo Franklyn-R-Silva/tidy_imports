@@ -354,6 +354,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
 | `--affected <path>...` · `--since=<git-ref>` | The tests that reach the changed files · the files changed since a git ref (`--format=paths` for `xargs`) |
 | `--map` · `--write <file>` | A short Markdown map of the project · kept between two marker lines in a file |
+| `--mcp` | An [MCP server](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#an-mcp-server---mcp), so an AI agent calls these modes as tools |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 

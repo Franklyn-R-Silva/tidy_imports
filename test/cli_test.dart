@@ -2700,6 +2700,229 @@ ignored_files:
     );
   });
 
+  group('--mcp (#142)', () {
+    /// One session as an MCP client runs it: each of [requests] a line on
+    /// stdin, then stdin closed. The answers, one per line of stdout.
+    Future<List<Map<String, Object?>>> session(List<Object> requests) async {
+      final process = await Process.start(
+        Platform.resolvedExecutable,
+        ['run', cli, '--mcp'],
+        workingDirectory: temp.path,
+      );
+      final lines = process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .toList();
+      final stderr = process.stderr.drain<void>();
+      for (final request in requests) {
+        request is List<int>
+            ? process.stdin.add(request)
+            : process.stdin
+                .writeln(request is String ? request : jsonEncode(request));
+      }
+      await process.stdin.close();
+      expect(await process.exitCode, 0);
+      await stderr;
+      return [
+        for (final line in await lines) jsonDecode(line) as Map<String, Object?>
+      ];
+    }
+
+    Map<String, Object?> call(int id, String tool, Object arguments) => {
+          'jsonrpc': '2.0',
+          'id': id,
+          'method': 'tools/call',
+          'params': {'name': tool, 'arguments': arguments},
+        };
+
+    /// The JSON document a tool call answered with.
+    Map<String, Object?> document(Map<String, Object?> answer) =>
+        jsonDecode((answer['result'] as Map)['content'][0]['text'] as String)
+            as Map<String, Object?>;
+
+    setUp(() {
+      libFile('main.dart').writeAsStringSync(unsorted);
+      libFile('z.dart').writeAsStringSync('\n');
+      File('${temp.path}/test/z_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync("import 'package:demo/z.dart';\n");
+    });
+
+    test('lists the tools and answers each with its mode\'s document',
+        () async {
+      final [
+        init,
+        list,
+        check,
+        report,
+        deps,
+        where,
+        map,
+        affected,
+        sneaky,
+        move,
+        sort
+      ] = await session([
+        {
+          'jsonrpc': '2.0',
+          'id': 1,
+          'method': 'initialize',
+          'params': {
+            'protocolVersion': '2025-06-18',
+            'capabilities': {},
+            'clientInfo': {'name': 'test', 'version': '0'},
+          },
+        },
+        {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+        call(3, 'check_imports', {}),
+        call(4, 'import_report', {}),
+        call(5, 'file_deps', {
+          'paths': ['lib/z.dart']
+        }),
+        call(6, 'where', {'query': 'package:demo/z.dart'}),
+        call(11, 'project_map', {}),
+        call(9, 'affected_tests', {
+          'files': ['lib/z.dart']
+        }),
+        call(12, 'affected_tests', {'since': '--output=out.txt'}),
+        call(7, 'move_files', {'from': 'lib/z.dart', 'to': 'lib/core/z.dart'}),
+        call(8, 'sort_imports', {}),
+      ]);
+
+      final info = init['result'] as Map;
+      expect(info['protocolVersion'], '2025-06-18');
+      expect(info['capabilities'], {'tools': {}});
+      expect((info['serverInfo'] as Map)['name'], 'tidy_imports');
+
+      final tools = {
+        for (final tool in (list['result'] as Map)['tools'] as List)
+          tool['name']: tool,
+      };
+      expect(tools.keys, [
+        'sort_imports',
+        'check_imports',
+        'import_report',
+        'file_deps',
+        'where',
+        'project_map',
+        'affected_tests',
+        'move_files',
+      ]);
+      expect(tools['move_files']['annotations'],
+          {'readOnlyHint': false, 'destructiveHint': true});
+      expect(tools['file_deps']['annotations'], {'readOnlyHint': true});
+      expect(tools['file_deps']['inputSchema']['required'], ['paths']);
+
+      // Unsorted: the check fails, with the file and its diff.
+      expect((check['result'] as Map)['isError'], true);
+      final changed = document(check)['changed'] as List;
+      final main = changed.firstWhere((c) => c['path'] == 'lib/main.dart');
+      expect(main['diff'], contains('+// Dart imports:'));
+
+      expect(document(report)['package'], 'demo');
+      expect((document(deps)['deps'] as List).single['tests'],
+          ['test/z_test.dart']);
+      expect((document(where)['where'] as Map)['path'], 'lib/z.dart');
+      expect(document(map)['map'], startsWith('<!-- tidy_imports:map -->'));
+      expect(document(map)['map'], contains('Packages: `demo` at `.`'));
+      expect((document(affected)['affected'] as List).single['path'],
+          'test/z_test.dart');
+      // A ref that git would read as an option never reaches git.
+      expect((sneaky['result'] as Map)['isError'], true);
+      expect((document(sneaky)['errors'] as List).single,
+          contains('starts with "-"'));
+      expect(File('${temp.path}/out.txt').existsSync(), isFalse);
+
+      // A dry run unless told otherwise: the diff, and nothing moved.
+      expect((move['result'] as Map)['isError'], false);
+      expect(document(move)['changed'], isNotEmpty);
+      expect(libFile('z.dart').existsSync(), isTrue);
+
+      expect((sort['result'] as Map)['isError'], false);
+      expect(libFile('main.dart').readAsStringSync(), sorted);
+    });
+
+    test('a bad request gets an error, and the server goes on', () async {
+      final deep = '${'[' * 200000}${']' * 200000}';
+      final answers = await session([
+        'not json',
+        {'jsonrpc': '2.0', 'id': 1, 'method': 'resources/list'},
+        call(2, 'no_such_tool', {}),
+        call(3, 'file_deps', {'paths': 'lib/z.dart'}),
+        // After `--`: a pattern that matches nothing, never the flag.
+        call(4, 'sort_imports', {
+          'files': ['--remove-unused']
+        }),
+        // Each of these three stopped the server.
+        [0xff, 0x0a],
+        '{"jsonrpc":"2.0","id":$deep,"method":"ping"}',
+        '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":$deep}}',
+        // JSON-RPC 2.0 alone, and MCP forbids a null id.
+        {'jsonrpc': '1.0', 'id': 7, 'method': 'ping'},
+        {'id': 8, 'method': 'ping'},
+        {'jsonrpc': '2.0', 'id': null, 'method': 'ping'},
+        // A batch, which only 2025-03-26 requires, and that version is
+        // answered with one that has none.
+        [
+          {'jsonrpc': '2.0', 'id': 11, 'method': 'ping'},
+          {'jsonrpc': '2.0', 'id': 12, 'method': 'ping'},
+        ],
+        {
+          'jsonrpc': '2.0',
+          'id': 9,
+          'method': 'initialize',
+          'params': {'protocolVersion': '2025-03-26'},
+        },
+        // A client's error response gets no answer.
+        {
+          'jsonrpc': '2.0',
+          'id': 13,
+          'error': {'code': 1, 'message': 'x'},
+        },
+        // Past what the system passes to a process: it cannot start.
+        call(10, 'sort_imports', {
+          'files': ['x' * 2500000]
+        }),
+        {'jsonrpc': '2.0', 'id': 5, 'method': 'ping'},
+      ]);
+
+      expect([
+        for (final a in answers) (a['error'] as Map?)?['code']
+      ], [
+        -32700, -32601, -32602, null, null, -32700, -32600, -32602, //
+        -32600, -32600, -32600, -32600, null, null, null,
+      ]);
+      expect([
+        for (final a in answers) a['id']
+      ], [
+        null, 1, 2, 3, 4, null, null, 6, //
+        7, 8, null, null, 9, 10, 5,
+      ]);
+      // A bad argument is the model's to fix: a result it reads.
+      expect(answers[3]['result'], {
+        'content': [
+          {'type': 'text', 'text': '"paths" must be a list of strings.'}
+        ],
+        'isError': true,
+      });
+      expect(document(answers[4])['changed'], isEmpty);
+      expect(libFile('main.dart').readAsStringSync(), unsorted);
+      expect((answers[12]['result'] as Map)['protocolVersion'], '2025-11-25');
+      final failed = answers[13]['result'] as Map;
+      expect(failed['isError'], true);
+      expect(failed['content'][0]['text'], startsWith('could not run'));
+      expect(answers.last['result'], isEmpty);
+    });
+
+    test('--mcp takes no other option', () {
+      final result = run(['--mcp', '--flat']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr, contains('so it takes no other option'));
+    });
+  });
+
   group('--stdin (#80)', () {
     /// The binary as an editor runs it: [input] on stdin, stdout as bytes.
     Future<({int exitCode, List<int> stdout, String stderr})> filter(
@@ -4062,6 +4285,8 @@ lib/core/session.dart
     for (final (args, error) in [
       (['--affected'], '--affected takes the changed files'),
       (['--since=main'], '--since says which changes --affected looks at'),
+      // Never handed to git, where it would be an option.
+      (['--affected', '--since=--output=x'], 'starts with "-", which git'),
       (['--affected', '--since=main', 'lib/main.dart'], 'no file with it'),
       (['--affected', 'lib/nope.dart'], 'lib/nope.dart is not a file in'),
       (['--affected', 'lib/main.dart', '--dry-run'], 'not take --dry-run'),

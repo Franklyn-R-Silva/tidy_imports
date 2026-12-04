@@ -165,12 +165,18 @@ Run modes
       --map                      Print a short Markdown map of the project:
                                  packages, entry points, features, the most
                                  imported files, forbidden_imports rules and
-                                 the count of --report's findings. For people
-                                 and AI agents new to the code.
+                                 how many cycles, dead files and forbidden
+                                 imports --report finds. For people and AI
+                                 agents new to the code.
       --write <file>             With --map: put the map between its marker
                                  lines in <file>, or at its end. With
                                  --exit-if-changed, exit 1 instead when that
                                  block is out of date.
+      --mcp                      Serve the sort, the check, --report, --deps,
+                                 --where, --map, --affected and --move as MCP
+                                 tools on stdin and stdout, for an AI agent.
+                                 Each tool answers with its mode's
+                                 --format=json document.
       --dry-run                  Report what would change; write nothing.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format
@@ -224,6 +230,7 @@ Examples
   dart run tidy_imports --moves moves.txt --dry-run --diff
   dart run tidy_imports --affected --since=origin/main  # tests to run
   dart run tidy_imports --map --write AGENTS.md  # a map for agents
+  claude mcp add tidy_imports -- dart run tidy_imports --mcp
 
 More
   Docs:   https://github.com/Franklyn-R-Silva/tidy_imports/tree/main/docs
