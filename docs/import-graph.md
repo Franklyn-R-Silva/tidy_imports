@@ -408,8 +408,9 @@ lib/core/session.dart
 - `↺ cycle` marks a neighbour in the same [cycle](#findings) as the file.
 
 `--depth=<n>` follows imports and importers `n` steps out instead of one, and
-`--depth=all` follows them to the end; the packages are then those of every
-file it reached. Give several paths for several answers. A path the graph does
+`--depth=all` follows them to the end. A package counts as one step past the
+file that imports it, so at `--depth=2` the packages are the file's own and
+those of the files it imports. Give several paths for several answers. A path the graph does
 not know is one `Error:` line and exit 1.
 
 It reads what `--report` reads: the same files, with the same workspace and

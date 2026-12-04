@@ -1860,8 +1860,13 @@ int _deps(
         .where((file) =>
             file.endsWith('_test.dart') && testFolders.any(file.startsWith))
         .toList();
+    // A package is one step past the file that imports it, so at --depth=n
+    // only the files fewer than n steps out bring theirs: at 1, the file's own.
+    final importing = depth == null
+        ? imports
+        : walk(path, (file) => graph.edges[file], depth - 1);
     final packages = {
-      for (final file in [path, ...imports])
+      for (final file in [path, ...importing])
         for (final uri in directives[file]!)
           if (uri.startsWith('package:'))
             uri.substring('package:'.length).split('/').first,

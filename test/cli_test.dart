@@ -3242,6 +3242,11 @@ lib/core/session.dart
               as String) as Map)['deps'][0] as Map<String, Object?>;
 
       expect(deps(['--format=json'])['imports'], ['lib/core/session.dart']);
+      // A package is one step past the file that imports it: login imports
+      // none, session imports shared_preferences.
+      expect(deps(['--format=json'])['packages'], isEmpty);
+      expect(deps(['--format=json', '--depth=2'])['packages'],
+          ['package:shared_preferences']);
       expect(deps(['--format=json', '--depth=all']), {
         'path': 'lib/features/auth/login.dart',
         'imports': ['lib/core/api_client.dart', 'lib/core/session.dart'],
