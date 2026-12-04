@@ -146,7 +146,8 @@ Anything you can run or publish, so it is unreferenced by definition:
 
 - `lib/main.dart`, and every `lib/main_*.dart` flavour
 - any file under `lib/` that declares a top-level `main()`, indented or not,
-  or on the line a `/* */` closes on (`*/ void main()`);
+  or after a `/* */` on its line (`/* legacy */ void main()`,
+  `*/ void main()`);
   a `main()` inside a class or function body does not count, nor does a
   `main();` call that `dart format` puts on a line of its own
 - every file outside `lib/` — tests, `bin/`, `tool/`, `example/`, `web/`,
@@ -529,8 +530,8 @@ brought in by [`include_files`](configuration.md#the-configuration-block) like
 `apps/mobile/`, or nested in a folder the run walks, like `src/server/` — is
 resolved: its `package:` imports are edges, its cycles are
 found and its `lib/src/` files can be reported dead. Inside it, its own name
-means its own `lib/`, even when another package, the root included, has the
-same name (a test fixture). An `example/` app is an
+means its own `lib/`, even when another package, the root or the package
+around it included, has the same name (a test fixture). An `example/` app is an
 entry point read whole, unless `workspace:` lists it. Its dependencies are not audited against
 its own `pubspec.yaml`, only left out of the root's; run `--report` inside it
 for that.

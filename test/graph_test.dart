@@ -94,6 +94,34 @@ void main() {
         reason: "the fixture's own a.dart did not move",
       );
     });
+
+    test(
+        'a fixture named like the package it sits in reads its own lib/ (#211)',
+        () {
+      // The outer package first, as a walk that lists pubspec.yaml before
+      // test/ finds them.
+      const packages = {
+        'packages/foo': 'foo',
+        'packages/foo/test/fixtures/foo': 'foo',
+      };
+      String? from(String file) => resolveUri('package:foo/a.dart',
+          from: file, packageName: 'app', packages: packages);
+
+      expect(from('packages/foo/test/fixtures/foo/lib/main.dart'),
+          'packages/foo/test/fixtures/foo/lib/a.dart');
+      expect(from('packages/foo/lib/main.dart'), 'packages/foo/lib/a.dart');
+      expect(from('lib/main.dart'), 'packages/foo/lib/a.dart');
+      expect(
+        rewriteForMove(["import 'package:foo/a.dart';"],
+            file: 'packages/foo/test/fixtures/foo/lib/main.dart',
+            from: 'packages/foo/lib/a.dart',
+            to: 'packages/foo/lib/b.dart',
+            packageName: 'app',
+            packages: packages),
+        ["import 'package:foo/a.dart';"],
+        reason: "the fixture's own a.dart did not move",
+      );
+    });
   });
 
   group('resolveUri edge cases', () {
@@ -288,6 +316,22 @@ void main() {
           isFalse);
       expect(declaresMain(["final s = '''", '*/ void main() {}', "''';"]),
           isFalse);
+    });
+
+    test('reads a main after a /* */ on its own line (#218)', () {
+      expect(declaresMain(['/* legacy */ void main() => a();']), isTrue);
+      expect(declaresMain(['/* a */ /* b */ main() {}']), isTrue);
+      expect(declaresMain(['void /* x */ main() {}']), isTrue);
+      expect(declaresMain(['/* void main() {} */']), isFalse);
+      expect(declaresMain(['void run() =>', '    /* x */ main();']), isFalse);
+      expect(declaresMain(['class A {', '  /* x */ void main() {}', '}']),
+          isFalse);
+      // The mask turns a comment after the code into spaces; a bare main
+      // under an annotation still starts at column 0 (#189).
+      expect(declaresMain(['@pragma("vm:entry-point")', 'main() {} // why']),
+          isTrue);
+      expect(declaresMain(['@pragma("vm:entry-point")', 'main(/* x */) {}']),
+          isTrue);
     });
   });
 

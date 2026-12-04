@@ -421,18 +421,23 @@ String? resolveUri(
     final name = uri.substring('package:'.length, slash);
     rest = uri.substring(slash + 1);
     // Two packages may share a name — two `example` apps, say, or a test
-    // fixture and the root (#199). The one the importing file lives in is the
-    // one it means; taking another drew an edge no file declares. From
-    // outside every one, the root's name is the root's.
-    String? dir;
+    // fixture and the root (#199). The innermost one the importing file lives
+    // in is the one it means, a fixture inside a package named like it too
+    // (#211); taking another drew an edge no file declares. From outside
+    // every one, the root's name is the root's.
+    String? holder;
+    String? other;
     for (final entry in packages.entries) {
       if (entry.value != name || entry.key.isEmpty) continue;
       if (from.startsWith('${entry.key}/')) {
-        dir = entry.key;
-        break;
+        if (holder == null || entry.key.length > holder.length) {
+          holder = entry.key;
+        }
+      } else if (name != packageName) {
+        other ??= entry.key;
       }
-      if (name != packageName) dir ??= entry.key;
     }
+    final dir = holder ?? other;
     if (dir == null && name != packageName) return null;
     base = [...?dir?.split('/'), 'lib'];
   } else {

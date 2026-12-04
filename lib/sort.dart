@@ -551,14 +551,14 @@ ImportSortData sortImports(
         if (uri != null) {
           // Written back at column 0, as `dart format` writes it (#148).
           body[0] = body[0].trimLeft();
-          // A doc comment or an `// ignore_for_file:` right above it
-          // belongs to no directive. Left below the block, the doc comment
-          // documented the first declaration (#164): it goes above the
-          // block, with the file's own comments.
+          // A doc comment or an `// ignore_for_file:` above it, past any
+          // plain comment, belongs to no directive. Left below the block,
+          // the doc comment documented the first declaration (#164, #210):
+          // it goes above the block, with the file's own comments.
           final at = beforeLines.length;
           // Last first, each inserted at [at]: removing a later run leaves
           // the indices of the earlier ones as they were (#193).
-          for (final run in _fileCommentsAtEnd(afterLines, gapStart)) {
+          for (final run in _fileComments(afterLines, gapStart)) {
             beforeLines.insertAll(at, afterLines.sublist(run.$1, run.$2));
             afterLines.removeRange(run.$1, run.$2);
           }
@@ -990,13 +990,15 @@ bool declaresMain(List<String> lines) {
   final scanner = _SourceScanner();
   for (final line in lines) {
     final at = scanner.codeStart(line);
-    final code = line.substring(at ?? line.length).trimLeft();
+    // A comment in front hides nothing: `/* legacy */ void main()` (#218).
+    final code = _leadingCode(line.substring(at ?? line.length));
     // A bare `main(` indented under a line that finished no declaration is a
     // call: `void run() =>` then `    main();`. At column 0 it counts as it
-    // did before #189, so `main() {}` under an annotation still does.
+    // did before #189, so `main() {}` under an annotation still does. The
+    // mask keeps the length, so code as long as the line starts at column 0.
     if (scanner.startsAtTopLevel &&
         _mainDeclaration.hasMatch(code) &&
-        (code == line ||
+        (code.length == line.length ||
             !code.startsWith('main') ||
             scanner.startsDeclaration)) {
       return true;
@@ -1050,17 +1052,17 @@ bool _isFileComment(String line) {
 }
 
 /// The runs of [lines], from [from] on, that are file comments
-/// ([_isFileComment], a `/** */` whole), with only blank lines after them, as
-/// `(start, end)` ranges, last first.
-List<(int, int)> _fileCommentsAtEnd(List<String> lines, int from) {
+/// ([_isFileComment], a `/** */` whole), as `(start, end)` ranges, last first.
+List<(int, int)> _fileComments(List<String> lines, int from) {
   // Whether each line begins inside a `/* */`. Such a line is that comment's
   // text: read as a file comment, it was cut out of it and the `/*` was left
   // open below the block (#208).
   final mask = _CommentMask();
   final inComment = <bool>[];
+  final hasCode = <bool>[];
   for (var i = from; i < lines.length; i++) {
     inComment.add(mask.inComment);
-    mask.mask(lines[i]);
+    hasCode.add(mask.mask(lines[i]).trim().isNotEmpty);
   }
 
   final runs = <(int, int)>[];
@@ -1076,8 +1078,12 @@ List<(int, int)> _fileCommentsAtEnd(List<String> lines, int from) {
     while (start > from && inComment[start - from]) {
       start--;
     }
-    if (!_isFileComment(lines[start])) break;
-    runs.add((start, end));
+    // A doc comment above code, in a file that does not compile yet,
+    // documents that code.
+    if (hasCode.sublist(start - from, end - from).contains(true)) break;
+    // A plain comment under a file comment stays below the block. Stopping
+    // there left the file comment below too, on the first declaration (#210).
+    if (_isFileComment(lines[start])) runs.add((start, end));
     end = start;
   }
   return runs;
@@ -1288,6 +1294,8 @@ class _CommentMask {
     final out = StringBuffer();
     String? quote;
     var escaped = false;
+    // In `r'\'` the backslash is a plain character and the quote closes (#214).
+    var raw = false;
     var i = 0;
     bool at(String pair) =>
         i + 1 < line.length && line[i] == pair[0] && line[i + 1] == pair[1];
@@ -1309,7 +1317,7 @@ class _CommentMask {
         out.write(char);
         if (escaped) {
           escaped = false;
-        } else if (char == r'\') {
+        } else if (char == r'\' && !raw) {
           escaped = true;
         } else if (char == quote) {
           quote = null;
@@ -1319,6 +1327,7 @@ class _CommentMask {
       }
       if (char == "'" || char == '"') {
         quote = char;
+        raw = _isRawPrefix(line, i);
       } else if (at('//')) {
         out.write(' ' * (line.length - i));
         break;
