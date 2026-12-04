@@ -65,6 +65,10 @@ is a dependency swap.
   names the tests that reach the files you changed, or the files changed
   since a git ref, each with the reason, so CI and agents run those instead of
   the whole suite.
+- **A map for whoever reads the code next** — [`--map`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#a-map-of-the-project---map)
+  writes a short Markdown outline of the project (packages, entry points,
+  features, the files to start from) into `AGENTS.md` or `CLAUDE.md`, and
+  `--exit-if-changed` keeps it current in CI.
 - **Move a file, keep its imports** — [`--move`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file)
   moves a Dart file or a folder and rewrites every import, export and part
   that points at it, as your editor does on rename, for a `git mv`, a script
@@ -220,7 +224,8 @@ lints that contradict each other, is left standing.
 ## See your architecture
 
 The directives `tidy_imports` reads on every run *are* your dependency graph.
-`--report` says what it shows — and writes nothing:
+`--report` says what it shows — and writes nothing. Here, on a project whose
+config sets `shared_folder: lib/core`:
 
 ```
 $ dart run tidy_imports --report --feature-depth=2
@@ -230,16 +235,22 @@ $ dart run tidy_imports --report --feature-depth=2
 ┃     lib/features/cart/cart_page.dart → lib/features/home/home_page.dart → lib/features/cart/cart_page.dart
 ┃  ! 1 file no entry point reaches:
 ┃     lib/features/home/legacy_banner.dart
+┃     (build_runner, reflection and dynamic loading are invisible here — read before deleting)
 ┃  ! 1 dependency in pubspec.yaml nothing imports:
 ┃     intl
+┃     (a font, a code generator or a platform plugin is used without an import — keep it with ignored_dependencies)
 ┃  ✖ 1 package imported under lib/, bin/ or hook/ but declared only in dev_dependencies:
 ┃     mocktail — lib/features/home/home_page.dart
-┃  Most imported:
-┃     4  lib/core/theme.dart
-┃  Features at feature_depth 2 — files, imports in and out, instability:
-┃     lib/core              3 files  in   7  out   0  I 0.00
-┃     lib/features/cart     1 file   in   1  out   3  I 0.75
-┗━━ • 4 findings, 1 warning
+┃     (it builds here, where dev dependencies resolve; nobody who depends on this package can — move it to dependencies)
+┃  ! 3 files live in another feature's code:
+┃     lib/features/auth/login_page.dart   only home uses it
+┃       dart run tidy_imports --move lib/features/auth/login_page.dart lib/features/home/login_page.dart
+┃     lib/features/cart/cart_page.dart    only home uses it
+┃       dart run tidy_imports --move lib/features/cart/cart_page.dart lib/features/home/cart_page.dart
+┃     lib/features/home/home_page.dart    only cart uses it
+┃       dart run tidy_imports --move lib/features/home/home_page.dart lib/features/cart/home_page.dart
+┃  […]
+┗━━ • 4 findings, 4 warnings
 ```
 
 `--format=mermaid` turns the same graph into a diagram GitHub draws in a README
@@ -247,6 +258,9 @@ or a pull request — features boxed, cycles in red, dead files dashed:
 
 ```mermaid
 flowchart LR
+  subgraph f0["lib"]
+    n7["main.dart"]
+  end
   subgraph f1["lib/core"]
     n0["api_client.dart"]
     n1["session.dart"]
@@ -273,6 +287,8 @@ flowchart LR
   n5 --> n3
   n5 --> n4
   n6 --> n2
+  n7 --> n2
+  n7 --> n5
   linkStyle 0,1,6,9 stroke:#d33,stroke-width:2px
   classDef dead stroke-dasharray:4 4,color:#888
   class n6 dead
@@ -341,6 +357,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--move <from> <to>` · `--moves <file>` | Move a Dart file or a folder and rewrite every import, export and part that points at it · many moves in one run, one pair a line |
 | `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
 | `--affected <path>...` · `--since=<git-ref>` | The tests that reach the changed files · the files changed since a git ref (`--format=paths` for `xargs`) |
+| `--map` · `--write <file>` | A short Markdown map of the project · kept between two marker lines in a file |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 
@@ -377,7 +394,7 @@ Every check reads the whole project and names **every** problem before exiting
 never a stack trace. Add `--format=github` to the sort check and GitHub marks
 each unsorted file in the pull request; `--report --format=sarif` sends the
 findings to code scanning. A script or an AI agent adds `--format=json` to a
-sort, a check, `--move`, `--doctor`, `--deps`, `--where` or `--affected`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
+sort, a check, `--move`, `--doctor`, `--deps`, `--where`, `--affected` or `--map`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
 instead of the text.
 
 ```yaml
