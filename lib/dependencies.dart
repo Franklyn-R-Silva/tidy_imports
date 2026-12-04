@@ -84,8 +84,8 @@ DependencyAudit auditDependencies(
   final dependencies = _section(pubspec['dependencies']);
   final devDependencies = _section(pubspec['dev_dependencies']);
   // `flutter: generate: true` has `flutter gen-l10n` write the code that
-  // imports `intl` — which it requires as a dependency — under `.dart_tool/`,
-  // where no scan of the project sees it.
+  // imports `intl`, which it requires as a dependency, into the package's
+  // source (#323). A checkout where it has not run yet has none of it.
   final flutter = pubspec['flutter'];
   final generatesL10n = flutter is Map && flutter['generate'] == true;
   final exempt = {

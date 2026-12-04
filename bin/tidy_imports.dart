@@ -730,6 +730,8 @@ Future<void> main(List<String> args) async {
     return ownIgnored[root]?.any((m) => m.hasMatch(relative)) ?? false;
   });
 
+  // Each package root's gen-l10n output, read once (#323).
+  final l10nFiles = <String, String?>{};
   // One file's content as the run leaves it: null for a generated file — the
   // generator orders its own output and `build_runner` writes it back (#71) —
   // else the sort's result and the text to write when it changed. The sort
@@ -752,10 +754,13 @@ Future<void> main(List<String> args) async {
         line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
     ];
     if (lines.last.isEmpty) lines.removeLast();
-    if (sort.isGenerated(lines)) return null;
-
     final owner =
         _owningPackage(currentPath, filePath, packageName, packageNames);
+    if (sort.isGenerated(lines) ||
+        _fromGenL10n(owner.root, filePath, l10nFiles)) {
+      return null;
+    }
+
     final sortWith = sorters[owner.root] ?? sortFile;
     final result = sortWith(
       lines,
@@ -1438,6 +1443,42 @@ TidyConfig? _ownConfig(String dir) {
 
 /// Sorts one file's lines as the named package, under one config's options.
 typedef _Sort = sort.ImportSortData Function(List<String>, String, String?);
+
+/// Whether `flutter gen-l10n` writes [filePath], a file of the package at
+/// [root]. With an `l10n.yaml` there, it writes `output-localization-file`
+/// (`app_localizations.dart`) and one file per locale beside it
+/// (`app_localizations_en.dart`) into `output-dir`, else `arb-dir`, else
+/// `lib/l10n`. Those files have no generated header, and `flutter pub get`
+/// writes them back, so a sort fought it in every CI run (#323). [stems]
+/// keeps each root's answer.
+bool _fromGenL10n(String root, String filePath, Map<String, String?> stems) {
+  final stem = stems.putIfAbsent(root, () {
+    final Map<Object?, Object?> options;
+    try {
+      final yaml = loadYaml(File('$root/l10n.yaml').readAsStringSync());
+      options = yaml is Map ? yaml : const {};
+    } on FileSystemException {
+      return null;
+    } on YamlException {
+      return null;
+    }
+    String? read(String key) =>
+        switch (options[key]) { final String value => value, _ => null };
+    final dir = read('output-dir') ?? read('arb-dir') ?? 'lib/l10n';
+    final file = read('output-localization-file') ?? 'app_localizations.dart';
+    final path = [
+      for (final segment in '$dir/$file'.split('/'))
+        if (segment.isNotEmpty && segment != '.') segment,
+    ].join('/');
+    return '/${path.replaceFirst(RegExp(r'\.dart$'), '')}';
+  });
+  if (stem == null) return false;
+  final relative = files.toPosix(filePath.replaceFirst(root, ''));
+  return relative == '$stem.dart' ||
+      relative.startsWith('${stem}_') &&
+          relative.endsWith('.dart') &&
+          !relative.contains('/', stem.length);
+}
 
 /// [filePath] written relative to the `lib/` of the package in [packageRoot],
 /// with `/` separators — or null when the file does not live under it.

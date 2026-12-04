@@ -191,8 +191,8 @@ instead. The same entries are exempt as for an unused one.
 
 Build hooks under `hook/` run for every package that depends on yours, so they
 count as shipped code too. With `flutter: generate: true`, `intl` is never
-reported unused: `flutter gen-l10n` writes the code that imports it under
-`.dart_tool/`, where no scan of the project sees it.
+reported unused: `flutter gen-l10n` writes the code that imports it, into
+`lib/l10n/` by default, and a checkout where it has not run yet has none.
 
 A font, a code generator or a platform plugin is used without a Dart import, so
 the check cannot see it being used. Keep those out with:

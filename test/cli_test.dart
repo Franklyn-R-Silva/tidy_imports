@@ -2812,6 +2812,45 @@ ignored_files:
     );
   });
 
+  test('leaves the files flutter gen-l10n writes to it (#323)', () {
+    File write(String path) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(unsorted);
+    List<Object?> check(String key) => (jsonDecode(
+            run(['--exit-if-changed', '--format=json']).stdout as String)
+        as Map<String, Object?>)[key] as List<Object?>;
+
+    // An empty l10n.yaml: arb-dir lib/l10n, the output beside it.
+    File('${temp.path}/l10n.yaml').writeAsStringSync('');
+    write('lib/l10n/app_localizations.dart');
+    expect(check('skipped'), [
+      {'path': 'lib/l10n/app_localizations.dart', 'reason': 'generated'},
+    ]);
+
+    File('${temp.path}/l10n.yaml').writeAsStringSync('arb-dir: lib/i18n\n'
+        'output-dir: ./lib/l10n/gen/\n'
+        'output-localization-file: strings.dart\n');
+    write('lib/l10n/gen/strings.dart');
+    write('lib/l10n/gen/strings_pt_BR.dart');
+    // Not a file gen-l10n writes.
+    write('lib/l10n/gen/helpers.dart');
+    write('lib/l10n/gen/strings_x/a.dart');
+
+    expect(
+        check('skipped'),
+        unorderedEquals([
+          {'path': 'lib/l10n/gen/strings.dart', 'reason': 'generated'},
+          {'path': 'lib/l10n/gen/strings_pt_BR.dart', 'reason': 'generated'},
+        ]));
+    expect(
+        [for (final file in check('changed')) (file as Map)['path']],
+        unorderedEquals([
+          'lib/l10n/app_localizations.dart',
+          'lib/l10n/gen/helpers.dart',
+          'lib/l10n/gen/strings_x/a.dart',
+        ]));
+  });
+
   test('--exit-if-changed counts the files it checked', () {
     libFile('main.dart').writeAsStringSync(sorted);
 
