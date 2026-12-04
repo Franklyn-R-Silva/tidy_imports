@@ -191,6 +191,47 @@ It moves one Dart file: no folder, no glob, and no path inside YAML or other
 files. It does not check whether the move creates an import cycle; run
 `--report` afterwards for that.
 
+## Finding a file, and the import that reaches it
+
+An error names `package:shop_core/src/cart/cart.dart`, but in a pub workspace
+the package name is not the folder name. `--where` says which file it is:
+
+```sh
+dart run tidy_imports --where package:shop_core/src/cart/cart.dart
+# packages/core/lib/src/cart/cart.dart  (shop_core, member packages/core)
+```
+
+Given a path, it says the other way round, and with `--from <file>` it writes
+the directive that file needs, so nobody has to count `../`:
+
+```sh
+dart run tidy_imports --where lib/core/user.dart
+# package:app/core/user.dart  (app)
+
+dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.dart
+# import '../../core/user.dart';
+```
+
+- What it takes: a `package:` URI, a path from the project root, or, with
+  `--from`, a URI written in that file (`../../core/user.dart`). With
+  `--from`, an argument that names a project file from the root is a path;
+  anything else is read as a URI.
+- The directive follows the rules `--move` follows. Inside the same `lib/` it
+  is relative, or `package:` under `--package-imports` (the flag or
+  `package_imports: true`); `--relative-imports` asks for relative. With
+  neither, it writes what the project already writes between those two
+  folders, or else between any two files of one `lib/`; relative on a tie, as
+  Effective Dart prefers. From outside that `lib/` (`test/`, another package)
+  the file is reached with `package:`, and a file outside every `lib/` with a
+  relative path.
+- A file outside every `lib/` has no `package:` URI, and it says so.
+- A URI or path that names no Dart file is one `Error:` line naming the
+  closest file, and exit 1. A package that is not part of the project
+  (`package:http/…`) is an error too.
+- It reads the files `--report` reads, with the same workspace resolution, and
+  writes nothing. `--format=json` answers in
+  [the JSON document](ci.md#json-for-scripts-and-agents), mode `where`.
+
 ## What is on by default
 
 Almost nothing. `tidy_imports` sorts and groups your imports and changes
