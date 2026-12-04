@@ -80,7 +80,7 @@ Run modes — these describe one invocation and have no config key:
 | `--depth=<n\|all>` | With `--deps`: how many steps it follows imports and importers. Default `1`; `all` goes to the end |
 | `--affected <path>...` | [The tests a change reaches](import-graph.md#the-tests-a-change-reaches---affected), each with the reason, for the changed files given as paths from the project root. Writes nothing |
 | `--since=<git-ref>` | With `--affected`: read the changed files from git instead, everything since the commit `<git-ref>` and `HEAD` share, uncommitted and untracked files included |
-| `--map` | [A short Markdown map of the project](import-graph.md#a-map-of-the-project---map): packages, entry points, features, the most imported files, rules and the count of findings. Sorts nothing |
+| `--map` | [A short Markdown map of the project](import-graph.md#a-map-of-the-project---map): packages, entry points, features, the most imported files, rules, and how many cycles, dead files and forbidden imports `--report` finds. Sorts nothing |
 | `--write <file>` | With `--map`: put the map between its two marker lines in `<file>`, or at its end. With `--exit-if-changed`, write nothing and exit 1 when that block is out of date |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |

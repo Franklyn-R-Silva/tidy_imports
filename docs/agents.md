@@ -25,11 +25,16 @@ Paste it into the instructions file, under its own heading:
 ## Dart imports (tidy_imports)
 
 - After editing Dart files, run `dart run tidy_imports <the files you changed>`.
-- To move or rename a Dart file, run `dart run tidy_imports --move <from> <to>`.
+- To move or rename a Dart file or a folder, run
+  `dart run tidy_imports --move <from> <to>`. For several at once, write one
+  `<from> <to>` pair a line in a file and run `--moves <file>`.
   Never use `mv` or `git mv`: they leave every import of the file broken.
   Add `--dry-run --diff` to see what it would change first.
-- To see what a Dart file imports, what imports it and the tests to run after
-  changing it, run `dart run tidy_imports --deps <file>`. Do not grep for it.
+- To see what a Dart file imports and what imports it, run
+  `dart run tidy_imports --deps <file>`. Do not grep for it.
+- To run the tests your change reaches, run
+  `dart run tidy_imports --affected <the files you changed> --format=paths | xargs -r dart test`
+  (`flutter test` in a Flutter app).
 - To write an import of a project file, run
   `dart run tidy_imports --where <file> --from <the file you are editing>` and
   use the line it prints.
@@ -41,6 +46,12 @@ Paste it into the instructions file, under its own heading:
 
 Every path is from the folder that holds `pubspec.yaml`, where the commands
 run.
+
+`dart run tidy_imports --map --write AGENTS.md` adds a
+[short map of the project](import-graph.md#a-map-of-the-project---map) to the
+same file, between two marker lines: packages, entry points, features and the
+most imported files. Add `--exit-if-changed` in CI to fail when it is out of
+date.
 
 ## Sort every file the agent writes
 
@@ -68,7 +79,7 @@ remember the first line of the block. In Claude Code, put it in
 
 The hook reads the path of the file from the tool call (it needs `jq`), and
 sorts it when it is a Dart file. A path tidy_imports leaves alone, such as a
-generated file or one outside the project, passes without a word. Start the
+generated file or one outside the project, passes with exit 0. Start the
 agent in the folder that holds `pubspec.yaml`: anywhere else, such as a
 monorepo root with no pubspec, each write ends in an `Error:`. Any agent
 that runs a command after it writes a file can run the same one. An editor's
@@ -81,10 +92,12 @@ see [format on save](editors.md#format-on-save).
 |---|---|---|
 | `dart run tidy_imports <files>` | Sorts the imports of those files and writes them | Always. It rewrites only the directives at the top of a file and the notes beside them, and leaves generated files alone |
 | `--exit-if-changed` | Exits 1 and names each file that needs sorting. `--diff` prints the fix | Always: it is the CI check |
-| [`--move <from> <to>`](getting-started.md#moving-a-file) | Moves the file and rewrites every import, export and `part` that points at it, and the moved file's own relative ones | It never writes over a file, and refuses before it writes anything. `--move` and [`--moves`](getting-started.md#several-moves-at-once---moves) refuse a move that would add an import cycle or break a `forbidden_imports` rule |
+| [`--move <from> <to>`](getting-started.md#moving-a-file) | Moves the file, or a folder and all it holds, and rewrites every import, export and `part` that points at it, and the moved files' own relative ones. `--moves <file>` makes many moves in one all-or-nothing run | It never writes over a file, and refuses before it writes anything. `--move` and [`--moves`](getting-started.md#several-moves-at-once---moves) refuse a move that would add an import cycle or break a `forbidden_imports` rule |
 | [`--deps <file>`](import-graph.md#one-file---deps) | What the file imports, what imports it, the tests that reach it, its cycle. `--depth=all` goes to the end | It reads the resolved graph, so relative imports, workspace members and `part`s count. It cannot see a file loaded by reflection or by code generation |
+| [`--affected <path>...`](import-graph.md#the-tests-a-change-reaches---affected) | The tests that reach the changed files, each with the reason. `--since=<git-ref>` reads the changed files from git, `--format=paths` prints one test a line | It walks the same graph as `--deps`. A file that is not Dart, such as `pubspec.yaml`, selects every test of its package. It cannot see a test that reaches a file by reflection or by code generation |
 | [`--where <uri-or-path>`](getting-started.md#finding-a-file-and-the-import-that-reaches-it) | The file a `package:` URI names, or a path's `package:` URI. With `--from <file>`, the import line that file needs, in the form the project writes | Always. It resolves URIs the way `--move` rewrites them, workspace members included |
 | [`--report`](import-graph.md) | Import cycles, imports a `forbidden_imports` rule forbids, files no entry point reaches, dependencies nothing imports | Cycles and forbidden imports: always. Files no entry point reaches: read them before deleting, since build_runner, reflection and dynamic loading are invisible to it, see [what counts as an entry point](import-graph.md#what-counts-as-an-entry-point). A dependency nothing imports may be a font, a code generator or a plugin used without an import |
+| [`--map`](import-graph.md#a-map-of-the-project---map) | A short Markdown map of the project. `--write AGENTS.md` keeps it between two marker lines in that file | Always. Its Health line counts cycles, dead files and forbidden imports; `--report` has the details |
 | [`--format=json`](ci.md#json-for-scripts-and-agents) | One JSON document on stdout instead of the text, with the same exit code | Always. Read it instead of the text, whose wording changes between releases |
 
-All of them but the sort and `--move` write nothing.
+All of them but the sort, `--move` and `--map --write` write nothing.
