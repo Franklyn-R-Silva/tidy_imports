@@ -616,6 +616,16 @@ List<ForbiddenImport> _readForbiddenImports(
         );
         continue;
       }
+      // A blank regex matches every path: the rule forbade every file to
+      // import, or anything to be imported, without a word (#203).
+      if (from.isEmpty || to.isEmpty) {
+        issues.add(
+          'a `forbidden_imports` entry has a blank '
+          '`${from.isEmpty ? 'from' : 'to'}`, which matches every file. '
+          'Skipping the entry at position ${index + 1}.',
+        );
+        continue;
+      }
       rules.add(ForbiddenImport(from, to));
       continue;
     }
