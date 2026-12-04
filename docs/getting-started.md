@@ -255,8 +255,9 @@ dart run tidy_imports --where package:shop_core/src/cart/cart.dart
 # packages/core/lib/src/cart/cart.dart  (shop_core, member packages/core)
 ```
 
-Given a path, it says the other way round, and with `--from <file>` it writes
-the directive that file needs, so nobody has to count `../`:
+Given a path, it says the other way round. With `--from <file>`, a path or a
+`package:` URI gets the directive that file needs, so nobody has to count
+`../`:
 
 ```sh
 dart run tidy_imports --where lib/core/user.dart
@@ -269,13 +270,15 @@ dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.
 - What it takes: a `package:` URI, a path from the project root, or, with
   `--from`, a URI written in that file (`../../core/user.dart`). With
   `--from`, an argument that names a project file from the root is a path;
-  anything else is read as a URI. `--from` names a file, one not written yet
+  anything else is read as a URI. A URI written in the file is answered with
+  the file it names; `--format=json` has the directive too. `--from` names a file, one not written yet
   too (`lib/features/auth/new.dart`); a folder is an error.
 - The directive follows the rules `--move` follows. Inside the same `lib/` it
   is relative, or `package:` under `--package-imports` (the flag or
   `package_imports: true`); `--relative-imports` asks for relative. The
   config is that of the package the `--from` file is in, as the sort reads
-  it for that file, so a sub-package's own config counts. With
+  it for that file, so a sub-package's own config counts, and a problem in
+  it is a warning, or a refusal under `--strict-config`, as for a sort. With
   neither, it writes what the project already writes between those two
   folders, or else between any two files of one `lib/`; relative on a tie, as
   Effective Dart prefers. From outside that `lib/` (`test/`, another package)

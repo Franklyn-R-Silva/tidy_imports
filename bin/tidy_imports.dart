@@ -454,7 +454,8 @@ Future<void> main(List<String> args) async {
           '${clash.first}.');
       exit(1);
     }
-    if (argResults['exit-if-changed'] == true && writeTo == null) {
+    if (argResults['exit-if-changed'] == true &&
+        (writeTo == null || writeTo == '-')) {
       _error('--map --exit-if-changed checks the map in a file, so it needs '
           '--write <file>.');
       exit(1);
@@ -850,8 +851,15 @@ Future<void> main(List<String> args) async {
         ? currentPath
         : _owningPackage(currentPath, '$currentPath/$fromPath', packageName, {})
             .root;
-    final form =
-        (fromRoot == currentPath ? null : _ownConfig(fromRoot)) ?? config;
+    final own = fromRoot == currentPath ? null : _ownConfig(fromRoot);
+    // Its problems are said as a sort says them, so --strict-config refuses
+    // (#269).
+    if (own != null) {
+      final dir =
+          files.toPosix(fromRoot.replaceFirst(currentPath, '')).substring(1);
+      sayIssues([for (final issue in own.issues) '$dir: $issue']);
+    }
+    final form = own ?? config;
     final relativeImports = resolve('relative-imports', form.relativeImports);
     final packageImports = resolve('package-imports', form.packageImports);
     exit(_where(
@@ -892,7 +900,8 @@ Future<void> main(List<String> args) async {
       reportRoots: config.reportRoots,
       forbiddenImports: config.forbiddenImports,
       featureDepth: config.featureDepth,
-      writeTo: writeTo,
+      // - is stdout, as for --moves -: it made a file named - (#277).
+      writeTo: writeTo == '-' ? null : writeTo,
       check: exitOnChange,
     ));
   }
@@ -999,8 +1008,7 @@ Future<void> main(List<String> args) async {
       }
       final sorted = sortContent(filePath, rawContent);
       if (sorted?.result.unterminatedAt case final line?) {
-        _error('could not read $stdinPath: '
-            '${_unterminated(line)}');
+        _error('$stdinPath: ${_unterminated(line)}');
         io.stdout.add(input);
         exit(1);
       }
@@ -1079,6 +1087,8 @@ Future<void> main(List<String> args) async {
   final sortedFiles = <String>[];
   var duplicatesRemoved = 0;
   var failed = 0;
+  // Read, but left as they are: they do not parse (#257).
+  var unterminated = 0;
   var checked = 0;
   var unchanged = 0;
   var generated = 0;
@@ -1100,7 +1110,7 @@ Future<void> main(List<String> args) async {
       // The header line above is still open; close it before the first error.
       _error(
         'could not read $path: ${e.osError?.message ?? e.message}',
-        label: failed == 0 ? '\nError: ' : 'Error: ',
+        label: failed + unterminated == 0 ? '\nError: ' : 'Error: ',
       );
       failed++;
       continue;
@@ -1113,10 +1123,10 @@ Future<void> main(List<String> args) async {
     }
     if (sorted.result.unterminatedAt case final line?) {
       _error(
-        'could not read $path: ${_unterminated(line)}',
-        label: failed == 0 ? '\nError: ' : 'Error: ',
+        '$path: ${_unterminated(line)}',
+        label: failed + unterminated == 0 ? '\nError: ' : 'Error: ',
       );
-      failed++;
+      unterminated++;
       continue;
     }
     checked++;
@@ -1144,7 +1154,7 @@ Future<void> main(List<String> args) async {
       } on FileSystemException catch (e) {
         _error(
           'could not write $path: ${e.osError?.message ?? e.message}',
-          label: failed == 0 ? '\nError: ' : 'Error: ',
+          label: failed + unterminated == 0 ? '\nError: ' : 'Error: ',
         );
         failed++;
         continue;
@@ -1267,10 +1277,14 @@ Future<void> main(List<String> args) async {
 
   stdout.write(diffs);
 
+  if (unterminated > 0) {
+    stderr.writeln(
+        '\n🚨 $unterminated file(s) have a directive that never ends.');
+  }
   if (failed > 0) {
     stderr.writeln('\n🚨 $failed file(s) could not be read or written.');
   }
-  if (failed > 0 || refused > 0) exit(1);
+  if (failed > 0 || unterminated > 0 || refused > 0) exit(1);
 
   // In CI mode, fail after reporting everything that needs attention.
   if (exitOnChange && (sortedFiles.isNotEmpty || pubspecsUnsorted > 0)) {
@@ -2213,10 +2227,15 @@ int _deps(
 
   final targets = <String>[];
   for (final arg in paths) {
-    final path = files.projectRelative(currentPath, arg, mustExist: false);
+    // A package: URI is resolved as --where resolves it (#266).
+    final path = arg.startsWith('package:')
+        ? resolveUri(arg,
+            from: '', packageName: packageName, packages: graph.packages)
+        : files.projectRelative(currentPath, arg, mustExist: false);
     if (path == null || !directives.containsKey(path)) {
       _error('$arg is not a Dart file in the import graph. --deps takes a '
-          'path from the project root, such as lib/main.dart.');
+          'path from the project root, such as lib/main.dart, or a package: '
+          'URI.');
       return 1;
     }
     targets.add(path);
@@ -2245,8 +2264,13 @@ int _deps(
   }
 
   final ownPackages = graph.packages.values.toSet();
-  final testFolders = _testFolders(graph);
-  final cycles = graph.cycles();
+  final testFolders = _testFolders(graph.packages.keys);
+  // Each file of a cycle with its group, built once: a search of the groups
+  // per file, and of the group per line printed, was quadratic (#260).
+  final cycleOf = {
+    for (final group in graph.cycles())
+      for (final file in group) file: group,
+  };
 
   for (final (index, path) in targets.indexed) {
     final imports = walk(path, (file) => graph.edges[file], depth);
@@ -2266,21 +2290,19 @@ int _deps(
         for (final uri in directives[file]!)
           if (uri.startsWith('package:'))
             uri.substring('package:'.length).split('/').first,
-    }
-        .where((name) => !ownPackages.contains(name))
-        .map((name) => 'package:$name')
-        .toList()
+    }.where((name) => !ownPackages.contains(name)).toList()
       ..sort();
-    final cycle =
-        cycles.firstWhere((group) => group.contains(path), orElse: () => []);
+    final cycle = cycleOf[path];
 
     _add('deps', {
       'path': path,
       'imports': imports,
+      // Not importedBy and cycle, a count and an index in --report's
+      // files[]; a package bare, as --where and --report name it (#262).
       'packages': packages,
-      'importedBy': importedBy,
+      'importers': importedBy,
       'tests': tests,
-      'cycle': cycle.isEmpty ? null : cycle,
+      'cycleFiles': cycle,
     });
 
     if (index > 0) stdout.writeln();
@@ -2289,13 +2311,14 @@ int _deps(
       stdout.writeln('  $title (${entries.length})');
       final width = entries.fold(0, (w, entry) => max(w, entry.length));
       for (final entry in entries) {
-        stdout.writeln(cycle.contains(entry)
+        stdout.writeln(cycle != null && identical(cycleOf[entry], cycle)
             ? '    ${entry.padRight(width)}  ↺ cycle'
             : '    $entry');
       }
     }
 
-    section('imports', [...imports, ...packages]);
+    section(
+        'imports', [...imports, for (final name in packages) 'package:$name']);
     section('imported by', importedBy);
     section('tests that reach it', tests);
   }
@@ -2304,10 +2327,10 @@ int _deps(
 
 /// `--where` (#137): the project file [query] names, and its `package:` URI
 /// and package. [query] is a `package:` URI, a path from the project root, or,
-/// with [fromArg], a URI written in that file. A path given with [fromArg] is
-/// answered with the directive that file needs to reach it, in the form
-/// [package] asks for, or, when it is null, the form the project already
-/// writes. Returns the exit code.
+/// with [fromArg], a URI written in that file. With [fromArg] the answer has
+/// the directive that file needs to reach it, in the form [package] asks for,
+/// or, when it is null, the form the project already writes; the text gives
+/// it for a path or a `package:` URI. Returns the exit code.
 int _where(
   String currentPath,
   String packageName,
@@ -2389,8 +2412,9 @@ int _where(
   final uri =
       lib == null ? null : 'package:$name/${path.substring(lib.length)}';
 
+  // --from was ignored for a package: URI (#265).
   String? directive;
-  if (isPath && from != null) {
+  if (from != null) {
     // The form the project writes between these two folders, or else
     // between any two files of one lib/; relative on a tie, as Effective Dart
     // prefers. It only decides where both forms reach the file.
@@ -2436,8 +2460,9 @@ int _where(
     'directive': directive,
   };
   final about = '($name${dir.isEmpty ? '' : ', member $dir'})';
+  // A URI written in --from asks which file it names, not how to reach it.
   stdout.writeln(switch (directive) {
-    final line? => line,
+    final line? when isPath || query.startsWith('package:') => line,
     _ when !isPath => '$path  $about',
     _ => '${uri ?? '$path has no package: URI, being outside lib/'}  $about',
   });
@@ -2495,7 +2520,17 @@ int _map(
       .where((edge) => inScope(edge.$1))
       .length;
 
-  final ownPackages = graph.packages.entries.toList()
+  // The packages --where names, an example/ app's included (#259); the graph
+  // above leaves the app out, so the counts stay those of --report. One under
+  // a test folder is a fixture, data for the tests around it (#273).
+  final named = {
+    '': packageName,
+    ..._subPackages(currentPath, scanned.keys, members, apps: true),
+  };
+  final fixtures = _testFolders(named.keys);
+  final ownPackages = named.entries
+      .where((package) => !fixtures.any('${package.key}/'.startsWith))
+      .toList()
     ..sort((a, b) => a.key.compareTo(b.key));
   // A main() under lib/, bin/ or hook/ of a package, and its library file: a
   // test or a tool script is an entry point --report walks from, not one to
@@ -2593,12 +2628,16 @@ int _map(
     stdout.writeln('${'✔'.green()} The map in $writeTo is up to date');
     return 0;
   }
-  _add('changed', {'path': files.toPosix(writeTo)});
+  // From the project root as every path of the document; as typed outside it.
+  _add('changed', {
+    'path': files.projectRelative(currentPath, writeTo, mustExist: false) ??
+        files.toPosix(writeTo),
+  });
+  // What the check found, not what went wrong: not in the JSON errors, as an
+  // unsorted file is not (#276).
   if (check) {
-    _error(
-        'the map in $writeTo is out of date. Run '
-        '`dart run tidy_imports --map --write $writeTo`.',
-        label: '🚨 ');
+    stderr.writeln('🚨 the map in $writeTo is out of date. Run '
+        '`dart run tidy_imports --map --write $writeTo`.');
     return 1;
   }
   try {
@@ -2614,10 +2653,10 @@ int _map(
   return 0;
 }
 
-/// The `test/` and `integration_test/` folders of every package in [graph],
+/// The `test/` and `integration_test/` folders of the packages in [dirs],
 /// with a trailing `/`: where the tests `dart test` runs live.
-List<String> _testFolders(ImportGraph graph) => [
-      for (final dir in graph.packages.keys)
+List<String> _testFolders(Iterable<String> dirs) => [
+      for (final dir in dirs)
         for (final folder in const ['test', 'integration_test'])
           dir.isEmpty ? '$folder/' : '$dir/$folder/',
     ];
@@ -2643,12 +2682,15 @@ int _affected(
     if (fromGit == null) return 1;
     changed.addAll(fromGit);
   }
+  void notFound(String arg) => _error('$arg is not a file in the project. '
+      '--affected takes paths from the project root, such as lib/main.dart, '
+      'or package: URIs; a deleted file comes from git, with --since.');
   for (final arg in paths) {
+    // A package: URI needs the graph, read below.
+    if (arg.startsWith('package:')) continue;
     final path = files.projectRelative(currentPath, arg);
     if (path == null) {
-      _error('$arg is not a file in the project. --affected takes paths from '
-          'the project root, such as lib/main.dart; a deleted file comes from '
-          'git, with --since.');
+      notFound(arg);
       return 1;
     }
     changed.add(path);
@@ -2661,8 +2703,19 @@ int _affected(
     _error(_unlistable(currentPath, e));
     return 1;
   }
-  final read = _readGraph(currentPath, packageName, scanned, members);
+  final read =
+      _readGraph(currentPath, packageName, scanned, members, apps: true);
   if (read == null) return 1;
+  // Resolved as --where resolves it (#266).
+  for (final arg in paths.where((arg) => arg.startsWith('package:'))) {
+    final path = resolveUri(arg,
+        from: '', packageName: packageName, packages: read.graph.packages);
+    if (path == null || !read.directives.containsKey(path)) {
+      notFound(arg);
+      return 1;
+    }
+    changed.add(path);
+  }
 
   // A changed Dart file the walk did not read, a deleted one above all, is
   // still what its importers name: as a node, their directives resolve to it.
@@ -2676,7 +2729,7 @@ int _affected(
           packageName,
           packages: read.packages,
         );
-  final testFolders = _testFolders(graph);
+  final testFolders = _testFolders(graph.packages.keys);
   bool isTest(String file) =>
       file.endsWith('_test.dart') && testFolders.any(file.startsWith);
   final tests = read.directives.keys.where(isTest).toList()..sort();
@@ -2750,10 +2803,29 @@ int _affected(
     _add('affected', {'path': test, 'because': because, 'through': through});
   }
   if (format == 'paths') {
-    affected.forEach(stdout.writeln);
+    // For `xargs dart test` at the root, which runs the root's tests and its
+    // workspace members': another package's (an example/ app, a sub-package
+    // outside the workspace) do not resolve there (#295).
+    final elsewhere = <String>{};
+    var left = 0;
+    for (final test in affected) {
+      final dir =
+          longest(graph.packages.keys.where((dir) => test.startsWith('$dir/')));
+      if (dir.isEmpty || members.contains(dir)) {
+        stdout.writeln(test);
+      } else {
+        elsewhere.add(dir);
+        left++;
+      }
+    }
+    if (left > 0) {
+      _warn('left out ${_plural(left, 'affected test')} of other packages, '
+          'which dart test cannot run from here. Run '
+          '${left == 1 ? 'it' : 'them'} inside ${elsewhere.join(', ')}.');
+    }
     return 0;
   }
-  if (affected.isEmpty) return 0;
+  // Said for none too: silence read as a run that did not happen (#271).
   stdout.writeln('${_plural(changed.length, 'changed file')} → '
       '${affected.length} of ${_plural(tests.length, 'test')}');
   final width = affected.fold(0, (w, test) => max(w, test.length));
@@ -2822,8 +2894,9 @@ List<String>? _changedSince(String currentPath, String ref) {
 /// Files under the folders only `--report` reads keep their old place: an
 /// `example/` app is an entry point, not a library to report dead files in —
 /// unless the root pubspec's `workspace:` lists it among the [members] (#79),
-/// or [apps] asks for it: `--deps` and `--where` name the app's own files,
-/// and its `package:` imports resolved to nothing there (#236).
+/// or [apps] asks for it: `--deps`, `--where` and `--affected` name the app's
+/// own files and tests, and its `package:` imports resolved to nothing there
+/// (#236, #259).
 Map<String, String> _subPackages(
   String currentPath,
   Iterable<String> scanned,

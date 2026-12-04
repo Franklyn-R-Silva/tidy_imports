@@ -2931,6 +2931,121 @@ part r'p.g.dart';
       );
     });
 
+    test('code after a directive on its line is not part of it (#256)', () {
+      // Read with the code after it, the directive never ended: the sort
+      // failed the file, and --report, --deps and --move lost it.
+      final result = sortImports([
+        "import 'package:z/z.dart'; import 'dart:io'; // why",
+        "import 'c.dart' as c; class X {}",
+      ], 'demo');
+
+      expect(result.unterminatedAt, isNull);
+      expect(result.sortedFile, '''
+// Dart imports:
+import 'dart:io'; // why
+
+// Package imports:
+import 'package:z/z.dart';
+
+// Project imports:
+import 'c.dart' as c;
+
+class X {}
+''');
+      for (final (directive, group) in [
+        ("import 'b.dart' if (dart.library.io) 'b_io.dart';", 'imports'),
+        ("export 'c.dart';", 'exports'),
+      ]) {
+        expect(
+          sortImports(['$directive void main() {}'], 'demo',
+                  options: const SortOptions(sortExports: true))
+              .sortedFile,
+          '// Project $group:\n$directive\n\nvoid main() {}\n',
+        );
+      }
+
+      expect(
+        directiveUris([
+          "import 'c.dart'; void main() => print('x.dart');",
+          "import 'a.dart' as a; import 'b.dart'; class X {}",
+          "export 'e.dart'; void f() {}",
+        ]),
+        ['c.dart', 'a.dart', 'b.dart', 'e.dart'],
+        reason: 'a string in the code after the `;` is no URI',
+      );
+      expect(onlyExports(["export 'a.dart'; void main() {}"]), isFalse);
+      expect(onlyExports(["export 'a.dart'; export 'b.dart';"]), isTrue);
+    });
+
+    test('a /* */ open after the ; keeps no code in the directive (#256)', () {
+      // Kept in the body, the code was sorted above `import 'c.dart';`.
+      expect(
+        sortImports([
+          "import 'c.dart';",
+          "import 'dart:io'; void g() {} /* open",
+          '  still comment',
+          '*/',
+        ], 'demo')
+            .sortedFile,
+        '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'c.dart';
+
+void g() {} /* open
+  still comment
+*/
+''',
+      );
+      expect(
+        sortImports([
+          "import 'c.dart';",
+          "import 'dart:io'; /* why",
+          '*/ void g() {}',
+        ], 'demo')
+            .sortedFile,
+        '''
+// Dart imports:
+import 'dart:io'; /* why
+*/
+
+// Project imports:
+import 'c.dart';
+
+void g() {}
+''',
+      );
+
+      expect(
+        directiveUris(["import 'a.dart'; var s = 'z.dart'; /* x", '*/']),
+        ['a.dart'],
+      );
+      expect(
+        directiveUris(["import 'a.dart'; /* x", "*/ var s = 'z.dart';"]),
+        ['a.dart'],
+      );
+      expect(onlyExports(["export 'a.dart'; void f() {} /* x", '*/']), isFalse);
+      expect(onlyExports(["export 'a.dart'; /* x", '*/ void f() {}']), isFalse);
+      expect(onlyExports(["export 'a.dart'; /* x", '*/']), isTrue);
+    });
+
+    test('an // ignore: over a split line covers each part (#256)', () {
+      expect(
+        sortImports([
+          '// ignore: unused_import',
+          "import 'b.dart'; import 'a.dart';",
+        ], 'demo')
+            .sortedFile,
+        '// Project imports:\n'
+        '// ignore: unused_import\n'
+        "import 'a.dart';\n"
+        '// ignore: unused_import\n'
+        "import 'b.dart';\n",
+      );
+    });
+
     test('a raw string ending in a backslash hides no comment (#214)', () {
       // The comment mask read `\` as an escape in a raw string too, so the
       // string stayed open: `// why (` was code with an open `(`, and `'//'`

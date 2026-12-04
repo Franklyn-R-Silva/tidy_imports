@@ -171,6 +171,9 @@ jobs:
   fails it instead of running no test. The default shell does not.
 - `xargs -r` runs nothing when no test is affected. In a Flutter app, use
   `flutter test`.
+- `--format=paths` names only the tests `dart test` can run from the root: the
+  root package's and its workspace members'. A warning names the folders of
+  the others, such as an `example/` app's, to run them there.
 
 ## Exit codes
 
@@ -231,14 +234,14 @@ dart run tidy_imports --exit-if-changed --format=json
 | `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, the config file `--doctor --apply` wrote. Not yet a file only `dart fix` changed under `--remove-unused` |
 | `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |
 | `skipped` | A sort, a check or a dry run: each file left alone, as `{"path", "reason"}`. The reason is `generated` |
-| `where` | `--where`: `{"path", "uri", "package", "member", "directive"}`. `uri` is `null` for a file outside every `lib/`, `member` is `null` for the root package, and `directive` is `null` unless a path came with `--from`. `changed` is empty |
+| `where` | `--where`: `{"path", "uri", "package", "member", "directive"}`. `uri` is `null` for a file outside every `lib/`, `member` is `null` for the root package, and `directive` is `null` without `--from`. `changed` is empty |
 | `moved` | `--move` and `--moves`: each file that moved, as `{"from", "to"}`, with the rename's `"diff"` under `--diff`. A folder lists every file in it. Empty when the move was refused |
 | `mismatches` | `--doctor`: one entry per key the configuration should change, `{"key", "found", "want", "fixable", "kind", "message"}`. `found` is the value the configuration reads as now, and `kind` is `fight` or `suggestion`, both fixable with `--apply`. A `conflict` between two lints has no key of ours to set: `key`, `found` and `want` are `null`, and `fixable` is `false` |
-| `deps` | `--deps`: one entry per path, `{"path", "imports", "packages", "importedBy", "tests", "cycle"}`, described in [the import graph](import-graph.md#one-file---deps). `changed` is empty |
+| `deps` | `--deps`: one entry per path, `{"path", "imports", "packages", "importers", "tests", "cycleFiles"}`, described in [the import graph](import-graph.md#one-file---deps). `changed` is empty |
 | `affected` | `--affected`: one entry per test, `{"path", "because", "through"}`, described in [the import graph](import-graph.md#the-tests-a-change-reaches---affected). Empty when no test is affected. `changed` is empty |
 | `map` | `--map`: the Markdown block, [described in the import graph](import-graph.md#a-map-of-the-project---map). `changed` holds the `--write` file when it changed or would change |
 | `warnings` | Each warning, as stderr says it without the `Warning:` label. Under `--doctor`, its notes and the problems reading `analysis_options.yaml` too |
-| `errors` | Each error, the same way. A file a check finds unsorted is not one: it is in `changed`, and `ok` is `false` |
+| `errors` | Each error, the same way. A file a check finds unsorted is not one: it is in `changed`, and `ok` is `false`. Nor is a map `--map --write --exit-if-changed` finds out of date |
 
 Paths are from the project root, with `/` on every platform. stderr does not
 change: warnings and errors still go there too, as under `--report --format`,

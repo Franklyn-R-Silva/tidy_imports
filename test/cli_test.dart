@@ -2965,7 +2965,11 @@ ignored_files:
 
       final run_ = run(['--exit-if-changed']);
       expect(run_.exitCode, 1);
-      expect(run_.stderr, contains('could not read /lib/main.dart'));
+      expect(run_.stderr,
+          contains('Error: /lib/main.dart: the directive on line 2'));
+      // The file was read: it is counted apart from those that were not.
+      expect(run_.stderr, contains('1 file(s) have a directive that never'));
+      expect(run_.stderr, isNot(contains('could not be read or written')));
       expect(run().exitCode, 1);
       expect(file.readAsStringSync(), typing);
     });
@@ -3647,6 +3651,22 @@ tidy_imports:
       expect(result.stdout, 'lib/core/user.dart  (demo)\n');
     });
 
+    test('a package: URI and --from give the directive too (#265)', () {
+      List<String> where(String query, [List<String> more = const []]) =>
+          ['--where', query, '--from', 'lib/features/auth/login.dart', ...more];
+
+      final result = run(where('package:demo/core/user.dart'));
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, "import '../../core/user.dart';\n");
+      // A URI written in the file names it, with the directive in JSON.
+      final json = jsonDecode(
+          run(where('../../core/user.dart', ['--format=json'])).stdout
+              as String) as Map;
+      expect(json['where'],
+          containsPair('directive', "import '../../core/user.dart';"));
+    });
+
     test('a path is answered with its package: URI', () {
       expect(run(['--where', 'lib/core/user.dart']).stdout,
           'package:demo/core/user.dart  (demo)\n');
@@ -3718,6 +3738,27 @@ tidy_imports:
           "import '../user.dart';\n");
       expect(
           run(where(['--ignore-config'])).stdout, "import '../user.dart';\n");
+    });
+
+    test('a problem in that config is said, as a sort says it (#269)', () {
+      write('packages/core/pubspec.yaml',
+          'name: shop_core\ntidy_imports:\n  no_such_key: true\n');
+      final args = [
+        '--where',
+        'lib/core/user.dart',
+        '--from',
+        'packages/core/lib/src/cart/cart.dart',
+      ];
+
+      final warned = run(args);
+      expect(warned.exitCode, 0, reason: '${warned.stderr}');
+      expect(warned.stderr,
+          contains('Warning: packages/core: unknown option `no_such_key`'));
+
+      final strict = run([...args, '--strict-config']);
+      expect(strict.exitCode, 1);
+      expect(strict.stdout, isEmpty);
+      expect(strict.stderr, contains('Refusing to run under --strict-config'));
     });
 
     test('with no import between the two folders, the project decides', () {
@@ -4120,20 +4161,20 @@ lib/core/session.dart
       // none, session imports shared_preferences.
       expect(deps(['--format=json'])['packages'], isEmpty);
       expect(deps(['--format=json', '--depth=2'])['packages'],
-          ['package:shared_preferences']);
+          ['shared_preferences']);
       expect(deps(['--format=json', '--depth=all']), {
         'path': 'lib/features/auth/login.dart',
         'imports': ['lib/core/api_client.dart', 'lib/core/session.dart'],
-        'packages': ['package:shared_preferences'],
-        'importedBy': [
+        'packages': ['shared_preferences'],
+        'importers': [
           'lib/main.dart',
           'test/auth/login_test.dart',
           'test/helpers/fakes.dart',
         ],
         'tests': ['test/auth/login_test.dart'],
-        'cycle': null,
+        'cycleFiles': null,
       });
-      expect(deps(['--format=json', '--depth=2'])['importedBy'], [
+      expect(deps(['--format=json', '--depth=2'])['importers'], [
         'lib/main.dart',
         'test/auth/login_test.dart',
         'test/helpers/fakes.dart'
@@ -4155,10 +4196,10 @@ lib/core/session.dart
       expect(json['changed'], isEmpty);
       expect(json.containsKey('unchanged'), isFalse);
       final [session, main] = json['deps'] as List;
-      expect(session['cycle'],
+      expect(session['cycleFiles'],
           ['lib/core/api_client.dart', 'lib/core/session.dart']);
       expect(main['path'], 'lib/main.dart');
-      expect(main['importedBy'], isEmpty);
+      expect(main['importers'], isEmpty);
     });
 
     test("an example/ app's own package: imports resolve (#236)", () {
@@ -4180,7 +4221,7 @@ lib/core/session.dart
       final [main, widgets] = json['deps'] as List;
       expect(main['imports'], ['example/lib/widgets.dart', 'lib/main.dart']);
       expect(main['packages'], isEmpty);
-      expect(widgets['importedBy'],
+      expect(widgets['importers'],
           ['example/lib/main.dart', 'example/test/widgets_test.dart']);
       expect(widgets['tests'], ['example/test/widgets_test.dart']);
 
@@ -4199,6 +4240,17 @@ lib/core/session.dart
           result.stderr,
           startsWith('Error: lib/core/nope.dart is not a Dart file in the '
               'import graph.'));
+    });
+
+    test('a package: URI names its file, as for --where (#266)', () {
+      final result =
+          run(['--deps', 'package:demo/core/session.dart', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect((json['deps'] as List).single['path'], 'lib/core/session.dart');
+      expect(run(['--deps', 'package:demo/nope.dart']).stderr,
+          contains('package:demo/nope.dart is not a Dart file in the import'));
     });
 
     for (final (args, error) in [
@@ -4269,11 +4321,22 @@ lib/core/session.dart
           'test/main_test.dart\n');
 
       write('lib/unused.dart', '');
-      for (final format in ['text', 'paths']) {
-        final none = run(['--affected', 'lib/unused.dart', '--format=$format']);
-        expect(none.exitCode, 0, reason: '${none.stderr}');
-        expect(none.stdout, isEmpty, reason: format);
-      }
+      final none = run(['--affected', 'lib/unused.dart', '--format=paths']);
+      expect(none.exitCode, 0, reason: '${none.stderr}');
+      expect(none.stdout, isEmpty);
+      // The text says it found none (#271).
+      final text = run(['--affected', 'lib/unused.dart']);
+      expect(text.exitCode, 0, reason: '${text.stderr}');
+      expect(text.stdout, '1 changed file → 0 of 4 tests\n');
+    });
+
+    test('a package: URI names its file, as for --where (#266)', () {
+      expect(affected(['package:demo/core/session.dart']),
+          affected(['lib/core/session.dart']));
+      final result = run(['--affected', 'package:demo/nope.dart']);
+      expect(result.exitCode, 1);
+      expect(result.stderr,
+          contains('package:demo/nope.dart is not a file in the project.'));
     });
 
     test('answers in the --format=json envelope', () {
@@ -4383,6 +4446,65 @@ lib/core/session.dart
           'packages/core/test/core_test.dart'
         ], reason: file);
       }
+    });
+
+    test("an example/ app's tests count, as --deps lists them (#259)", () {
+      write('example/pubspec.yaml', 'name: demo_example\n');
+      write('example/lib/widgets.dart', 'class Widgets {}\n');
+      write('example/test/widgets_test.dart',
+          "import 'package:demo_example/widgets.dart';\n");
+
+      expect(affected(['example/lib/widgets.dart']), [
+        {
+          'path': 'example/test/widgets_test.dart',
+          'because': 'example/lib/widgets.dart',
+          'through': <String>[],
+        },
+      ]);
+    });
+
+    test('--format=paths names only the tests the root runs (#295)', () {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\nworkspace:\n  - packages/core\n');
+      // A workspace member, a package outside the workspace and an example/
+      // app, each with a test that reaches session.
+      for (final (dir, name) in [
+        ('packages/core', 'core'),
+        ('packages/other', 'other'),
+        ('example', 'demo_example'),
+      ]) {
+        write('$dir/pubspec.yaml', 'name: $name\n');
+        write('$dir/lib/$name.dart',
+            "import 'package:demo/core/session.dart';\n");
+        write('$dir/test/${name}_test.dart',
+            "import 'package:$name/$name.dart';\n");
+      }
+
+      final result =
+          run(['--affected', 'lib/core/session.dart', '--format=paths']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stdout,
+          'packages/core/test/core_test.dart\n'
+          'test/auth/login_test.dart\n'
+          'test/core/session_test.dart\n'
+          'test/main_test.dart\n');
+      expect(
+          result.stderr,
+          'Warning: left out 2 affected tests of other packages, which dart '
+          'test cannot run from here. Run them inside example, '
+          'packages/other.\n');
+      // The text and the JSON still name them, with the reason.
+      expect(
+          [
+            for (final entry in affected(['lib/core/session.dart']))
+              (entry as Map)['path'],
+          ],
+          containsAll([
+            'example/test/demo_example_test.dart',
+            'packages/other/test/other_test.dart'
+          ]));
     });
 
     for (final (args, error) in [
@@ -4567,6 +4689,23 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
           '# Agents\n\nRead this first.\n\n${map}After.\n');
     });
 
+    test('--write - prints the map, and makes no file named - (#277)', () {
+      final result = run(['--map', '--write', '-']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, map);
+      expect(File('${temp.path}/-').existsSync(), isFalse);
+    });
+
+    test('the JSON names the --write file from the project root (#275)', () {
+      final result = run(['--map', '--write', './AGENTS.md', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect((jsonDecode(result.stdout as String) as Map)['changed'], [
+        {'path': 'AGENTS.md'}
+      ]);
+    });
+
     test('--write creates the file, and keeps a CRLF file in CRLF', () {
       Directory('${temp.path}/docs').createSync();
       expect(run(['--map', '--write', 'docs/map.md']).exitCode, 0);
@@ -4605,6 +4744,9 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
       ]);
       expect(json['map'], contains('| lib/core | 3 | — | 0.00 |'));
       expect(json.containsKey('unchanged'), isFalse);
+      // A finding, as an unsorted file is, not an error (#276).
+      expect(json['errors'], isEmpty);
+      expect(stale.stderr, contains('the map in AGENTS.md is out of date'));
     });
 
     test('a file with one marker and not the other is left alone', () {
@@ -4627,9 +4769,41 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
       expect(agents.readAsStringSync(), '$prose\n$map');
     });
 
+    test('names the packages --where names, an example/ app too (#259)', () {
+      write('example/pubspec.yaml', 'name: demo_example\n');
+      write('example/lib/main.dart', 'void main() {}\n');
+
+      final result = run(['--map']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stdout,
+          contains('Packages: `demo` at `.`, `demo_example` at `example`\n'
+              'Entry points: `example/lib/main.dart`, `lib/main.dart`\n'));
+      // The counts are still those of --report.
+      expect(result.stdout, contains('Health: 1 cycle · 2 dead files · '));
+    });
+
+    test('leaves out a package under a test folder, a fixture (#273)', () {
+      write('test/fixtures/app/pubspec.yaml', 'name: fx\n');
+      write('test/fixtures/app/lib/main.dart', 'void main() {}\n');
+
+      final result = run(['--map']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stdout,
+          contains('Packages: `demo` at `.`\n'
+              'Entry points: `lib/main.dart`\n'));
+    });
+
     for (final (args, error) in [
       (['--write', 'AGENTS.md'], '--write says where --map writes the map'),
       (['--map', '--exit-if-changed'], 'so it needs --write <file>'),
+      (
+        ['--map', '--write', '-', '--exit-if-changed'],
+        'so it needs --write <file>'
+      ),
       (['--map', 'lib/main.dart'], 'does not take a file argument'),
       (['--map', '--report'], 'does not take --report'),
       (['--map', '--dry-run'], 'does not take --dry-run'),
