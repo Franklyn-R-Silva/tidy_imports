@@ -35,7 +35,8 @@ class SortOptions {
   final bool noBlankLines;
 
   /// Extra groups between the package and project groups, each holding the
-  /// imports whose URI starts with its pattern.
+  /// imports whose directive contains its pattern. The first tier that
+  /// matches wins.
   final List<CustomTier> customTiers;
 
   /// Whether the project group is split by folder.
