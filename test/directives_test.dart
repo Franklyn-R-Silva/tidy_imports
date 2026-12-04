@@ -1017,6 +1017,35 @@ void main() {}
       }
     });
 
+    test('a file comment above a plain one between imports goes above (#210)',
+        () {
+      for (final (above, below) in [
+        (['/// Docs the next thing.'], ['// TODO: drop b.']),
+        (['// ignore_for_file: x'], ['// a note']),
+        (['/// One.', '/** Two. */'], ['/* note */', '// note']),
+      ]) {
+        final result = sortImports([
+          "import 'package:b/b.dart';",
+          above.first,
+          below.first,
+          ...above.skip(1),
+          ...below.skip(1),
+          "import 'dart:io';",
+          '',
+          'class A {}',
+        ], 'demo', false, false, false);
+
+        expect(
+          result.sortedFile,
+          '${above.join('\n')}\n\n'
+          "// Dart imports:\nimport 'dart:io';\n\n"
+          "// Package imports:\nimport 'package:b/b.dart';\n\n"
+          '${below.join('\n')}\n\nclass A {}\n',
+          reason: '$above $below',
+        );
+      }
+    });
+
     test('a /* */ between imports is never cut at a doc-like line (#208)', () {
       for (final comment in [
         ['/* Back when we used x:', '// ignore_for_file: y */'],

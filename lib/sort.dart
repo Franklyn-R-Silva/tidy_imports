@@ -413,14 +413,14 @@ ImportSortData sortImports(
         if (uri != null) {
           // Written back at column 0, as `dart format` writes it (#148).
           body[0] = body[0].trimLeft();
-          // A doc comment or an `// ignore_for_file:` right above it
-          // belongs to no directive. Left below the block, the doc comment
+          // A doc comment or an `// ignore_for_file:` above it, past any
+          // plain comment, belongs to no directive. Left below the block, the doc comment
           // documented the first declaration (#164): it goes above the
           // block, with the file's own comments.
           final at = beforeLines.length;
           // Last first, each inserted at [at]: removing a later run leaves
           // the indices of the earlier ones as they were (#193).
-          for (final run in _fileCommentsAtEnd(afterLines, gapStart)) {
+          for (final run in _fileComments(afterLines, gapStart)) {
             beforeLines.insertAll(at, afterLines.sublist(run.$1, run.$2));
             afterLines.removeRange(run.$1, run.$2);
           }
@@ -885,9 +885,8 @@ bool _isFileComment(String line) {
 }
 
 /// The runs of [lines], from [from] on, that are file comments
-/// ([_isFileComment], a `/** */` whole), with only blank lines after them, as
-/// `(start, end)` ranges, last first.
-List<(int, int)> _fileCommentsAtEnd(List<String> lines, int from) {
+/// ([_isFileComment], a `/** */` whole), as `(start, end)` ranges, last first.
+List<(int, int)> _fileComments(List<String> lines, int from) {
   // Whether each line begins inside a `/* */`. Such a line is that comment's
   // text: read as a file comment, it was cut out of it and the `/*` was left
   // open below the block (#208).
@@ -911,8 +910,9 @@ List<(int, int)> _fileCommentsAtEnd(List<String> lines, int from) {
     while (start > from && inComment[start - from]) {
       start--;
     }
-    if (!_isFileComment(lines[start])) break;
-    runs.add((start, end));
+    // A plain comment under a file comment stays below the block. Stopping
+    // there left the file comment below too, on the first declaration (#210).
+    if (_isFileComment(lines[start])) runs.add((start, end));
     end = start;
   }
   return runs;
