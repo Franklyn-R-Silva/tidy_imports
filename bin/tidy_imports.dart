@@ -83,7 +83,8 @@ Future<void> main(List<String> args) async {
     ..addFlag('affected', negatable: false)
     ..addOption('since', valueHelp: 'git-ref')
     ..addFlag('map', negatable: false)
-    ..addOption('write', valueHelp: 'file');
+    ..addOption('write', valueHelp: 'file')
+    ..addFlag('mcp', negatable: false);
 
   // A typo in a flag is the same kind of mistake as a typo in a file pattern,
   // and used to be the one that printed a stack trace: `ArgParserException`
@@ -103,6 +104,18 @@ Future<void> main(List<String> args) async {
 
   if (argResults['version'] == true) {
     local_args.outputVersion();
+  }
+
+  // An MCP server on stdio (#142). Each tool call says what to run, so it
+  // takes nothing else.
+  if (argResults['mcp'] == true) {
+    if (args.length > 1) {
+      _error('--mcp serves the other modes as tools, so it takes no other '
+          'option.');
+      exit(1);
+    }
+    await _mcp();
+    exit(0);
   }
 
   // Under --format=json a run answers in one document on stdout (#135), set
@@ -366,6 +379,13 @@ Future<void> main(List<String> args) async {
   if (since != null && !affected) {
     _error('--since says which changes --affected looks at, so it only works '
         'with --affected.');
+    exit(1);
+  }
+  // No ref starts with `-`, and git would read one that does as an option:
+  // `--since` comes from an MCP client too (#142).
+  if (since != null && since.startsWith('-')) {
+    _error('--since takes a git ref, and "$since" starts with "-", which git '
+        'would read as an option.');
     exit(1);
   }
   if (affected) {
@@ -3606,4 +3626,365 @@ Map<String, String> _packageDirs(String currentPath) {
   } on Object {
     return const {};
   }
+}
+
+/// A tool `--mcp` serves: what it does, its arguments as JSON Schema
+/// properties, which of them are required, whether it writes files, and the
+/// command line its arguments make.
+typedef _Tool = ({
+  String description,
+  Map<String, Object> properties,
+  List<String> required,
+  bool writes,
+  List<String> Function(Map<Object?, Object?> arguments) args,
+});
+
+/// The tools of `--mcp` (#142), one per mode: each runs this program again
+/// with `--format=json`, so its result is the document that mode prints, from
+/// a fresh read of the config and the files. Positional arguments follow
+/// `--`, so a path an agent passes is never read as a flag.
+final _tools = <String, _Tool>{
+  'sort_imports': (
+    description: 'Sort the imports of the given Dart files, or of the whole '
+        'project when none is given, and write them. Returns the JSON '
+        'document of the run: the files changed, the warnings and the errors.',
+    properties: {
+      'files': _pathsSchema('Dart files or regular expressions, from the '
+          'project root. None sorts the whole project.'),
+    },
+    required: [],
+    writes: true,
+    args: (a) => ['--', ..._strings(a, 'files')],
+  ),
+  'check_imports': (
+    description: 'Check that the imports of the given Dart files, or of the '
+        'whole project, are sorted, and write nothing. Returns the JSON '
+        'document of --exit-if-changed --diff: each file that needs sorting, '
+        'with its diff. isError is true when one does.',
+    properties: {
+      'files': _pathsSchema('Dart files or regular expressions, from the '
+          'project root. None checks the whole project.'),
+    },
+    required: [],
+    writes: false,
+    args: (a) => ['--exit-if-changed', '--diff', '--', ..._strings(a, 'files')],
+  ),
+  'import_report': (
+    description: 'Read the project\'s import graph: import cycles, imports a '
+        'forbidden_imports rule forbids, files no entry point reaches, '
+        'dependencies nothing imports or only tests import, the most imported '
+        'files and how the features couple. Writes nothing. Returns the JSON '
+        'document of --report.',
+    properties: {
+      'patterns': _pathsSchema('Regular expressions on the path from the '
+          'project root that narrow what is reported. None reports the whole '
+          'project.'),
+    },
+    required: [],
+    writes: false,
+    args: (a) => ['--report', '--', ..._strings(a, 'patterns')],
+  ),
+  'file_deps': (
+    description: 'For each Dart file: the project files and packages it '
+        'imports, the files that import it, the tests that reach it at any '
+        'depth, and the import cycle it is in. Use it before changing or '
+        'deleting a file. Writes nothing.',
+    properties: {
+      'paths': _pathsSchema('Dart files, from the project root.'),
+      'depth': {
+        'type': 'string',
+        'description': 'How many steps to follow imports and importers: a '
+            'whole number, or "all". Default 1.',
+      },
+    },
+    required: ['paths'],
+    writes: false,
+    args: (a) => [
+          '--deps',
+          if (_string(a, 'depth') case final depth?) '--depth=$depth',
+          '--',
+          ..._strings(a, 'paths'),
+        ],
+  ),
+  'where': (
+    description: 'Find the project file a package: URI names, with its '
+        'package, or the package: URI of a path. Given a path and "from", '
+        'the import line "from" needs to reach it, relative or package: as the '
+        'project writes them. Writes nothing.',
+    properties: {
+      'query': {
+        'type': 'string',
+        'description': 'A package: URI, or a path from the project root.',
+      },
+      'from': {
+        'type': 'string',
+        'description': 'The Dart file the import goes in, from the project '
+            'root.',
+      },
+    },
+    required: ['query'],
+    writes: false,
+    args: (a) => [
+          '--where=${_string(a, 'query', required: true)}',
+          if (_string(a, 'from') case final from?) '--from=$from',
+        ],
+  ),
+  'project_map': (
+    description: 'A short Markdown map of the project: its packages, entry '
+        'points, features and what each imports, the most imported files, '
+        'the forbidden_imports rules and the count of import cycles, dead '
+        'files and forbidden imports. Read it before working on an unfamiliar '
+        'project. Writes nothing. Returns the JSON document of --map, the '
+        'Markdown under "map".',
+    properties: {},
+    required: [],
+    writes: false,
+    args: (a) => ['--map'],
+  ),
+  'affected_tests': (
+    description: 'The tests that reach the changed files through the import '
+        'graph, each with the reason: the tests to run after a change. Give '
+        'the changed files, or "since" to read them from git. Writes nothing.',
+    properties: {
+      'files': _pathsSchema('The changed files, from the project root.'),
+      'since': {
+        'type': 'string',
+        'description': 'A git ref: the files changed since the commit it and '
+            'HEAD share, uncommitted and untracked ones included. Instead of '
+            '"files".',
+      },
+    },
+    required: [],
+    writes: false,
+    args: (a) => [
+          '--affected',
+          if (_string(a, 'since') case final since?) '--since=$since',
+          '--',
+          ..._strings(a, 'files'),
+        ],
+  ),
+  'move_files': (
+    description: 'Move a Dart file or a folder and rewrite every import, '
+        'export and part that points at a moved file, then sort the files it '
+        'touched. Use it instead of mv or git mv, which leave those imports '
+        'broken. It refuses a move that adds an import cycle or breaks a '
+        'forbidden_imports rule. dry_run (the default) writes nothing and '
+        'returns the diff; call it again with dry_run false to move.',
+    properties: {
+      'from': {
+        'type': 'string',
+        'description': 'The Dart file or the folder to move, from the project '
+            'root.',
+      },
+      'to': {
+        'type': 'string',
+        'description': 'Where it goes, from the project root: a .dart path '
+            'for a file, a folder path for a folder.',
+      },
+      'dry_run': {
+        'type': 'boolean',
+        'description': 'Write nothing and return the diff. Default true.',
+      },
+    },
+    required: ['from', 'to'],
+    writes: true,
+    args: (a) => [
+          '--move',
+          if (a['dry_run'] != false) ...['--dry-run', '--diff'],
+          '--',
+          _string(a, 'from', required: true)!,
+          _string(a, 'to', required: true)!,
+        ],
+  ),
+};
+
+/// A JSON Schema for a list of paths, described by [description].
+Map<String, Object> _pathsSchema(String description) => {
+      'type': 'array',
+      'items': {'type': 'string'},
+      'description': description,
+    };
+
+/// The list of strings under [key] in a tool's [arguments], empty when it is
+/// missing. Anything else is a FormatException, which the server answers as
+/// invalid params.
+List<String> _strings(Map<Object?, Object?> arguments, String key) =>
+    switch (arguments[key]) {
+      null => const [],
+      final List<Object?> list when list.every((e) => e is String) =>
+        list.cast<String>(),
+      _ => throw FormatException('"$key" must be a list of strings.'),
+    };
+
+/// The string under [key] in a tool's [arguments], or null when it is
+/// missing and not [required].
+String? _string(Map<Object?, Object?> arguments, String key,
+        {bool required = false}) =>
+    switch (arguments[key]) {
+      final String value => value,
+      null when !required => null,
+      _ => throw FormatException('"$key" must be a string.'),
+    };
+
+/// `--mcp`: an MCP server on stdin and stdout, JSON-RPC 2.0 with one message
+/// per line (#142). It answers `initialize`, `ping`, `tools/list` and
+/// `tools/call`, ignores notifications, and answers any other method with an
+/// error. Only protocol messages go to stdout; the modes' stderr goes to
+/// stderr. Returns when stdin closes.
+Future<void> _mcp() async {
+  // Bytes, so the protocol is UTF-8 whatever the console's code page is.
+  void send(Object? id, String key, Object value) => io.stdout.add(
+      utf8.encode('${jsonEncode({'jsonrpc': '2.0', 'id': id, key: value})}\n'));
+
+  // A byte that is not UTF-8 is a parse error, not the end of the server.
+  final lines = stdin
+      .transform(const Utf8Decoder(allowMalformed: true))
+      .transform(const LineSplitter());
+  await for (final line in lines) {
+    if (line.trim().isEmpty) continue;
+    final Object? message;
+    try {
+      message = jsonDecode(line);
+    } on FormatException {
+      send(null, 'error', {'code': -32700, 'message': 'Parse error.'});
+      continue;
+    }
+    // An id is a string or a number; MCP forbids null. Any other is not
+    // echoed: one nested deep enough overflowed the stack writing it back.
+    final id = message is Map ? message['id'] : null;
+    final validId = id is String || id is num;
+    // A response (a result or an error) to nothing we asked gets no answer.
+    if (message is Map &&
+        message['method'] == null &&
+        (message.containsKey('result') || message.containsKey('error'))) {
+      continue;
+    }
+    if (message is! Map ||
+        message['jsonrpc'] != '2.0' ||
+        message['method'] is! String ||
+        message.containsKey('id') && !validId) {
+      send(validId ? id : null, 'error',
+          {'code': -32600, 'message': 'Invalid request.'});
+      continue;
+    }
+    // A notification, notifications/initialized among them, gets no answer.
+    if (!message.containsKey('id')) continue;
+    final params = message['params'] is Map ? message['params'] as Map : {};
+
+    final Object? result;
+    try {
+      result = switch (message['method']) {
+        'initialize' => {
+            // The tools are the same in every version before the stateless
+            // one, so the client's is kept when it is one of them. 2025-03-26
+            // is not: it requires batches, which this server does not read.
+            'protocolVersion': const [
+              '2024-11-05',
+              '2025-06-18',
+              '2025-11-25',
+            ].contains(params['protocolVersion'])
+                ? params['protocolVersion']
+                : '2025-11-25',
+            'capabilities': {'tools': <String, Object>{}},
+            'serverInfo': {
+              'name': version.packageName,
+              'version': version.packageVersion,
+            },
+          },
+        'ping' => <String, Object>{},
+        'tools/list' => {
+            'tools': [
+              for (final MapEntry(key: name, value: tool) in _tools.entries)
+                {
+                  'name': name,
+                  'description': tool.description,
+                  'inputSchema': {
+                    'type': 'object',
+                    'properties': tool.properties,
+                    'required': tool.required,
+                  },
+                  'annotations': {
+                    'readOnlyHint': !tool.writes,
+                    if (tool.writes) 'destructiveHint': true,
+                  },
+                },
+            ],
+          },
+        'tools/call' => await _callTool(params),
+        _ => null,
+      };
+    } on FormatException catch (e) {
+      send(id, 'error', {'code': -32602, 'message': e.message});
+      continue;
+    }
+    if (result == null) {
+      send(id, 'error', {
+        'code': -32601,
+        'message': 'Method not found: ${message['method']}.',
+      });
+    } else {
+      send(id, 'result', result);
+    }
+  }
+}
+
+/// Runs the tool [params] names with its arguments: this program again, in
+/// the folder the server started in, with `--format=json`. The result is the
+/// document it printed, and `isError` says it exited non-zero.
+Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
+  final name = params['name'];
+  final tool = _tools[name];
+  // Only a string is written back: a list nested deep enough overflowed the
+  // stack turning it into text.
+  if (tool == null) {
+    throw FormatException(name is String
+        ? 'Unknown tool: $name.'
+        : '"name" must be the name of a tool.');
+  }
+  final arguments = params['arguments'] ?? {};
+  if (arguments is! Map) {
+    throw const FormatException('"arguments" must be an object.');
+  }
+  Map<String, Object> answer(String text, {required bool isError}) => {
+        'content': [
+          {'type': 'text', 'text': text},
+        ],
+        'isError': isError,
+      };
+  // A bad argument is the model's to fix, so it gets the sentence (MCP
+  // 2025-11-25, tool execution errors).
+  final List<String> args;
+  try {
+    args = tool.args(arguments);
+  } on FormatException catch (e) {
+    return answer(e.message, isError: true);
+  }
+
+  // On the VM the script runs again under it; a compiled binary is the
+  // program itself.
+  final onVm = _dartExecutable() != 'dart';
+  final ProcessResult result;
+  try {
+    result = await Process.run(
+      Platform.resolvedExecutable,
+      [
+        if (onVm) ...[
+          ...Platform.executableArguments,
+          Platform.script.toFilePath()
+        ],
+        '--format=json',
+        ...args,
+      ],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+  } on ProcessException catch (e) {
+    // The program was replaced or removed under a long-running server, or
+    // the arguments are past what the system passes to a process.
+    return answer('could not run tidy_imports: ${e.message}', isError: true);
+  }
+  stderr.write(result.stderr);
+  final out = '${result.stdout}'.trim();
+  return answer(out.isEmpty ? '${result.stderr}'.trim() : out,
+      isError: result.exitCode != 0);
 }

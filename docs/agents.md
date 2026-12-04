@@ -53,6 +53,21 @@ same file, between two marker lines: packages, entry points, features and the
 most imported files. Add `--exit-if-changed` in CI to fail when it is out of
 date.
 
+## As MCP tools
+
+An agent that speaks the Model Context Protocol can call tidy_imports as
+tools instead of through a shell: `sort_imports`, `check_imports`,
+`import_report`, `file_deps`, `where`, `project_map`, `affected_tests` and
+`move_files`.
+In Claude Code:
+
+```sh
+claude mcp add tidy_imports -- dart run tidy_imports --mcp
+```
+
+The other clients, and what each tool runs, are in
+[an MCP server](ci.md#an-mcp-server---mcp).
+
 ## Sort every file the agent writes
 
 A hook runs a command after each tool call, so the agent never has to
