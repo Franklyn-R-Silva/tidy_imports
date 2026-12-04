@@ -415,7 +415,9 @@ ImportSortData sortImports(
           // documented the first declaration (#164): it goes above the
           // block, with the file's own comments.
           final at = beforeLines.length;
-          for (final run in _fileCommentsAtEnd(afterLines).reversed) {
+          // Last first, each inserted at [at]: removing a later run leaves
+          // the indices of the earlier ones as they were (#193).
+          for (final run in _fileCommentsAtEnd(afterLines)) {
             beforeLines.insertAll(at, afterLines.sublist(run.$1, run.$2));
             afterLines.removeRange(run.$1, run.$2);
           }

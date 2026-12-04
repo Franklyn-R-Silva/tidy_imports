@@ -992,6 +992,31 @@ void main() {}
           endsWith('/// Documents f.\nvoid f() {} /* why */\n'));
     });
 
+    test('several file comments between imports go above, in order (#193)', () {
+      for (final above in [
+        ['// ignore_for_file: a', '// ignore_for_file: b'],
+        ['/// One.', '/// Two.', ''],
+        ['/// One.', '', '/**', ' * Two.', ' */', '// ignore_for_file: c'],
+      ]) {
+        final result = sortImports([
+          "import 'package:b/b.dart';",
+          ...above,
+          "import 'dart:io';",
+          '',
+          'class Api {}',
+        ], 'demo', false, false, false);
+
+        expect(
+          result.sortedFile,
+          '${above.where((line) => line.isNotEmpty).join('\n')}\n\n'
+          "// Dart imports:\nimport 'dart:io';\n\n"
+          "// Package imports:\nimport 'package:b/b.dart';\n\n"
+          'class Api {}\n',
+          reason: '$above',
+        );
+      }
+    });
+
     test('a // comment never opens a block comment', () {
       final lines = [
         '// mind the /* in this sentence',
