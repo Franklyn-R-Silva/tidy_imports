@@ -2,8 +2,7 @@
 
 `tidy_imports` already parses every directive in your project on every run.
 Those directives *are* a dependency graph — `--report` says what it shows. It
-sorts nothing and writes nothing. Here, on a project whose config sets
-[`shared_folder: lib/core`](#files-in-another-features-folder):
+sorts nothing and writes nothing. Here, on a small app:
 
 ```sh
 dart run tidy_imports --report --feature-depth=2
@@ -23,9 +22,6 @@ dart run tidy_imports --report --feature-depth=2
 ┃  ✖ 1 package imported under lib/, bin/ or hook/ but declared only in dev_dependencies:
 ┃     mocktail — lib/features/home/home_page.dart
 ┃     (it builds here, where dev dependencies resolve; nobody who depends on this package can — move it to dependencies)
-┃  ! 1 file lives in another feature's code:
-┃     lib/features/auth/login_page.dart   only home uses it
-┃       dart run tidy_imports --move lib/features/auth/login_page.dart lib/features/home/login_page.dart
 ┃  Most imported:
 ┃     4  lib/core/theme.dart
 ┃     3  lib/core/api_client.dart
@@ -50,7 +46,7 @@ dart run tidy_imports --report --feature-depth=2
 ┃     lib/features/home → lib/core  (2 imports)
 ┃     lib → lib/core  (1 import)
 ┃     lib → lib/features/home  (1 import)
-┗━━ • 4 findings, 2 warnings
+┗━━ • 4 findings, 1 warning
 ```
 
 Cycles, [forbidden imports](#imports-a-rule-forbids), dead files and dev-only
@@ -141,15 +137,28 @@ both warnings:
 
 When a file already sits at that path, or an earlier line of the report moves
 another file there, the file is only named too: `--move` never writes over a
-file.
+file. So is a file whose path there is outside its own `lib/`, such as a
+workspace member's file and the root's `shared_folder`: the move would break
+the member's imports.
 
-Only importers inside a feature count: a test, `lib/main.dart` or another
-file directly in `lib/` uses a file wherever it is. There is no minimum number
-of importers. Never named: entry points (and so a library package's public
-files), files outside every feature, generated files, `ignored_files`, a
-barrel that only exports, and a file whose move would add an import a
+Only importers inside a feature of the file's own `lib/` count: a test,
+`lib/main.dart` or another file directly in `lib/` uses a file wherever it
+is, and another package uses it as that package's API. There is no minimum
+number of importers. Never named: entry points (and so a library package's
+public files), files outside every feature, generated files, `ignored_files`,
+a barrel that only exports, and a file whose move would add an import a
 [`forbidden_imports`](#imports-a-rule-forbids) rule forbids. A part stays with
-its owner, which imports it from its own feature.
+its owner, which imports it from its own feature. A file that owns parts, such
+as a freezed or json_serializable model, is never named either: build_runner
+writes the parts next to it, and `--move` takes the file alone.
+
+A file that imports files of two or more other features of its own package,
+such as a router or a DI file, wires features together. The shared folder
+and other packages do not count as features here. Such a file says nothing
+about where they belong, so a file is named only when the rule holds both
+with and without such importers: a page that only the router imports stays
+where it is, and so does one that the router and a single other page import.
+In the file's own feature, such an importer still keeps the file there.
 
 Nor is a file in an import cycle with files of the folder it would move into.
 Two pages in two features that import each other are each the other's only
@@ -367,7 +376,7 @@ dart run tidy_imports --report --format=json > imports.json
   "misplaced": [{
     "path": "lib/features/cart/promo_banner.dart",
     "rule": "elsewhere",           // or "shared"
-    "suggestedPath": "lib/features/checkout/promo_banner.dart",  // null: shared with no shared_folder, or the path is taken
+    "suggestedPath": "lib/features/checkout/promo_banner.dart",  // null: shared with no shared_folder, the path is taken, or outside its lib/
     "importers": ["lib/features/checkout/checkout_page.dart"]
   }],
   "metrics": {
