@@ -3357,7 +3357,8 @@ int _move(
 
 /// The `<from> <to>` pairs `--moves` reads from the file at [arg], or from
 /// stdin for `-`: one pair a line, split on spaces, with blank lines and `#`
-/// comments skipped (#140).
+/// comments skipped (#140). A line `--report` prints,
+/// `┃ dart run tidy_imports --move <from> <to>`, is read as its pair (#285).
 ///
 /// shortcut: a path with a space in it cannot be written; read quoted paths
 /// when someone needs one.
@@ -3383,8 +3384,10 @@ List<(String, String)> _readMoves(String arg) {
     exit(1);
   }
   final pairs = <(String, String)>[];
+  final printed = RegExp(r'^[\s┃]*(?:dart run tidy_imports --move(?=\s))?');
   for (final (index, line) in lines.indexed) {
     final words = line
+        .replaceFirst(printed, '')
         .trim()
         .split(RegExp(r'\s+'))
         .takeWhile((word) => !word.startsWith('#'))
@@ -3392,8 +3395,9 @@ List<(String, String)> _readMoves(String arg) {
         .toList();
     if (words.isEmpty) continue;
     if (words.length != 2) {
-      _error('$name:${index + 1} holds ${_plural(words.length, 'path')}, and '
-          'a --moves line holds two, <from> and <to>.');
+      _error('$name:${index + 1} holds ${_plural(words.length, 'word')}, and a '
+          '--moves line holds two paths split by spaces, <from> <to>: '
+          '${words.join(' ')}');
       exit(1);
     }
     pairs.add((words.first, words.last));

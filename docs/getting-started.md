@@ -231,7 +231,9 @@ dart run tidy_imports --moves moves.txt    # or --moves - to read stdin
 ```
 
 One `<from> <to>` pair a line, split on spaces, so a path cannot hold one.
-Blank lines and `#` comments are skipped. A pair is a file or a folder, as for
+Blank lines and `#` comments are skipped. A line as `--report` prints it,
+`┃       dart run tidy_imports --move <from> <to>`, is read as its pair, so the
+report's suggestions can be pasted in as they are. A pair is a file or a folder, as for
 `--move`. The run reads the project once and plans every move before it
 writes. Two moved files that import each other are rewritten once, straight
 to their new paths. Every check above covers the whole batch: one refused pair

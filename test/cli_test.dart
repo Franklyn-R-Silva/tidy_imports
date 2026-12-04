@@ -3466,7 +3466,11 @@ tidy_imports:
           '# cart -> checkout\n'
               'lib/cart/promo.dart   lib/checkout/promo.dart\n'
               '\n'
-              'lib/home/price.dart lib/core/price.dart  # shared\n');
+              'lib/home/price.dart lib/core/price.dart  # shared\n'
+              // As --report prints it (#285).
+              '┃       dart run tidy_imports --move lib/x/a.dart lib/y/a.dart\n'
+              '┃\n');
+      at('lib/x/a.dart', 'class A {}\n');
 
       final result = run(['--moves', 'moves.txt']);
 
@@ -3481,7 +3485,8 @@ tidy_imports:
       expect(Directory('${temp.path}/lib/cart').existsSync(), isFalse);
       expect(Directory('${temp.path}/lib/home').existsSync(), isFalse);
       expect(at('lib/checkout/pay.dart').existsSync(), isTrue);
-      expect(result.stdout, contains('Moved 2 paths and rewrote 1 file'));
+      expect(at('lib/y/a.dart').existsSync(), isTrue);
+      expect(result.stdout, contains('Moved 3 paths and rewrote 1 file'));
     });
 
     test('refuses a batch it cannot make whole, and writes nothing (#140)', () {
@@ -3513,7 +3518,11 @@ tidy_imports:
               'packages/core/lib/dto.dart would be in package core',
         ),
         (['--moves', 'overlap.txt'], 'lib/domain/user.dart is inside'),
-        (['--moves', 'bad.txt'], 'bad.txt:2 holds 3 paths'),
+        (
+          ['--moves', 'bad.txt'],
+          'bad.txt:2 holds 3 words, and a --moves line holds two paths split '
+              'by spaces, <from> <to>: lib/a.dart lib/c.dart lib/d.dart',
+        ),
         (['--moves', 'bad.txt', 'lib/a.dart'], 'take a path argument'),
         (['--moves', 'bad.txt', '--affected'], 'not take --affected'),
         (

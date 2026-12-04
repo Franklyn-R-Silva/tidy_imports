@@ -146,7 +146,8 @@ Run modes
                                  change and writes nothing.
       --moves <file>             Several moves in one run, all or nothing:
                                  one <from> <to> pair a line, # for a
-                                 comment. - reads them from stdin.
+                                 comment, or a --move line --report prints.
+                                 - reads them from stdin.
       --deps <path>...           For each Dart file: the project files it
                                  imports and the packages, the files that
                                  import it, the tests that reach it at any
