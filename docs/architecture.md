@@ -134,7 +134,7 @@ shape costs plugin-registrant skipping, not the run.
 
 ## Versioning
 
-Releases are cut by hand; Release Please was removed because every release left a stale branch behind. A version lives in four places and they move in **one commit**: `version:` in `pubspec.yaml`, `packageVersion` in `lib/src/version.dart`, a new section at the top of `CHANGELOG.md`, and the two snippets in `README.md` (`tidy_imports: ^x.y.z` and the pre-commit `rev: 'vx.y.z'`). `tool/check_version_sync.dart` fails the build if they drift or if the changelog is out of order — run it before pushing. Then push the commit and a `vX.Y.Z` tag; the tag publishes. CONTRIBUTING.md has the full sequence.
+Releases are cut by hand; Release Please was removed because every release left a stale branch behind. A version lives in five places and they move in **one commit**: `version:` in `pubspec.yaml`, `packageVersion` in `lib/src/version.dart`, a new section at the top of `CHANGELOG.md`, the two snippets in `README.md` (`tidy_imports: ^x.y.z` and the pre-commit `rev: 'vx.y.z'`), and every `tidy_imports: ^x.y.z` under `docs/`. `tool/check_version_sync.dart` fails the build if they drift or if the changelog is out of order — run it before pushing. Then push the commit and a `vX.Y.Z` tag; the tag publishes. CONTRIBUTING.md has the full sequence.
 
 Commits still follow **Conventional Commits** (`feat:`, `fix:`, `feat!:`, `docs:`, `test:`, `refactor:`, `chore:`): nothing reads them automatically now, but they are what you size the next bump from.
 
