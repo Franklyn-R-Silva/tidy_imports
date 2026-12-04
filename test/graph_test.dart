@@ -122,6 +122,24 @@ void main() {
         reason: "the fixture's own a.dart did not move",
       );
     });
+
+    test('importUri never writes a package: URI naming the other file (#250)',
+        () {
+      const packages = {'test/fixtures/app': 'app'};
+      String? uri(String file, String target) =>
+          importUri(file, target, packageName: 'app', packages: packages);
+
+      // package:app is the root's lib/ here and the fixture's there.
+      expect(uri('lib/main.dart', 'test/fixtures/app/lib/util.dart'),
+          '../test/fixtures/app/lib/util.dart');
+      expect(uri('test/fixtures/app/lib/main.dart', 'lib/util.dart'),
+          '../../../../lib/util.dart');
+      expect(uri('test/a_test.dart', 'lib/util.dart'), 'package:app/util.dart');
+      expect(
+          uri('test/fixtures/app/test/a_test.dart',
+              'test/fixtures/app/lib/util.dart'),
+          'package:app/util.dart');
+    });
   });
 
   group('resolveUri edge cases', () {
