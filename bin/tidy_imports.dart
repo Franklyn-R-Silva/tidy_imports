@@ -67,6 +67,8 @@ Future<void> main(List<String> args) async {
     ..addFlag('doctor', negatable: false)
     ..addFlag('apply', negatable: false)
     ..addFlag('move', negatable: false)
+    ..addFlag('deps', negatable: false)
+    ..addOption('depth', valueHelp: 'n|all')
     ..addOption('where', valueHelp: 'uri-or-path')
     ..addOption('from', valueHelp: 'file');
 
@@ -99,6 +101,7 @@ Future<void> main(List<String> args) async {
     final mode = switch (argResults) {
       _ when argResults['doctor'] == true => 'doctor',
       _ when argResults['move'] == true => 'move',
+      _ when argResults['deps'] == true => 'deps',
       _ when argResults['where'] != null => 'where',
       _ when argResults['exit-if-changed'] == true => 'check',
       _ when argResults['dry-run'] == true => 'dry-run',
@@ -114,9 +117,13 @@ Future<void> main(List<String> args) async {
       'ok': true,
       if (mode == 'doctor') 'mismatches': [],
       if (mode == 'move') 'moved': null,
+      if (mode == 'deps') 'deps': [],
       if (mode == 'where') 'where': null,
       'changed': [],
-      if (mode != 'doctor' && mode != 'move' && mode != 'where') ...{
+      if (mode != 'doctor' &&
+          mode != 'move' &&
+          mode != 'deps' &&
+          mode != 'where') ...{
         'unchanged': 0,
         'skipped': [],
       },
@@ -264,6 +271,40 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  // --deps answers a question about the files it is given and writes nothing,
+  // so a mode that writes, or answers another question, is not part of it.
+  final deps = argResults['deps'] == true;
+  if (argResults.wasParsed('depth') && !deps) {
+    _error('--depth says how far --deps follows the graph, so it only works '
+        'with --deps.');
+    exit(1);
+  }
+  if (deps) {
+    final clash = [
+      for (final flag in const [
+        'doctor',
+        'report',
+        'move',
+        'exit-if-changed',
+        'dry-run',
+        'sort-pubspec',
+        'remove-unused',
+      ])
+        if (argResults[flag] == true) '--$flag',
+      if (argResults['where'] != null) '--where',
+      if (stdinPath != null) '--stdin',
+    ];
+    if (clash.isNotEmpty) {
+      _error('--deps lists what a file imports and what imports it, so it '
+          'does not take ${clash.first}.');
+      exit(1);
+    }
+    if (argResults.rest.isEmpty) {
+      _error('--deps takes the Dart files to look at: --deps lib/main.dart.');
+      exit(1);
+    }
+  }
+
   // --where answers a question about one URI or path and writes nothing, so
   // a mode that writes, or answers another question, is not part of it.
   final where = argResults['where'] as String?;
@@ -294,11 +335,11 @@ Future<void> main(List<String> args) async {
     }
   }
 
-  // --report, --doctor and --where do not sort, so an option that shapes the
-  // sort, or a file for --doctor to judge, did nothing there and said nothing
-  // (#157). --report reads its positional patterns as its scope. --where reads
-  // the two that choose the form of the directive it writes.
-  if (doctor || report || where != null) {
+  // --report, --doctor, --deps and --where do not sort, so an option that
+  // shapes the sort, or a file for --doctor to judge, did nothing there and
+  // said nothing (#157). --report reads its positional patterns as its scope.
+  // --where reads the two that choose the form of the directive it writes.
+  if (doctor || report || deps || where != null) {
     final clash = [
       if (doctor && argResults.rest.isNotEmpty) 'a file argument',
       for (final flag in const [
@@ -325,8 +366,8 @@ Future<void> main(List<String> args) async {
     ];
     if (clash.isNotEmpty) {
       _error(
-        '--${doctor ? 'doctor' : report ? 'report' : 'where'} does not sort, '
-        'so it does not take ${clash.first}.',
+        '--${doctor ? 'doctor' : report ? 'report' : deps ? 'deps' : 'where'} '
+        'does not sort, so it does not take ${clash.first}.',
       );
       exit(1);
     }
@@ -460,15 +501,6 @@ Future<void> main(List<String> args) async {
   // sub-package's own further down (#63). Every error in here is about the
   // flags alone, so the root's pass is the one that says it.
   _Sort sorterFor(TidyConfig config) {
-    final emojis = resolve('emojis', config.emojis);
-    // `comments` and `blank-lines` are stated positively on the command line
-    // and negatively inside the sorter, so each crosses over once here.
-    final noComments = !resolve('comments', !config.noComments);
-    final noBlankLines = !resolve('blank-lines', !config.noBlankLines);
-    final sortExports = resolve('sort-exports', config.sortExports);
-    final removeDuplicates =
-        resolve('remove-duplicates', config.removeDuplicates);
-    final flat = resolve('flat', config.flat);
     var relativeImports = resolve('relative-imports', config.relativeImports);
     var packageImports = resolve('package-imports', config.packageImports);
 
@@ -490,7 +522,6 @@ Future<void> main(List<String> args) async {
       if (typedPackage) relativeImports = false;
     }
 
-    final attachComments = resolve('attach-comments', config.attachComments);
     final groupByFolder =
         resolve('group-by-folder', config.groupProjectByFolder);
 
@@ -518,38 +549,29 @@ Future<void> main(List<String> args) async {
       groupByFolderDepth = 0;
     }
 
-    final separateRelativeImports =
-        resolve('separate-relative-imports', config.separateRelativeImports);
-    final testImports = resolve('test-imports', config.testImports);
+    // Everything not typed on the command line comes from the config, so an
+    // option the CLI has no flag for needs nothing here.
+    final options = sort.SortOptions.fromConfig(config).copyWith(
+      emojis: resolve('emojis', config.emojis),
+      // `comments` and `blank-lines` are stated positively on the command
+      // line and negatively inside the sorter, so each crosses over here.
+      noComments: !resolve('comments', !config.noComments),
+      noBlankLines: !resolve('blank-lines', !config.noBlankLines),
+      groupProjectByFolder: groupByFolder,
+      groupProjectByFolderDepth: groupByFolderDepth,
+      testImports: resolve('test-imports', config.testImports),
+      separateRelativeImports:
+          resolve('separate-relative-imports', config.separateRelativeImports),
+      sortExports: resolve('sort-exports', config.sortExports),
+      removeDuplicates: resolve('remove-duplicates', config.removeDuplicates),
+      flat: resolve('flat', config.flat),
+      relativeImports: relativeImports,
+      packageImports: packageImports,
+      attachComments: resolve('attach-comments', config.attachComments),
+    );
 
-    return (lines, name, libRelativePath) {
-      // The fourth positional argument is the deprecated, inert
-      // `exitIfChanged`. Checking is the sort loop's job: it runs over the
-      // whole project and fails once at the end, so every unsorted file is
-      // reported instead of the run aborting on the first one (issue
-      // import_sorter#87).
-      return sort.sortImports(
-        lines,
-        name,
-        emojis,
-        false,
-        noComments,
-        noBlankLines: noBlankLines,
-        customTiers: config.customTiers,
-        groupProjectByFolder: groupByFolder,
-        testImports: testImports,
-        testImportPrefixes: config.testImportPrefixes,
-        separateRelativeImports: separateRelativeImports,
-        sortExports: sortExports,
-        groupProjectByFolderDepth: groupByFolderDepth,
-        removeDuplicates: removeDuplicates,
-        flat: flat,
-        relativeImports: relativeImports,
-        packageImports: packageImports,
-        attachComments: attachComments,
-        libRelativePath: libRelativePath,
-      );
-    };
+    return (lines, name, libRelativePath) => sort.sortImports(lines, name,
+        options: options, libRelativePath: libRelativePath);
   }
 
   final sortFile = sorterFor(config);
@@ -566,8 +588,8 @@ Future<void> main(List<String> args) async {
     if (stdinPath == null) {
       dartFiles = files.dartFiles(
         currentPath,
-        // Under --move they are its two paths, not patterns.
-        move ? const [] : argResults.rest,
+        // Under --move and --deps they are paths, not patterns.
+        move || deps ? const [] : argResults.rest,
         includeFiles: config.includeFiles,
         members: members,
       );
@@ -657,6 +679,24 @@ Future<void> main(List<String> args) async {
       failOnFindings: exitOnChange,
       format: format,
       featureDepth: featureDepth,
+    ));
+  }
+
+  if (deps) {
+    final depthArg = argResults['depth'] as String? ?? '1';
+    final depth = int.tryParse(depthArg);
+    if (depthArg != 'all' && (depth == null || depth < 1)) {
+      _error('--depth expects a whole number of steps, 1 or more, or all, '
+          'got "$depthArg".');
+      exit(1);
+    }
+    exit(_deps(
+      currentPath,
+      packageName,
+      argResults.rest,
+      includeFiles: config.includeFiles,
+      members: members,
+      depth: depth,
     ));
   }
 
@@ -1790,6 +1830,125 @@ void _printMetrics(
     mains: mains,
     packages: packages,
   );
+}
+
+/// `--deps`: for each of [paths], the project files it imports and the files
+/// that import it, [depth] steps out (null: to the end), the packages from
+/// outside the project those imports reach, the tests that reach it at any
+/// depth and the cycle it is in (#136). Reads the graph `--report` reads.
+/// Returns the exit code.
+int _deps(
+  String currentPath,
+  String packageName,
+  List<String> paths, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required int? depth,
+}) {
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  final read = _readGraph(currentPath, packageName, scanned, members);
+  if (read == null) return 1;
+  final (:graph, :directives, mains: _, packages: _) = read;
+
+  final targets = <String>[];
+  for (final arg in paths) {
+    final path = files.projectRelative(currentPath, arg, mustExist: false);
+    if (path == null || !directives.containsKey(path)) {
+      _error('$arg is not a Dart file in the import graph. --deps takes a '
+          'path from the project root, such as lib/main.dart.');
+      return 1;
+    }
+    targets.add(path);
+  }
+
+  final importers = <String, Set<String>>{};
+  graph.edges.forEach((from, targets) {
+    for (final to in targets) {
+      (importers[to] ??= {}).add(from);
+    }
+  });
+
+  // Every file up to [steps] edges from [start] along [next], [start] left
+  // out; null steps walks to the end.
+  List<String> walk(String start, Set<String>? Function(String) next,
+      [int? steps]) {
+    final seen = {start};
+    var frontier = {start};
+    for (var step = 0;
+        frontier.isNotEmpty && (steps == null || step < steps);
+        step++) {
+      frontier = {for (final file in frontier) ...?next(file)}.difference(seen);
+      seen.addAll(frontier);
+    }
+    return (seen..remove(start)).toList()..sort();
+  }
+
+  final ownPackages = graph.packages.values.toSet();
+  final testFolders = [
+    for (final dir in graph.packages.keys)
+      for (final folder in const ['test', 'integration_test'])
+        dir.isEmpty ? '$folder/' : '$dir/$folder/',
+  ];
+  final cycles = graph.cycles();
+
+  for (final (index, path) in targets.indexed) {
+    final imports = walk(path, (file) => graph.edges[file], depth);
+    final importedBy = walk(path, (file) => importers[file], depth);
+    // Only what `dart test` runs: a helper under test/ is not a test.
+    final tests = walk(path, (file) => importers[file])
+        .where((file) =>
+            file.endsWith('_test.dart') && testFolders.any(file.startsWith))
+        .toList();
+    // A package is one step past the file that imports it, so at --depth=n
+    // only the files fewer than n steps out bring theirs: at 1, the file's own.
+    final importing = depth == null
+        ? imports
+        : walk(path, (file) => graph.edges[file], depth - 1);
+    final packages = {
+      for (final file in [path, ...importing])
+        for (final uri in directives[file]!)
+          if (uri.startsWith('package:'))
+            uri.substring('package:'.length).split('/').first,
+    }
+        .where((name) => !ownPackages.contains(name))
+        .map((name) => 'package:$name')
+        .toList()
+      ..sort();
+    final cycle =
+        cycles.firstWhere((group) => group.contains(path), orElse: () => []);
+
+    _add('deps', {
+      'path': path,
+      'imports': imports,
+      'packages': packages,
+      'importedBy': importedBy,
+      'tests': tests,
+      'cycle': cycle.isEmpty ? null : cycle,
+    });
+
+    if (index > 0) stdout.writeln();
+    stdout.writeln(path);
+    void section(String title, List<String> entries) {
+      stdout.writeln('  $title (${entries.length})');
+      final width = entries.fold(0, (w, entry) => max(w, entry.length));
+      for (final entry in entries) {
+        stdout.writeln(cycle.contains(entry)
+            ? '    ${entry.padRight(width)}  ↺ cycle'
+            : '    $entry');
+      }
+    }
+
+    section('imports', [...imports, ...packages]);
+    section('imported by', importedBy);
+    section('tests that reach it', tests);
+  }
+  return 0;
 }
 
 /// `--where` (#137): the project file [query] names, and its `package:` URI

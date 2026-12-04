@@ -10,7 +10,7 @@ option, every configuration key, and the reasoning behind the defaults.
 | [Shaping the output](output-shape.md) | The groups, custom tiers, exports, folder grouping, test doubles, notes above imports |
 | [Agreeing with your lints](lint-agreement.md) | `--doctor`, `--flat`, `--relative-imports`, `--package-imports`, `dart format` |
 | [Cleaning up](cleanup.md) | Duplicate imports, unused imports, sorting `pubspec.yaml` |
-| [The import graph](import-graph.md) | `--report`: cycles, forbidden imports, dead files, dependencies, coupling metrics, Mermaid / DOT / JSON / SARIF |
+| [The import graph](import-graph.md) | `--report`: cycles, forbidden imports, dead files, dependencies, coupling metrics, Mermaid / DOT / JSON / SARIF. `--deps`: one file's imports, importers and tests |
 | [Tricky imports](tricky-imports.md) | Multi-line, conditional, indented and commented directives — and what is never moved |
 | [CI](ci.md) | GitHub Actions, exit codes, JSON for scripts and agents, pre-commit, a graph in the job summary, unsorted files marked in the pull request, findings in code scanning |
 | [Editors, git hooks and melos](editors.md) | A VS Code task and format on save, an Android Studio / IntelliJ external tool, lefthook, melos scripts |

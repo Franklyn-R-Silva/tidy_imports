@@ -48,6 +48,7 @@ export 'graph_export.dart'
 export 'sort.dart'
     show
         ImportSortData,
+        SortOptions,
         declaresMain,
         directiveUris,
         importUri,
