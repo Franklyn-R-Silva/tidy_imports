@@ -301,6 +301,20 @@ ImportSortData sortImports(
       lines.insert(i + 1, lines[i].substring(code));
       lines[i] = lines[i].substring(0, code).trimRight();
       splits.add(i);
+    } else if (splitter.commentEnd(lines[i]) case final end?) {
+      // So is an annotation or an `// ignore:` there, when a directive
+      // follows: left on the comment's line, it stayed below the block and
+      // its import moved away (#212).
+      final rest = lines[i].substring(end).trimLeft();
+      if (rest.startsWith('@') || _isIgnorePragma(rest)) {
+        lines.insert(i + 1, rest);
+        if (directiveFollows(i + 1)) {
+          lines[i] = lines[i].substring(0, end).trimRight();
+          splits.add(i);
+        } else {
+          lines.removeAt(i + 1);
+        }
+      }
     }
     splitter.consume(lines[i]);
   }
@@ -315,6 +329,9 @@ ImportSortData sortImports(
   // from any line before it stops there too, so it is not walked again: a run
   // of N comment lines under --attach-comments cost N²/2 steps (#162).
   var noDirectiveBefore = 0;
+  // Where the lines since the last directive begin in [afterLines]: a
+  // directive ends its own comments, so they begin in code.
+  var gapStart = 0;
 
   while (index < lines.length) {
     final line = lines[index];
@@ -417,7 +434,7 @@ ImportSortData sortImports(
           final at = beforeLines.length;
           // Last first, each inserted at [at]: removing a later run leaves
           // the indices of the earlier ones as they were (#193).
-          for (final run in _fileCommentsAtEnd(afterLines)) {
+          for (final run in _fileCommentsAtEnd(afterLines, gapStart)) {
             beforeLines.insertAll(at, afterLines.sublist(run.$1, run.$2));
             afterLines.removeRange(run.$1, run.$2);
           }
@@ -460,6 +477,7 @@ ImportSortData sortImports(
             scanner.consume(lines[i]);
           }
           index = start + span;
+          gapStart = afterLines.length;
           continue;
         }
       }
@@ -882,21 +900,31 @@ bool _isFileComment(String line) {
       trimmed.startsWith('//ignore_for_file:');
 }
 
-/// The runs of [lines] that are file comments ([_isFileComment], a `/** */`
-/// whose lines start with `*` whole), with only blank lines after them, as
+/// The runs of [lines], from [from] on, that are file comments
+/// ([_isFileComment], a `/** */` whole), with only blank lines after them, as
 /// `(start, end)` ranges, last first.
-List<(int, int)> _fileCommentsAtEnd(List<String> lines) {
+List<(int, int)> _fileCommentsAtEnd(List<String> lines, int from) {
+  // Whether each line begins inside a `/* */`. Such a line is that comment's
+  // text: read as a file comment, it was cut out of it and the `/*` was left
+  // open below the block (#208).
+  final mask = _CommentMask();
+  final inComment = <bool>[];
+  for (var i = from; i < lines.length; i++) {
+    inComment.add(mask.inComment);
+    mask.mask(lines[i]);
+  }
+
   final runs = <(int, int)>[];
   var end = lines.length;
-  while (end > 0) {
+  while (end > from) {
     final last = lines[end - 1];
     if (last.trim().isEmpty) {
       end--;
       continue;
     }
-    // The ` * ` and ` */` lines of a `/** */` are walked back to its opening.
+    // A comment over several lines is walked back to its opening.
     var start = end - 1;
-    while (start > 0 && lines[start].trimLeft().startsWith('*')) {
+    while (start > from && inComment[start - from]) {
       start--;
     }
     if (!_isFileComment(lines[start])) break;
@@ -1405,6 +1433,22 @@ class _SourceScanner {
     final code = (_CommentMask().._depth = _commentDepth).mask(line);
     final at = code.length - code.trimLeft().length;
     return at < line.length ? at : null;
+  }
+
+  /// Where the `/* */` that [line], the next to be consumed, begins in closes:
+  /// the index past its `*/`. Null when the line begins in code or a string,
+  /// or the comment runs on past it (#212).
+  int? commentEnd(String line) {
+    if (_stack.isNotEmpty || _commentDepth == 0) return null;
+    var depth = _commentDepth;
+    for (var i = 0; i + 1 < line.length; i++) {
+      final pair = line.substring(i, i + 2);
+      if (pair != '/*' && pair != '*/') continue;
+      depth += pair == '/*' ? 1 : -1;
+      if (depth == 0) return i + 2;
+      i++;
+    }
+    return null;
   }
 
   /// Advances the state past [line].

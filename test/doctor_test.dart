@@ -212,6 +212,8 @@ linter:
 
       expect(lints.enabled, isEmpty);
       expect(lints.problems.single, contains('not valid YAML'));
+      expect(lints.problems.single, matches(r'[^.?]\. Its rules are unknown'),
+          reason: 'the message ends a sentence already (#213)');
     });
 
     test('Windows paths are followed like any other', () {
