@@ -571,8 +571,9 @@ dart run tidy_imports --affected --since=origin/main
 dart run tidy_imports --affected --since=origin/main --format=paths | xargs -r flutter test
 ```
 
-No affected test is empty output and exit 0, in the text and in `paths`, so
-`xargs -r` runs nothing. [CI](ci.md#only-the-tests-a-pull-request-reaches) has
+No affected test is exit 0. The text still says so
+(`1 changed file → 0 of 212 tests`); `paths` prints nothing, so `xargs -r`
+runs nothing. [CI](ci.md#only-the-tests-a-pull-request-reaches) has
 a workflow that runs the affected tests on a pull request and every test on
 `main`.
 

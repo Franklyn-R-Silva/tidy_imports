@@ -4214,11 +4214,13 @@ lib/core/session.dart
           'test/main_test.dart\n');
 
       write('lib/unused.dart', '');
-      for (final format in ['text', 'paths']) {
-        final none = run(['--affected', 'lib/unused.dart', '--format=$format']);
-        expect(none.exitCode, 0, reason: '${none.stderr}');
-        expect(none.stdout, isEmpty, reason: format);
-      }
+      final none = run(['--affected', 'lib/unused.dart', '--format=paths']);
+      expect(none.exitCode, 0, reason: '${none.stderr}');
+      expect(none.stdout, isEmpty);
+      // The text says it found none (#271).
+      final text = run(['--affected', 'lib/unused.dart']);
+      expect(text.exitCode, 0, reason: '${text.stderr}');
+      expect(text.stdout, '1 changed file → 0 of 4 tests\n');
     });
 
     test('a package: URI names its file, as for --where (#266)', () {

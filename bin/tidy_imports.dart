@@ -2786,7 +2786,7 @@ int _affected(
     affected.forEach(stdout.writeln);
     return 0;
   }
-  if (affected.isEmpty) return 0;
+  // Said for none too: silence read as a run that did not happen (#271).
   stdout.writeln('${_plural(changed.length, 'changed file')} → '
       '${affected.length} of ${_plural(tests.length, 'test')}');
   final width = affected.fold(0, (w, test) => max(w, test.length));
