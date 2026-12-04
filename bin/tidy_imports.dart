@@ -65,7 +65,9 @@ Future<void> main(List<String> args) async {
     ..addOption('feature-depth', valueHelp: 'n')
     ..addFlag('doctor', negatable: false)
     ..addFlag('apply', negatable: false)
-    ..addFlag('move', negatable: false);
+    ..addFlag('move', negatable: false)
+    ..addFlag('deps', negatable: false)
+    ..addOption('depth', valueHelp: 'n|all');
 
   // A typo in a flag is the same kind of mistake as a typo in a file pattern,
   // and used to be the one that printed a stack trace: `ArgParserException`
@@ -96,6 +98,7 @@ Future<void> main(List<String> args) async {
     final mode = switch (argResults) {
       _ when argResults['doctor'] == true => 'doctor',
       _ when argResults['move'] == true => 'move',
+      _ when argResults['deps'] == true => 'deps',
       _ when argResults['exit-if-changed'] == true => 'check',
       _ when argResults['dry-run'] == true => 'dry-run',
       _ => 'sort',
@@ -110,8 +113,9 @@ Future<void> main(List<String> args) async {
       'ok': true,
       if (mode == 'doctor') 'mismatches': [],
       if (mode == 'move') 'moved': null,
+      if (mode == 'deps') 'deps': [],
       'changed': [],
-      if (mode != 'doctor' && mode != 'move') ...{
+      if (mode != 'doctor' && mode != 'move' && mode != 'deps') ...{
         'unchanged': 0,
         'skipped': [],
       },
@@ -259,10 +263,43 @@ Future<void> main(List<String> args) async {
     }
   }
 
-  // --report and --doctor do not sort, so an option that shapes the sort, or
-  // a file for --doctor to judge, did nothing there and said nothing (#157).
-  // --report reads its positional patterns as its scope.
-  if (doctor || report) {
+  // --deps answers a question about the files it is given and writes nothing,
+  // so a mode that writes, or answers another question, is not part of it.
+  final deps = argResults['deps'] == true;
+  if (argResults.wasParsed('depth') && !deps) {
+    _error('--depth says how far --deps follows the graph, so it only works '
+        'with --deps.');
+    exit(1);
+  }
+  if (deps) {
+    final clash = [
+      for (final flag in const [
+        'doctor',
+        'report',
+        'move',
+        'exit-if-changed',
+        'dry-run',
+        'sort-pubspec',
+        'remove-unused',
+      ])
+        if (argResults[flag] == true) '--$flag',
+      if (stdinPath != null) '--stdin',
+    ];
+    if (clash.isNotEmpty) {
+      _error('--deps lists what a file imports and what imports it, so it '
+          'does not take ${clash.first}.');
+      exit(1);
+    }
+    if (argResults.rest.isEmpty) {
+      _error('--deps takes the Dart files to look at: --deps lib/main.dart.');
+      exit(1);
+    }
+  }
+
+  // --report, --doctor and --deps do not sort, so an option that shapes the
+  // sort, or a file for --doctor to judge, did nothing there and said nothing
+  // (#157). --report reads its positional patterns as its scope.
+  if (doctor || report || deps) {
     final clash = [
       if (doctor && argResults.rest.isNotEmpty) 'a file argument',
       for (final flag in const [
@@ -286,8 +323,8 @@ Future<void> main(List<String> args) async {
     ];
     if (clash.isNotEmpty) {
       _error(
-        '--${doctor ? 'doctor' : 'report'} does not sort, so it does '
-        'not take ${clash.first}.',
+        '--${doctor ? 'doctor' : report ? 'report' : 'deps'} does not sort, '
+        'so it does not take ${clash.first}.',
       );
       exit(1);
     }
@@ -508,8 +545,8 @@ Future<void> main(List<String> args) async {
     if (stdinPath == null) {
       dartFiles = files.dartFiles(
         currentPath,
-        // Under --move they are its two paths, not patterns.
-        move ? const [] : argResults.rest,
+        // Under --move and --deps they are paths, not patterns.
+        move || deps ? const [] : argResults.rest,
         includeFiles: config.includeFiles,
         members: members,
       );
@@ -599,6 +636,24 @@ Future<void> main(List<String> args) async {
       failOnFindings: exitOnChange,
       format: format,
       featureDepth: featureDepth,
+    ));
+  }
+
+  if (deps) {
+    final depthArg = argResults['depth'] as String? ?? '1';
+    final depth = int.tryParse(depthArg);
+    if (depthArg != 'all' && (depth == null || depth < 1)) {
+      _error('--depth expects a whole number of steps, 1 or more, or all, '
+          'got "$depthArg".');
+      exit(1);
+    }
+    exit(_deps(
+      currentPath,
+      packageName,
+      argResults.rest,
+      includeFiles: config.includeFiles,
+      members: members,
+      depth: depth,
     ));
   }
 
@@ -1308,42 +1363,9 @@ int _report(
     rules.add((from, to));
   }
 
-  // Node names: project-relative, '/'-separated, no leading slash.
-  String relative(String absolute) => files
-      .toPosix(absolute.replaceFirst(currentPath, ''))
-      .replaceFirst(RegExp('^/'), '');
-
-  final directives = <String, List<String>>{};
-  final mains = <String>{};
-  final unreadable = <String>[];
-  for (final entry in scanned.entries) {
-    final path = relative(entry.key);
-    final List<String> lines;
-    try {
-      // Directives are ASCII. A Latin-1 comment must not cost the file its
-      // place in the graph, so decode leniently instead of failing.
-      lines = const LineSplitter().convert(
-        utf8.decode(entry.value.readAsBytesSync(), allowMalformed: true),
-      );
-    } on FileSystemException catch (e) {
-      unreadable.add('$path: ${e.osError?.message ?? e.message}');
-      continue;
-    }
-    directives[path] = sort.directiveUris(lines);
-    if (sort.declaresMain(lines)) mains.add(path);
-  }
-
-  if (unreadable.isNotEmpty) {
-    for (final failure in unreadable) {
-      _error('could not read $failure');
-    }
-    stderr.writeln('🚨 ${unreadable.length} file(s) could not be read; a graph '
-        'with a node missing would report every file it imports as dead.');
-    return 1;
-  }
-
-  final packages = _subPackages(currentPath, scanned.keys, members);
-  final graph = ImportGraph.build(directives, packageName, packages: packages);
+  final read = _readGraph(currentPath, packageName, scanned, members);
+  if (read == null) return 1;
+  final (:graph, :directives, :mains, :packages) = read;
 
   // An entry point is unreferenced by definition. A package that is not an
   // app is a library, whose public surface is every file outside lib/src (pub
@@ -1685,6 +1707,184 @@ void _printMetrics(
           'splits it');
     }
   }
+}
+
+/// The import graph of the [scanned] files, with each file's raw URIs, the
+/// files that declare a `main()` and the sub-packages, as directory -> name.
+/// Null, once every file it could not read is said, when one could not be
+/// read: a graph missing a node is missing every edge that left it.
+({
+  ImportGraph graph,
+  Map<String, List<String>> directives,
+  Set<String> mains,
+  Map<String, String> packages,
+})? _readGraph(
+  String currentPath,
+  String packageName,
+  Map<String, File> scanned,
+  List<String> members,
+) {
+  // Node names: project-relative, '/'-separated, no leading slash.
+  String relative(String absolute) => files
+      .toPosix(absolute.replaceFirst(currentPath, ''))
+      .replaceFirst(RegExp('^/'), '');
+
+  final directives = <String, List<String>>{};
+  final mains = <String>{};
+  final unreadable = <String>[];
+  for (final entry in scanned.entries) {
+    final path = relative(entry.key);
+    final List<String> lines;
+    try {
+      // Directives are ASCII. A Latin-1 comment must not cost the file its
+      // place in the graph, so decode leniently instead of failing.
+      lines = const LineSplitter().convert(
+        utf8.decode(entry.value.readAsBytesSync(), allowMalformed: true),
+      );
+    } on FileSystemException catch (e) {
+      unreadable.add('$path: ${e.osError?.message ?? e.message}');
+      continue;
+    }
+    directives[path] = sort.directiveUris(lines);
+    if (sort.declaresMain(lines)) mains.add(path);
+  }
+
+  if (unreadable.isNotEmpty) {
+    for (final failure in unreadable) {
+      _error('could not read $failure');
+    }
+    stderr.writeln('🚨 ${unreadable.length} file(s) could not be read; a graph '
+        'with a node missing would report every file it imports as dead.');
+    return null;
+  }
+
+  final packages = _subPackages(currentPath, scanned.keys, members);
+  final graph = ImportGraph.build(directives, packageName, packages: packages);
+  return (
+    graph: graph,
+    directives: directives,
+    mains: mains,
+    packages: packages,
+  );
+}
+
+/// `--deps`: for each of [paths], the project files it imports and the files
+/// that import it, [depth] steps out (null: to the end), the packages from
+/// outside the project those imports reach, the tests that reach it at any
+/// depth and the cycle it is in (#136). Reads the graph `--report` reads.
+/// Returns the exit code.
+int _deps(
+  String currentPath,
+  String packageName,
+  List<String> paths, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required int? depth,
+}) {
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  final read = _readGraph(currentPath, packageName, scanned, members);
+  if (read == null) return 1;
+  final (:graph, :directives, mains: _, packages: _) = read;
+
+  final targets = <String>[];
+  for (final arg in paths) {
+    final path = files.projectRelative(currentPath, arg, mustExist: false);
+    if (path == null || !directives.containsKey(path)) {
+      _error('$arg is not a Dart file in the import graph. --deps takes a '
+          'path from the project root, such as lib/main.dart.');
+      return 1;
+    }
+    targets.add(path);
+  }
+
+  final importers = <String, Set<String>>{};
+  graph.edges.forEach((from, targets) {
+    for (final to in targets) {
+      (importers[to] ??= {}).add(from);
+    }
+  });
+
+  // Every file up to [steps] edges from [start] along [next], [start] left
+  // out; null steps walks to the end.
+  List<String> walk(String start, Set<String>? Function(String) next,
+      [int? steps]) {
+    final seen = {start};
+    var frontier = {start};
+    for (var step = 0;
+        frontier.isNotEmpty && (steps == null || step < steps);
+        step++) {
+      frontier = {for (final file in frontier) ...?next(file)}.difference(seen);
+      seen.addAll(frontier);
+    }
+    return (seen..remove(start)).toList()..sort();
+  }
+
+  final ownPackages = graph.packages.values.toSet();
+  final testFolders = [
+    for (final dir in graph.packages.keys)
+      for (final folder in const ['test', 'integration_test'])
+        dir.isEmpty ? '$folder/' : '$dir/$folder/',
+  ];
+  final cycles = graph.cycles();
+
+  for (final (index, path) in targets.indexed) {
+    final imports = walk(path, (file) => graph.edges[file], depth);
+    final importedBy = walk(path, (file) => importers[file], depth);
+    // Only what `dart test` runs: a helper under test/ is not a test.
+    final tests = walk(path, (file) => importers[file])
+        .where((file) =>
+            file.endsWith('_test.dart') && testFolders.any(file.startsWith))
+        .toList();
+    // A package is one step past the file that imports it, so at --depth=n
+    // only the files fewer than n steps out bring theirs: at 1, the file's own.
+    final importing = depth == null
+        ? imports
+        : walk(path, (file) => graph.edges[file], depth - 1);
+    final packages = {
+      for (final file in [path, ...importing])
+        for (final uri in directives[file]!)
+          if (uri.startsWith('package:'))
+            uri.substring('package:'.length).split('/').first,
+    }
+        .where((name) => !ownPackages.contains(name))
+        .map((name) => 'package:$name')
+        .toList()
+      ..sort();
+    final cycle =
+        cycles.firstWhere((group) => group.contains(path), orElse: () => []);
+
+    _add('deps', {
+      'path': path,
+      'imports': imports,
+      'packages': packages,
+      'importedBy': importedBy,
+      'tests': tests,
+      'cycle': cycle.isEmpty ? null : cycle,
+    });
+
+    if (index > 0) stdout.writeln();
+    stdout.writeln(path);
+    void section(String title, List<String> entries) {
+      stdout.writeln('  $title (${entries.length})');
+      final width = entries.fold(0, (w, entry) => max(w, entry.length));
+      for (final entry in entries) {
+        stdout.writeln(cycle.contains(entry)
+            ? '    ${entry.padRight(width)}  ↺ cycle'
+            : '    $entry');
+      }
+    }
+
+    section('imports', [...imports, ...packages]);
+    section('imported by', importedBy);
+    section('tests that reach it', tests);
+  }
+  return 0;
 }
 
 /// Every sub-package under `packages/`, as directory -> name, read from each

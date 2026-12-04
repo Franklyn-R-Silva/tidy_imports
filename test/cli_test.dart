@@ -3216,6 +3216,132 @@ tidy_imports:
     });
   });
 
+  group('--deps (#136)', () {
+    void write(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    // session and api_client import each other; login reaches session from
+    // another folder; a test reaches it only through a helper.
+    setUp(() {
+      write(
+          'lib/core/session.dart',
+          "import 'package:shared_preferences/shared_preferences.dart';\n"
+              "import 'api_client.dart';\n");
+      write('lib/core/api_client.dart',
+          "import 'dart:io';\nimport 'session.dart';\n");
+      write('lib/features/auth/login.dart',
+          "import '../../core/session.dart';\n");
+      write(
+          'lib/main.dart',
+          "import 'features/auth/login.dart';\n"
+              "import 'package:demo/core/session.dart';\n"
+              'void main() {}\n');
+      write('test/core/session_test.dart',
+          "import 'package:demo/core/session.dart';\n");
+      write('test/helpers/fakes.dart',
+          "import 'package:demo/features/auth/login.dart';\n");
+      write('test/auth/login_test.dart', "import '../helpers/fakes.dart';\n");
+    });
+
+    test('lists what a file imports, what imports it and its tests', () {
+      final result = run(['--deps', 'lib/core/session.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, '''
+lib/core/session.dart
+  imports (2)
+    lib/core/api_client.dart    ↺ cycle
+    package:shared_preferences
+  imported by (4)
+    lib/core/api_client.dart      ↺ cycle
+    lib/features/auth/login.dart
+    lib/main.dart
+    test/core/session_test.dart
+  tests that reach it (2)
+    test/auth/login_test.dart
+    test/core/session_test.dart
+''');
+    });
+
+    test('--depth follows both directions further, all to the end', () {
+      Map<String, Object?> deps(List<String> args) => (jsonDecode(
+          run(['--deps', 'lib/features/auth/login.dart', ...args]).stdout
+              as String) as Map)['deps'][0] as Map<String, Object?>;
+
+      expect(deps(['--format=json'])['imports'], ['lib/core/session.dart']);
+      // A package is one step past the file that imports it: login imports
+      // none, session imports shared_preferences.
+      expect(deps(['--format=json'])['packages'], isEmpty);
+      expect(deps(['--format=json', '--depth=2'])['packages'],
+          ['package:shared_preferences']);
+      expect(deps(['--format=json', '--depth=all']), {
+        'path': 'lib/features/auth/login.dart',
+        'imports': ['lib/core/api_client.dart', 'lib/core/session.dart'],
+        'packages': ['package:shared_preferences'],
+        'importedBy': [
+          'lib/main.dart',
+          'test/auth/login_test.dart',
+          'test/helpers/fakes.dart',
+        ],
+        'tests': ['test/auth/login_test.dart'],
+        'cycle': null,
+      });
+      expect(deps(['--format=json', '--depth=2'])['importedBy'], [
+        'lib/main.dart',
+        'test/auth/login_test.dart',
+        'test/helpers/fakes.dart'
+      ]);
+    });
+
+    test('answers in the --format=json envelope, one entry per file', () {
+      final result = run([
+        '--deps',
+        'lib/core/session.dart',
+        'lib/main.dart',
+        '--format=json',
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect(json['mode'], 'deps');
+      expect(json['ok'], true);
+      expect(json['changed'], isEmpty);
+      expect(json.containsKey('unchanged'), isFalse);
+      final [session, main] = json['deps'] as List;
+      expect(session['cycle'],
+          ['lib/core/api_client.dart', 'lib/core/session.dart']);
+      expect(main['path'], 'lib/main.dart');
+      expect(main['importedBy'], isEmpty);
+    });
+
+    test('a path the graph does not know is one error, exit 1', () {
+      final result = run(['--deps', 'lib/core/nope.dart']);
+
+      expect(result.exitCode, 1);
+      expect(result.stdout, isEmpty);
+      expect(
+          result.stderr,
+          startsWith('Error: lib/core/nope.dart is not a Dart file in the '
+              'import graph.'));
+    });
+
+    for (final (args, error) in [
+      (['--deps'], '--deps takes the Dart files to look at'),
+      (['--depth=2'], '--depth says how far --deps follows the graph'),
+      (['--deps', 'lib/main.dart', '--depth=0'], '--depth expects a whole'),
+      (['--deps', 'lib/main.dart', '--dry-run'], 'does not take --dry-run'),
+      (['--deps', 'lib/main.dart', '--flat'], 'does not take --flat'),
+    ]) {
+      test('refuses ${args.join(' ')}', () {
+        final result = run(args);
+
+        expect(result.exitCode, 1);
+        expect(result.stderr, contains(error));
+      });
+    }
+  });
+
   group('--sort-pubspec', () {
     File pubspec() => File('${temp.path}/pubspec.yaml');
 

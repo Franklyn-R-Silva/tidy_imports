@@ -56,6 +56,9 @@ is a dependency swap.
   finds import cycles, dead files and coupling between features, checks the
   boundaries you set in `forbidden_imports`, and draws it all as Mermaid, DOT
   or JSON, or hands the findings to GitHub code scanning as SARIF.
+- **One file's neighbours** — [`--deps`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#one-file---deps)
+  lists what a file imports, what imports it and the tests that reach it,
+  from the resolved graph rather than a grep.
 - **Move a file, keep its imports** — [`--move`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file)
   moves a Dart file and rewrites every import, export and part that points at
   it, as your editor does on rename, for a `git mv`, a script or an agent.
@@ -328,6 +331,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--format=json` | Any run but `--stdin`: [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents) on stdout instead of the text, for a script or an agent |
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
 | `--move <from> <to>` | Move a Dart file and rewrite every import, export and part that points at it |
+| `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 
@@ -364,7 +368,7 @@ Every check reads the whole project and names **every** problem before exiting
 never a stack trace. Add `--format=github` to the sort check and GitHub marks
 each unsorted file in the pull request; `--report --format=sarif` sends the
 findings to code scanning. A script or an AI agent adds `--format=json` to a
-sort, a check, `--move` or `--doctor`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
+sort, a check, `--move`, `--doctor` or `--deps`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
 instead of the text.
 
 ```yaml
