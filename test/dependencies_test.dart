@@ -3,7 +3,7 @@ import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
 // Project imports:
-import 'package:tidy_imports/dependencies.dart';
+import 'package:tidy_imports/src/dependencies.dart';
 
 void main() {
   YamlMap pubspec(String yaml) => loadYaml(yaml) as YamlMap;

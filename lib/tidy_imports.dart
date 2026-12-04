@@ -18,58 +18,23 @@
 /// full documentation and configuration options.
 library;
 
-export 'config.dart' show TidyConfig, CustomTier, ForbiddenImport;
-export 'config_edit.dart' show setConfigKeys;
-export 'dependencies.dart'
-    show DependencyAudit, auditDependencies, isAppPackage, usedWithoutImport;
-export 'diff.dart' show unifiedDiff;
-export 'doctor.dart'
-    show
-        DoctorFinding,
-        FindingKind,
-        LintState,
-        diagnose,
-        fixesOf,
-        importLints,
-        readLints;
+export 'src/config.dart' show TidyConfig, CustomTier, ForbiddenImport;
+export 'src/dependencies.dart' show DependencyAudit, auditDependencies;
+export 'src/diff.dart' show unifiedDiff;
+export 'src/doctor.dart'
+    show DoctorFinding, FindingKind, LintState, diagnose, readLints;
 export 'src/version.dart' show packageVersion, packageName;
-export 'graph.dart' show Coupling, FeatureMetrics, ImportGraph, resolveUri;
-export 'graph_export.dart'
-    show
-        drawnEdges,
-        githubError,
-        mermaidEdgeLimit,
-        ranked,
-        reportJson,
-        reportSarif,
-        reportSchemaVersion,
-        toDot,
-        toMermaid;
-export 'sort.dart'
+export 'src/graph.dart' show Coupling, FeatureMetrics, ImportGraph, resolveUri;
+export 'src/graph_export.dart'
+    show reportJson, reportSarif, reportSchemaVersion, toDot, toMermaid;
+export 'src/sort.dart'
     show
         ImportSortData,
         SortOptions,
-        declaresMain,
         directiveUris,
         importUri,
-        isGenerated,
         onlyExports,
         partUris,
-        rewriteForMove,
         rewriteForMoves,
         sortImports;
-export 'files.dart'
-    show
-        byteOrderMark,
-        compilePatterns,
-        dartFiles,
-        filePatterns,
-        filesNamed,
-        projectRelative,
-        reaches,
-        reportDirectories,
-        rewrite,
-        standardDirectories,
-        toPosix,
-        walks;
-export 'pubspec_sort.dart' show sortPubspec;
+export 'src/pubspec_sort.dart' show sortPubspec;

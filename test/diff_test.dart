@@ -5,7 +5,7 @@ import 'dart:math';
 import 'package:test/test.dart';
 
 // Project imports:
-import 'package:tidy_imports/diff.dart';
+import 'package:tidy_imports/src/diff.dart';
 
 /// [before] with [diff] applied, read the way `patch` reads it: each hunk's
 /// header says where it starts, and every line it keeps or removes has to be

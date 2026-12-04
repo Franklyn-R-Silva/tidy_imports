@@ -115,32 +115,13 @@ class ImportGraph {
     return [start];
   }
 
-  /// Library files that nothing in the project refers to: in-degree zero over
-  /// [edges], with [roots] exempt.
-  ///
-  /// One layer deep on purpose — a file kept alive only by another dead file
-  /// is not listed. [unreachable] is the deeper question.
-  List<String> unreferenced({required Set<String> roots}) {
-    final referenced = <String>{};
-    for (final targets in edges.values) {
-      referenced.addAll(targets);
-    }
-    return edges.keys
-        .where((file) =>
-            isLibraryFile(file) &&
-            !referenced.contains(file) &&
-            !roots.contains(file))
-        .toList()
-      ..sort();
-  }
-
   /// Library files that no entry point can reach.
   ///
   /// Walks [edges] from every file in [roots] and from every file outside a
   /// `lib/` — tests, tools, examples are entry points by nature — and reports
-  /// the library files never visited. Unlike [unreferenced] this sees through
-  /// a dead barrel to the files it exports, and through a pair of dead files
-  /// that import each other. It is only as good as [roots]: an entry point
+  /// the library files never visited. It sees through a dead barrel to the
+  /// files it exports, and through a pair of dead files that import each
+  /// other. It is only as good as [roots]: an entry point
   /// the caller failed to name is reported along with everything only it
   /// reaches.
   List<String> unreachable({required Set<String> roots}) {
@@ -186,7 +167,7 @@ class ImportGraph {
   /// `lib/` (or `lib/src/`) belongs to that directory. The name is the real
   /// path prefix, so a reader can find it.
   String? featureOf(String file, int depth) {
-    final root = libraryRoot(file);
+    final root = libraryRoot(file, packages);
     if (root == null) return null;
     final dirs = file.substring(root.length).split('/')..removeLast();
     final skip = dirs.isNotEmpty && dirs.first == 'src' ? 1 : 0;
@@ -263,21 +244,7 @@ class ImportGraph {
       ];
 
   /// Whether [file] sits under the `lib/` of any package in [packages].
-  bool isLibraryFile(String file) => libraryRoot(file) != null;
-
-  /// The `lib/` directory [file] belongs to, as a prefix (`lib/`,
-  /// `packages/core/lib/`), or null for a file outside every one.
-  String? libraryRoot(String file) {
-    String? best;
-    for (final dir in packages.keys) {
-      final prefix = dir.isEmpty ? 'lib/' : '$dir/lib/';
-      if (file.startsWith(prefix) &&
-          (best == null || prefix.length > best.length)) {
-        best = prefix;
-      }
-    }
-    return best;
-  }
+  bool isLibraryFile(String file) => libraryRoot(file, packages) != null;
 
   /// Tarjan's strongly connected components, iterative so a deep project
   /// cannot overflow the stack.
@@ -410,10 +377,10 @@ String? resolveUri(
   final List<String> base;
   final String rest;
   if (uri.startsWith('/')) {
-    final root = _libRootOf(from, packages);
+    final root = libraryRoot(from, packages);
     // Outside a lib/ there is no package root to be relative to.
     if (root == null) return null;
-    base = root;
+    base = root.split('/')..removeLast();
     rest = uri.substring(1);
   } else if (uri.startsWith('package:')) {
     final slash = uri.indexOf('/');
@@ -458,15 +425,16 @@ String? resolveUri(
   return parts.isEmpty ? null : parts.join('/');
 }
 
-/// The `lib/` of the package holding [from], as path segments, or null when
-/// [from] lives outside every one.
-List<String>? _libRootOf(String from, Map<String, String> packages) {
-  List<String>? best;
+/// The `lib/` directory [file] belongs to, as a prefix (`lib/`,
+/// `packages/core/lib/`), or null for a file outside every one. [packages]
+/// maps each package directory to its name; the root's `lib/` always counts.
+String? libraryRoot(String file, Map<String, String> packages) {
+  String? best;
   for (final dir in [...packages.keys, '']) {
     final prefix = dir.isEmpty ? 'lib/' : '$dir/lib/';
-    if (from.startsWith(prefix) &&
-        (best == null || prefix.length > best.join('/').length + 1)) {
-      best = prefix.split('/')..removeLast();
+    if (file.startsWith(prefix) &&
+        (best == null || prefix.length > best.length)) {
+      best = prefix;
     }
   }
   return best;

@@ -87,19 +87,20 @@ it explains how the pieces fit, and most of it is an invariant a past bug taught
 bin/
   tidy_imports.dart       # CLI entry point: the only code that touches files or the console
 lib/
-  tidy_imports.dart       # Public library export (required by pub.dev)
-  sort.dart               # Core import-sorting logic (+ custom tiers)
-  files.dart              # File discovery
-  args.dart               # Help output
-  config.dart             # Config loading (pubspec.yaml / tidy_imports.yaml)
-  config_edit.dart        # Line editor behind --doctor --apply
-  pubspec_sort.dart       # pubspec.yaml dependency sorting
-  diff.dart               # Unified diff behind --diff
-  graph.dart              # Import graph: cycles, dead files, metrics (--report)
-  graph_export.dart       # Mermaid / DOT / JSON / SARIF rendering of the graph; GitHub annotations
-  dependencies.dart       # pubspec.yaml audit: unused, dev-only and test-only dependencies
-  doctor.dart             # --doctor: the config against analysis_options.yaml
+  tidy_imports.dart       # The one public library: exports what docs/library-api.md documents
   src/
+    sort.dart             # Core import-sorting logic (+ custom tiers)
+    files.dart            # File discovery
+    args.dart             # Help output
+    config.dart           # Config loading (pubspec.yaml / tidy_imports.yaml)
+    config_edit.dart      # Line editor behind --doctor --apply
+    pubspec_sort.dart     # pubspec.yaml dependency sorting
+    diff.dart             # Unified diff behind --diff
+    graph.dart            # Import graph: cycles, dead files, metrics (--report)
+    graph_export.dart     # Mermaid / DOT / JSON / SARIF rendering of the graph; GitHub annotations
+    dependencies.dart     # pubspec.yaml audit: unused, dev-only and test-only dependencies
+    doctor.dart           # --doctor: the config against analysis_options.yaml
+    edit_distance.dart    # The closest name, for a misspelled key or path
     version.dart          # Version constant (bumped by hand, checked by CI)
 test/                     # See "Tests" below
 tool/
@@ -132,8 +133,8 @@ Where a test goes depends on what you touched:
 An option lives in six places, and a missing one is a bug a user meets:
 
 1. the parser in `bin/tidy_imports.dart` — negatable if it mirrors a config key;
-2. the `_help` text in `lib/args.dart`;
-3. `TidyConfig` in `lib/config.dart`, **and** its key in `_knownKeys`, or a
+2. the `_help` text in `lib/src/args.dart`;
+3. `TidyConfig` in `lib/src/config.dart`, **and** its key in `_knownKeys`, or a
    valid config starts warning (the test
    `every option the reader supports passes without a word` catches it);
 4. the table in [`docs/configuration.md`](docs/configuration.md);

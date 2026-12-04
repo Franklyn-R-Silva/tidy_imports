@@ -1,6 +1,6 @@
 // Project imports:
-import 'package:tidy_imports/config.dart';
-import 'package:tidy_imports/graph.dart';
+import 'package:tidy_imports/src/config.dart';
+import 'package:tidy_imports/src/graph.dart';
 
 /// Built-in group labels, in emission order, paired with their emoji.
 const _groupLabels = <List<String>>[
@@ -886,42 +886,23 @@ bool onlyExports(List<String> lines) {
 }
 
 /// [lines], the source of the project file [file], with its directive URIs
-/// rewritten for `--move`: the file at [from] now sits at [to]. All three are
-/// project-relative paths, as [resolveUri] reads them, and [packageName] and
-/// [packages] are what it resolves with.
+/// rewritten for `--move` and `--moves`: [moves] maps each moved path to its
+/// new one. All are project-relative paths, as [resolveUri] reads them, and
+/// [packageName] and [packages] are what it resolves with.
 ///
-/// Every URI that resolves to [from] — in an `import`, an `export`, a `part`,
-/// a `part of`, each target of a conditional import — now points at [to].
-/// When [file] is [from] itself, its other URIs are rewritten too, so each
-/// still reaches the same file from [to]'s folder.
+/// Every URI that resolves to a moved file — in an `import`, an `export`, a
+/// `part`, a `part of`, each target of a conditional import — now points at
+/// its new path. When [file] moves itself, its other URIs are rewritten too,
+/// so each still reaches the same file from its new folder. A URI between two
+/// moved files is written once, from [file]'s new folder to its target's new
+/// path. A folder's path in [moves] moves every path under it, one that does
+/// not exist yet too: a `part` build_runner has not written (#280).
 ///
 /// A URI keeps the form it was written in: relative stays relative,
 /// `package:` stays `package:`, root-relative (`/x.dart`) stays root-relative
 /// while its target stays in the same `lib/`. A target in a `lib/` the file
 /// is not in — another package's, or its own from `test/` — is reached by
 /// `package:`: a relative path into it is a second name for the same library.
-/// One outside every `lib/` has no `package:` form, so it is reached by a
-/// relative path, and from a file under `lib/` by none: that URI is left as
-/// written, and `--move` refuses such a move (#278).
-List<String> rewriteForMove(
-  List<String> lines, {
-  required String file,
-  required String from,
-  required String to,
-  required String packageName,
-  Map<String, String> packages = const {},
-}) =>
-    rewriteForMoves(lines,
-        file: file,
-        moves: {from: to},
-        packageName: packageName,
-        packages: packages);
-
-/// [rewriteForMove] for files that move together (`--moves`, a folder):
-/// [moves] maps each one's path to its new one, so a URI between two of them
-/// is written once, from [file]'s new folder to its target's new path. A
-/// folder's path in [moves] moves every path under it, one that does not
-/// exist yet too: a `part` build_runner has not written (#280).
 ///
 /// A URI that has to be re-aimed and that no URI can replace — from under
 /// `lib/` to a file outside every `lib/` — is left as written, and its new
@@ -936,7 +917,6 @@ List<String> rewriteForMoves(
   Map<String, String> packages = const {},
   void Function(String target)? unreachable,
 }) {
-  final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
   String moved(String path) {
     if (moves[path] case final to?) return to;
     for (var cut = path.lastIndexOf('/');
@@ -965,12 +945,13 @@ List<String> rewriteForMoves(
             packageName: packageName,
             packages: packages,
             package: uri.startsWith('package:')) ??
-        (graph.libraryRoot(file) != null && graph.libraryRoot(was) == null
+        (libraryRoot(file, packages) != null &&
+                libraryRoot(was, packages) == null
             ? _relativePath(at, target)
             : null);
     if (rewritten == null) unreachable?.call(target);
     // Root-relative stays so while the target is in the file's own lib/.
-    final lib = graph.libraryRoot(target);
+    final lib = libraryRoot(target, packages);
     if (uri.startsWith('/') &&
         lib != null &&
         rewritten != null &&
@@ -1020,9 +1001,8 @@ String? importUri(
   Map<String, String> packages = const {},
   bool package = false,
 }) {
-  final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
-  final lib = graph.libraryRoot(target);
-  if (lib == null && graph.libraryRoot(file) != null) return null;
+  final lib = libraryRoot(target, packages);
+  if (lib == null && libraryRoot(file, packages) != null) return null;
   if (lib != null) {
     final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
     // The package directory [file] belongs to; the root's is ''.
@@ -1032,10 +1012,10 @@ String? importUri(
           d.length > found.length && file.startsWith('$d/') ? d : found,
     );
     final uri =
-        'package:${graph.packages[dir]}/${target.substring(lib.length)}';
+        'package:${packages[dir] ?? packageName}/${target.substring(lib.length)}';
     // Two packages may share a name, and from [file] the URI then names the
     // other one's file (#250): only a relative path reaches this one.
-    if ((package || own != dir || graph.libraryRoot(file) != lib) &&
+    if ((package || own != dir || libraryRoot(file, packages) != lib) &&
         resolveUri(uri,
                 from: file, packageName: packageName, packages: packages) ==
             target) {

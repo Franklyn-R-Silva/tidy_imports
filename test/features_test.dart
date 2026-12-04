@@ -7,9 +7,9 @@ import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
 // Project imports:
-import 'package:tidy_imports/config.dart';
-import 'package:tidy_imports/pubspec_sort.dart';
-import 'package:tidy_imports/sort.dart';
+import 'package:tidy_imports/src/config.dart';
+import 'package:tidy_imports/src/pubspec_sort.dart';
+import 'package:tidy_imports/src/sort.dart';
 
 void main() {
   group('custom tiers (#81)', () {

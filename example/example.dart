@@ -325,11 +325,11 @@ void _graph() {
 }
 
 // ---------------------------------------------------------------------------
-// The path helpers the scan is built on
+// resolveUri: the path helper the scan is built on
 // ---------------------------------------------------------------------------
 
 void _paths() {
-  _heading('resolveUri, toPosix and compilePatterns');
+  _heading('resolveUri');
 
   String resolved(String uri, String from) =>
       '${uri.padRight(32)}->  ${resolveUri(
@@ -347,24 +347,6 @@ void _paths() {
   stdout.writeln(
     '   `dart:`, another package and anything above the root resolve to null: '
     'real\n   imports, just not nodes of this project.',
-  );
-
-  stdout.writeln('\n── Patterns are regular expressions, and paths are POSIX');
-  _block('toPosix',
-      ['${r'lib\src\foo.dart'}  ->  ${toPosix(r'lib\src\foo.dart')}']);
-  stdout.writeln(
-    '   The path is normalised, not the pattern, so one `lib/src/` written in '
-    'a\n   config file works on every platform.',
-  );
-
-  try {
-    compilePatterns(['lib/[a-z.dart'], 'file pattern');
-  } on FormatException catch (e) {
-    _block('a bad pattern', [e.message]);
-  }
-  stdout.writeln(
-    '   Compiled up front, so a malformed pattern is one line naming it — not '
-    'a\n   RegExp error thrown halfway through the scan.',
   );
 }
 

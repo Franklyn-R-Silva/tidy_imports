@@ -112,7 +112,7 @@ Following Saltzer and Schroeder:
 | Path traversal (CWE-22) and link following (CWE-59) | `projectRelative` and `_readDir` above; `test/cli_test.dart` covers linked directories (#69, #104), `test/graph_test.dart` import URIs that climb above the root. |
 | OS command injection (CWE-78) | The only subprocess is `Process.runSync` on the running Dart SDK with a fixed argument list; no shell, no project text in the arguments. |
 | Code injection (CWE-94) and unsafe deserialisation (CWE-502) | Configuration is parsed by `package:yaml` into plain data; nothing is evaluated; no `dart:mirrors`. |
-| Workflow command injection in CI logs (CWE-74) | `--format=github` escapes `%`, `\r`, `\n`, `:` and `,` in GitHub workflow commands (`lib/graph_export.dart`); SARIF and JSON go through `jsonEncode`. |
+| Workflow command injection in CI logs (CWE-74) | `--format=github` escapes `%`, `\r`, `\n`, `:` and `,` in GitHub workflow commands (`lib/src/graph_export.dart`); SARIF and JSON go through `jsonEncode`. |
 | Memory safety (CWE-119, CWE-416, CWE-787) | Dart is memory-safe, and the package uses no `dart:ffi`. |
 | Data loss on a failed write (CWE-460) | `rewrite` restores the original bytes when a write fails (#62). |
 | Vulnerable dependencies (CWE-1395) | Few dependencies; Dependabot alerts and monthly updates; `dependency review` blocks a pull request that adds a known-vulnerable package or action. |
