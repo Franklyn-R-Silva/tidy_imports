@@ -3247,6 +3247,14 @@ tidy_imports:
 
       expect(single.exitCode, 1);
       expect(Directory('${temp.path}/lib/new').existsSync(), isFalse);
+
+      // A folder that was there stays, empty or not: only those it made go.
+      final kept = Directory('${temp.path}/lib/kept')..createSync();
+      expect(
+          run(['--move', 'lib/locked/b.dart', 'lib/kept/new/b.dart']).exitCode,
+          1);
+      expect(kept.existsSync(), isTrue);
+      expect(Directory('${kept.path}/new').existsSync(), isFalse);
     }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
   });
 
