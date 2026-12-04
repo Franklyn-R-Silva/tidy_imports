@@ -128,6 +128,13 @@ Run modes
                                  sort the files it touched. Never writes over
                                  a file. With --dry-run (and --diff), it says
                                  what would change and writes nothing.
+      --deps <path>...           For each Dart file: the project files it
+                                 imports and the packages, the files that
+                                 import it, the tests that reach it at any
+                                 depth, and the cycle it is in. Paths from the
+                                 project root. Sorts nothing, writes nothing.
+      --depth=<n|all>            With --deps: how many steps it follows the
+                                 imports both ways. Default 1.
       --dry-run                  Report what would change; write nothing.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format

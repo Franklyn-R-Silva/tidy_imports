@@ -374,6 +374,66 @@ pattern: a gate that inspected nothing must not pass. Files named one by one
 that the report leaves out pass, as they do for the sort. See [CI](ci.md) for putting the Mermaid
 graph in the job summary, and the findings in code scanning.
 
+## One file: `--deps`
+
+Before you change or delete a file, `--deps` gives its neighbourhood in the
+same graph: what it imports, what imports it, and the tests to run afterwards.
+It sorts nothing and writes nothing.
+
+```sh
+dart run tidy_imports --deps lib/core/session.dart
+```
+
+```
+lib/core/session.dart
+  imports (2)
+    lib/core/api_client.dart    ↺ cycle
+    package:shared_preferences
+  imported by (3)
+    lib/core/api_client.dart      ↺ cycle
+    lib/features/auth/login.dart
+    test/core/session_test.dart
+  tests that reach it (2)
+    test/core/session_test.dart
+    test/features/auth/login_test.dart
+```
+
+- **imports**: the project files it imports, exports or includes as a `part`,
+  resolved to paths, then the packages from outside the project it imports,
+  by name. `dart:` libraries are left out.
+- **imported by**: every project file that imports, exports or parts it.
+- **tests that reach it**: the `_test.dart` files under `test/` or
+  `integration_test/` (a workspace member's included) that reach it at any
+  depth, through helpers too. This is the list to run after changing it.
+- `↺ cycle` marks a neighbour in the same [cycle](#findings) as the file.
+
+`--depth=<n>` follows imports and importers `n` steps out instead of one, and
+`--depth=all` follows them to the end; the packages are then those of every
+file it reached. Give several paths for several answers. A path the graph does
+not know is one `Error:` line and exit 1.
+
+It reads what `--report` reads: the same files, with the same workspace and
+`package:` resolution, so a relative import from another folder, a member
+whose package name is not its folder name, the second target of a conditional
+import and a `part` all count, where grep misses them.
+
+Under `--format=json` the answer is in
+[the JSON document](ci.md#json-for-scripts-and-agents), mode `deps`, one entry
+per path:
+
+```json
+{
+  "path": "lib/core/session.dart",
+  "imports": ["lib/core/api_client.dart"],
+  "packages": ["package:shared_preferences"],
+  "importedBy": ["lib/core/api_client.dart", "lib/features/auth/login.dart", "test/core/session_test.dart"],
+  "tests": ["test/core/session_test.dart", "test/features/auth/login_test.dart"],
+  "cycle": ["lib/core/api_client.dart", "lib/core/session.dart"]
+}
+```
+
+`cycle` is the whole group of files that import each other, or `null`.
+
 ## What it cannot see
 
 The graph is built from directives, nothing else. Code reached by
