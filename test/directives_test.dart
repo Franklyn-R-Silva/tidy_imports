@@ -2977,6 +2977,75 @@ class X {}
       expect(onlyExports(["export 'a.dart'; export 'b.dart';"]), isTrue);
     });
 
+    test('a /* */ open after the ; keeps no code in the directive (#256)', () {
+      // Kept in the body, the code was sorted above `import 'c.dart';`.
+      expect(
+        sortImports([
+          "import 'c.dart';",
+          "import 'dart:io'; void g() {} /* open",
+          '  still comment',
+          '*/',
+        ], 'demo')
+            .sortedFile,
+        '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'c.dart';
+
+void g() {} /* open
+  still comment
+*/
+''',
+      );
+      expect(
+        sortImports([
+          "import 'c.dart';",
+          "import 'dart:io'; /* why",
+          '*/ void g() {}',
+        ], 'demo')
+            .sortedFile,
+        '''
+// Dart imports:
+import 'dart:io'; /* why
+*/
+
+// Project imports:
+import 'c.dart';
+
+void g() {}
+''',
+      );
+
+      expect(
+        directiveUris(["import 'a.dart'; var s = 'z.dart'; /* x", '*/']),
+        ['a.dart'],
+      );
+      expect(
+        directiveUris(["import 'a.dart'; /* x", "*/ var s = 'z.dart';"]),
+        ['a.dart'],
+      );
+      expect(onlyExports(["export 'a.dart'; void f() {} /* x", '*/']), isFalse);
+      expect(onlyExports(["export 'a.dart'; /* x", '*/ void f() {}']), isFalse);
+      expect(onlyExports(["export 'a.dart'; /* x", '*/']), isTrue);
+    });
+
+    test('an // ignore: over a split line covers each part (#256)', () {
+      expect(
+        sortImports([
+          '// ignore: unused_import',
+          "import 'b.dart'; import 'a.dart';",
+        ], 'demo')
+            .sortedFile,
+        '// Project imports:\n'
+        '// ignore: unused_import\n'
+        "import 'a.dart';\n"
+        '// ignore: unused_import\n'
+        "import 'b.dart';\n",
+      );
+    });
+
     test('a raw string ending in a backslash hides no comment (#214)', () {
       // The comment mask read `\` as an escape in a raw string too, so the
       // string stayed open: `// why (` was code with an open `(`, and `'//'`

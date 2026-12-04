@@ -549,9 +549,20 @@ ImportSortData sortImports(
         // directive, `void main() {}` landed among the imports (#256).
         final last = start + span - 1;
         if (span > 0 && _leadingCode(lines[last].substring(end)).isNotEmpty) {
-          lines.insert(last + 1, lines[last].substring(end).trimLeft());
-          lines[last] = lines[last].substring(0, end);
-          splits.add(last);
+          // An `// ignore:` right above covered that code too, so it goes
+          // along: kept with the directive alone, a second import on the
+          // line lost it.
+          final pragmas = [
+            if (span == 1)
+              for (var p = start;
+                  p > index && _isIgnorePragma(lines[p - 1]);
+                  p--)
+                lines[p - 1],
+          ].reversed;
+          final moved = [...pragmas, lines[last].substring(end).trimLeft()];
+          lines.insertAll(last + 1, moved);
+          lines[last] = lines[last].substring(0, end).trimRight();
+          splits.addAll([for (final _ in moved) last]);
         }
         final body = lines.sublist(start, start + span);
         // The first URI anywhere in the body, not on the first line only:
@@ -1191,7 +1202,8 @@ bool _isIgnorePragma(String line) {
 /// out: `import 'a.dart'; /* why */` used to end in `/`, never terminated, and
 /// slid out of the sorted block. A block comment still open at that `;` keeps
 /// the directive going until it closes, or the comment's tail would be left
-/// behind as code; the column is then the end of that last line.
+/// behind as code; the column is then where the code after the comment's end
+/// begins, or the end of that line.
 (int, int) _scanDirective(List<String> lines, int start) {
   final limit = start + _maxDirectiveLines;
   final mask = _CommentMask();
@@ -1203,28 +1215,37 @@ bool _isIgnorePragma(String line) {
     if (i > start && !mask.inComment && _startsDirectiveKeyword(lines[i])) {
       return (0, 0);
     }
+    final masked = mask.mask(lines[i]);
     // Strings blanked, not cut, so a column of the code is one of the line.
-    code.add(mask
-        .mask(lines[i])
-        .replaceAllMapped(_stringLiteral, (m) => ' ' * m[0]!.length));
+    code.add(
+        masked.replaceAllMapped(_stringLiteral, (m) => ' ' * m[0]!.length));
     final joined = code.join('\n');
     final end = joined.indexOf(';') + 1;
-    if (end > 0 && !mask.inComment) {
-      // The directive is its code up to its first `;`. The code after it on
-      // the line, `void main() => c();`, is not its own: read with it, the
-      // directive never ended (#256). Nor is the `;` of a line of code
-      // below, `print('hi');`: taken for it, the code in between was sorted
-      // into the imports (#160).
-      if (!_isDirectiveCode(
-          joined.substring(0, end).replaceAll(_condition, ''))) {
-        return (0, 0);
-      }
-      final lastLine = joined.lastIndexOf('\n') + 1;
-      return (
-        i - start + 1,
-        end > lastLine ? end - lastLine : lines[i].length,
-      );
+    if (end == 0) continue;
+    final lastLine = joined.lastIndexOf('\n') + 1;
+    final after = end > lastLine ? end - lastLine : 0;
+    // The code past the `;`, or past the end of the comment that kept the
+    // directive going, is not its own, comment open or not: kept in the
+    // body, it was sorted into the imports.
+    final next = masked.indexOf(RegExp(r'\S'), after);
+    if (mask.inComment && next < 0) continue;
+    // The directive is its code up to its first `;`. The code after it on
+    // the line, `void main() => c();`, is not its own: read with it, the
+    // directive never ended (#256). Nor is the `;` of a line of code below,
+    // `print('hi');`: taken for it, the code in between was sorted into the
+    // imports (#160).
+    if (!_isDirectiveCode(
+        joined.substring(0, end).replaceAll(_condition, ''))) {
+      return (0, 0);
     }
+    return (
+      i - start + 1,
+      after > 0
+          ? after
+          : next < 0
+              ? lines[i].length
+              : next,
+    );
   }
   return (0, 0);
 }

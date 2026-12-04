@@ -113,9 +113,10 @@ directive at all. Moving one out of a comment would bring dead code back to
 life; moving one out of a string would change what the program prints.
 
 A directive that never ends — its `;` or a closing quote missing — leaves the
-whole file as it is, and the run reports it as a file it could not read, as
-`dart format` does with a syntax error. The summary counts such files on a
-line of their own, apart from files that could not be read or written. Read on to the next `;`, the code
+whole file as it is, and the run fails with an error that names the file
+and the line, as `dart format` does with a syntax error. The summary counts
+such files on a line of their own, apart from files that could not be read or
+written. Read on to the next `;`, the code
 below it was sorted into the imports. That is for a keyword at column 0. An
 indented line that does not read as a whole directive is code, not a broken
 one: `  part = 'x';` in a function body assigns a local named `part`.

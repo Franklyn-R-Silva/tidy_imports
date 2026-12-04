@@ -999,8 +999,7 @@ Future<void> main(List<String> args) async {
       }
       final sorted = sortContent(filePath, rawContent);
       if (sorted?.result.unterminatedAt case final line?) {
-        _error('could not read $stdinPath: '
-            '${_unterminated(line)}');
+        _error('$stdinPath: ${_unterminated(line)}');
         io.stdout.add(input);
         exit(1);
       }
@@ -1115,7 +1114,7 @@ Future<void> main(List<String> args) async {
     }
     if (sorted.result.unterminatedAt case final line?) {
       _error(
-        'could not read $path: ${_unterminated(line)}',
+        '$path: ${_unterminated(line)}',
         label: failed + unterminated == 0 ? '\nError: ' : 'Error: ',
       );
       unterminated++;
