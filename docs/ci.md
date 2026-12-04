@@ -280,7 +280,7 @@ fresh on every call:
 | `where` | `--where` on `query`, with `from` | no |
 | `project_map` | `--map`, the Markdown under `map` | no |
 | `affected_tests` | `--affected` on `paths`, or `--since` the git ref `since` | no |
-| `move_files` | `--move` of a file or a folder from `from` to `to`; `dry_run` is true unless set to false, and adds `--diff` | yes |
+| `move_files` | `--move` of a file or a folder from `from` to `to`, or one `--moves` run of the `[from, to]` pairs in `moves`, all or nothing; `dry_run` is true unless set to false, and adds `--diff` | yes |
 
 `files` and `patterns` hold regular expressions on the path from the project
 root, as the command line's positional arguments do (a path is one too).

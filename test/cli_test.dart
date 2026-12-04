@@ -2750,6 +2750,11 @@ ignored_files:
 
     test('lists the tools and answers each with its mode\'s document',
         () async {
+      Set<String> scratch() => {
+            for (final entry in Directory.systemTemp.listSync())
+              if (entry.path.contains('tidy_imports_mcp')) entry.path,
+          };
+      final scratchBefore = scratch();
       final [
         init,
         list,
@@ -2762,6 +2767,8 @@ ignored_files:
         sneaky,
         typo,
         move,
+        batch,
+        both,
         sort
       ] = await session([
         {
@@ -2795,6 +2802,18 @@ ignored_files:
           'dpeth': 'all',
         }),
         call(7, 'move_files', {'from': 'lib/z.dart', 'to': 'lib/core/z.dart'}),
+        // Several moves are one --moves run, through a temporary file (#142).
+        call(14, 'move_files', {
+          'moves': [
+            ['lib/z.dart', 'lib/core/z.dart'],
+          ],
+        }),
+        call(15, 'move_files', {
+          'moves': [
+            ['lib/z.dart', 'lib/core/z.dart'],
+          ],
+          'from': 'lib/z.dart',
+        }),
         call(8, 'sort_imports', {}),
       ]);
 
@@ -2862,6 +2881,20 @@ ignored_files:
       expect((move['result'] as Map)['isError'], false);
       expect(document(move)['changed'], isNotEmpty);
       expect(libFile('z.dart').existsSync(), isTrue);
+      expect((batch['result'] as Map)['isError'], false);
+      expect((document(batch)['moved'] as List).single,
+          containsPair('to', 'lib/core/z.dart'));
+      expect(libFile('z.dart').existsSync(), isTrue);
+      expect(both['result'], {
+        'content': [
+          {
+            'type': 'text',
+            'text': 'Give "moves", or "from" and "to", not both.',
+          }
+        ],
+        'isError': true,
+      });
+      expect(scratch(), scratchBefore, reason: 'the --moves file is deleted');
 
       expect((sort['result'] as Map)['isError'], false);
       expect(libFile('main.dart').readAsStringSync(), sorted);

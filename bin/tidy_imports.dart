@@ -3818,9 +3818,11 @@ final _tools = <String, _Tool>{
     description: 'Move a Dart file or a folder and rewrite every import, '
         'export and part that points at a moved file, then sort the files it '
         'touched. Use it instead of mv or git mv, which leave those imports '
-        'broken. It refuses a move that adds an import cycle or breaks a '
-        'forbidden_imports rule. dry_run (the default) writes nothing and '
-        'returns the diff; call it again with dry_run false to move.',
+        'broken. Give "from" and "to" for one move, or "moves" for several in '
+        'one all-or-nothing run. It refuses a move that adds an import cycle '
+        'or breaks a forbidden_imports rule. dry_run (the default) writes '
+        'nothing and returns the diff; call it again with dry_run false to '
+        'move.',
     properties: {
       'from': {
         'type': 'string',
@@ -3832,22 +3834,74 @@ final _tools = <String, _Tool>{
         'description': 'Where it goes, from the project root: a .dart path '
             'for a file, a folder path for a folder.',
       },
+      'moves': {
+        'type': 'array',
+        'items': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'minItems': 2,
+          'maxItems': 2,
+        },
+        'description': 'Several moves, each [from, to] as "from" and "to" '
+            'take them. Instead of "from" and "to".',
+      },
       'dry_run': {
         'type': 'boolean',
         'description': 'Write nothing and return the diff. Default true.',
       },
     },
-    required: ['from', 'to'],
+    required: [],
     writes: true,
-    args: (a) => [
+    args: (a) {
+      final dryRun = [
+        if (a['dry_run'] != false) ...['--dry-run', '--diff']
+      ];
+      if (!a.containsKey('moves')) {
+        return [
           '--move',
-          if (a['dry_run'] != false) ...['--dry-run', '--diff'],
+          ...dryRun,
           '--',
           _string(a, 'from', required: true)!,
           _string(a, 'to', required: true)!,
-        ],
+        ];
+      }
+      if (a.containsKey('from') || a.containsKey('to')) {
+        throw const FormatException(
+            'Give "moves", or "from" and "to", not both.');
+      }
+      return ['--moves=${_movesFile(a['moves'])}', ...dryRun];
+    },
   ),
 };
+
+/// The folder [_movesFile] wrote in, deleted when the tool call ends.
+Directory? _scratch;
+
+/// move_files' [moves] as the file `--moves` reads, one `<from> <to>` line
+/// each, in a new temporary folder that [_callTool] deletes.
+String _movesFile(Object? moves) {
+  if (moves is! List ||
+      moves.any(
+          (m) => m is! List || m.length != 2 || m.any((p) => p is! String))) {
+    throw const FormatException(
+        '"moves" must be a list of [from, to] pairs of strings.');
+  }
+  final lines = StringBuffer();
+  for (final move in moves.cast<List<Object?>>()) {
+    for (final path in move.cast<String>()) {
+      // A --moves line is split at blanks, and # starts a comment there.
+      if (_noNul('moves', path).contains(RegExp(r'\s')) ||
+          path.startsWith('#')) {
+        throw FormatException('"moves" holds "$path", which a --moves line '
+            'cannot: it has a blank or starts with #.');
+      }
+    }
+    lines.writeln(move.join(' '));
+  }
+  final scratch =
+      _scratch = Directory.systemTemp.createTempSync('tidy_imports_mcp');
+  return (File('${scratch.path}/moves.txt')..writeAsStringSync('$lines')).path;
+}
 
 /// A JSON Schema for a list of paths, described by [description].
 Map<String, Object> _pathsSchema(String description) => {
@@ -3971,7 +4025,15 @@ Future<void> _mcp() async {
                 },
             ],
           },
-        'tools/call' => await _callTool(params),
+        // The file move_files wrote for --moves goes however the call ends.
+        'tools/call' => await _callTool(params).whenComplete(() {
+            try {
+              _scratch?.deleteSync(recursive: true);
+            } on FileSystemException {
+              // Already gone.
+            }
+            _scratch = null;
+          }),
         _ => null,
       };
     } on FormatException catch (e) {
@@ -4029,6 +4091,9 @@ Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
     args = tool.args(arguments);
   } on FormatException catch (e) {
     return answer(e.message, isError: true);
+  } on FileSystemException catch (e) {
+    return answer('could not write the moves for --moves: ${e.message}',
+        isError: true);
   }
 
   // On the VM the script runs again under it; a compiled binary is the
