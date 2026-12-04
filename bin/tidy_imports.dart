@@ -2495,6 +2495,11 @@ int _where(
         packageName: packageName,
         packages: packages,
         package: package ?? (here != 0 ? here : lean((_, __) => true)) > 0);
+    if (written == null) {
+      _error('$path is outside every lib/, so no import in $from, under '
+          'lib/, reaches it: a relative one climbs out of its package.');
+      return 1;
+    }
     directive = "import '$written';";
   }
 
@@ -3083,6 +3088,7 @@ int _move(
 
   // Each pair as paths from the project root, and whether it moves a folder.
   final moves = <(String, String, bool)>[];
+  final names = <String, String?>{};
   for (final (fromArg, toArg) in pairs) {
     final from = files.projectRelative(currentPath, fromArg, mustExist: false);
     final to = files.projectRelative(currentPath, toArg, mustExist: false);
@@ -3119,24 +3125,17 @@ int _move(
         FileSystemEntityType.notFound) {
       fail('$to already exists, and --move never writes over it.');
     }
+    // Its importers would name a package their pubspec does not depend on.
+    final home =
+        _owningPackage(currentPath, '$currentPath/$from', packageName, names);
+    final away =
+        _owningPackage(currentPath, '$currentPath/$to', packageName, names);
+    if (home.root != away.root) {
+      fail('$from is in package ${home.name}, and $to would be in package '
+          '${away.name}. --move does not move code across packages.');
+    }
     moves.add((from, to, folder));
   }
-  // No path twice and none inside another, so each file moves once and the
-  // renames can run in any order.
-  final paths = [
-    for (final (from, to, _) in moves) ...[from, to]
-  ];
-  for (final (i, a) in paths.indexed) {
-    for (final b in paths.skip(i + 1)) {
-      if (a == b) fail('$a is named twice, and --move moves a path once.');
-      final (outer, inner) = b.startsWith('$a/') ? (a, b) : (b, a);
-      if (inner.startsWith('$outer/')) {
-        fail('$inner is inside $outer, and one move takes no path inside '
-            'another of its paths.');
-      }
-    }
-  }
-
   final Map<String, File> scanned;
   try {
     scanned = _importers(currentPath, includeFiles, members);
@@ -3155,6 +3154,63 @@ int _move(
       files.walks(currentPath, path,
           includeFiles: includeFiles, members: members) &&
       !ignoreMatchers.any((m) => m.hasMatch('/$path'));
+
+  // A file's parts in its folder go with it, as in a folder move (#279). One
+  // not generated yet only has its URI aimed at the new folder. A rename in
+  // the same folder leaves them, and rewrites their part of.
+  final named = moves.length;
+  final unbuilt = <String, String>{};
+  // A copy: the loop adds to moves. Not [...moves], which crashes Dart 3.0.
+  for (final (from, to, folder) in moves.toList()) {
+    final dir = from.substring(0, from.lastIndexOf('/') + 1);
+    if (folder || to.startsWith(dir) && !to.contains('/', dir.length)) {
+      continue;
+    }
+    final List<int> bytes;
+    try {
+      bytes = File('$currentPath/$from').readAsBytesSync();
+    } on FileSystemException catch (e) {
+      fail('could not read $from: ${e.osError?.message ?? e.message}');
+    }
+    for (final uri in sort
+        .partUris(utf8.decode(bytes, allowMalformed: true).split('\n'))) {
+      final part = resolveUri(uri,
+          from: from, packageName: packageName, packages: packages);
+      if (part == null ||
+          !part.startsWith(dir) ||
+          part.contains('/', dir.length) ||
+          moves.any((move) => move.$1 == part)) {
+        continue;
+      }
+      final next =
+          to.substring(0, to.lastIndexOf('/') + 1) + part.substring(dir.length);
+      if (!File('$currentPath/$part').existsSync()) {
+        unbuilt[part] = next;
+      } else if (FileSystemEntity.typeSync('$currentPath/$next',
+              followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        fail('$next already exists, and --move never writes over it.');
+      } else {
+        moves.add((part, next, false));
+      }
+    }
+  }
+
+  // No path twice and none inside another, so each file moves once and the
+  // renames can run in any order.
+  final paths = [
+    for (final (from, to, _) in moves) ...[from, to]
+  ];
+  for (final (i, a) in paths.indexed) {
+    for (final b in paths.skip(i + 1)) {
+      if (a == b) fail('$a is named twice, and --move moves a path once.');
+      final (outer, inner) = b.startsWith('$a/') ? (a, b) : (b, a);
+      if (inner.startsWith('$outer/')) {
+        fail('$inner is inside $outer, and one move takes no path inside '
+            'another of its paths.');
+      }
+    }
+  }
 
   // Where each moved Dart file goes, and each other file a folder takes along.
   final dartMoves = <String, String>{};
@@ -3188,6 +3244,14 @@ int _move(
       fail(_unlistable(currentPath, e));
     }
   }
+  // A folder maps a path under it that is not there yet, an unbuilt part.
+  // So does a file, for the parts in its folder.
+  final rewrites = {
+    ...dartMoves,
+    ...unbuilt,
+    for (final (from, to, folder) in moves)
+      if (folder) from: to,
+  };
   for (final to in dartMoves.values) {
     if (!files.reaches(currentPath, to)) {
       fail('$to goes through a link, a hidden folder or a package\'s build/, '
@@ -3202,8 +3266,11 @@ int _move(
   // the text to write there.
   final changes =
       <String, ({String path, String mark, String before, String after})>{};
+  // From under lib/, no URI reaches a file outside every lib/ (#278).
+  final unreachable = <String>[];
   for (final entry in scanned.entries) {
     final path = relative(entry.key);
+    final at = dartMoves[path] ?? path;
     final List<int> bytes;
     try {
       bytes = entry.value.readAsBytesSync();
@@ -3217,12 +3284,14 @@ int _move(
         .rewriteForMoves(
           before.split('\n'),
           file: path,
-          moves: dartMoves,
+          moves: rewrites,
           packageName: packageName,
           packages: packages,
+          unreachable: (target) => unreachable.add('after the move, $at would '
+              'import $target, which is outside every lib/, and no import '
+              'under lib/ reaches it.'),
         )
         .join('\n');
-    final at = dartMoves[path] ?? path;
     was[path] = sort.directiveUris(const LineSplitter().convert(before));
     will[at] = after == before
         ? was[path]!
@@ -3262,6 +3331,7 @@ int _move(
   final cycles = {for (final group in before.cycles()) key(group)};
   final forbidden = {for (final (a, b) in before.forbidden(rules)) '$a\n$b'};
   final added = [
+    ...unreachable,
     for (final group in after.cycles())
       if (!cycles.contains(key(group.map(old))))
         'after the move, ${[
@@ -3280,11 +3350,12 @@ int _move(
   }
 
   // A write refused after the renames left the tree half moved, so every file
-  // to rewrite is opened for writing first, a moved one at its old path.
+  // to rewrite is opened for writing first, a moved one at its old path. It
+  // writes nothing, so a dry run checks too, and refuses what the run would.
   // shortcut: a write that fails past this check (a full disk) still leaves it
   // half moved; undo the earlier writes and the renames if that shows up.
   for (final change in changes.values) {
-    if (dryRun || change.after == change.before) continue;
+    if (change.after == change.before) continue;
     try {
       File('$currentPath/${change.path}')
           .openSync(mode: FileMode.append)
@@ -3295,9 +3366,10 @@ int _move(
     }
   }
 
-  final what = moves.length == 1
-      ? '${moves.single.$1} to ${moves.single.$2}'
-      : _plural(moves.length, 'path');
+  // The pairs asked for: the parts that go along are listed below.
+  final what = named == 1
+      ? '${moves.first.$1} to ${moves.first.$2}'
+      : _plural(named, 'path');
   stdout.writeln('┏━━ Moving $what'
       '${dryRun ? ' (dry run — no files will be written)' : ''}');
   if (!dryRun) {
@@ -3326,6 +3398,18 @@ int _move(
         }
         fail('could not move $from to $to: '
             '${e.osError?.message ?? e.message}');
+      }
+    }
+    // The folders the move emptied go, up to the project root (#283). One
+    // that holds anything is refused by deleteSync, and the climb stops.
+    for (final (from, _, _) in moves) {
+      final dirs = from.split('/')..removeLast();
+      for (; dirs.isNotEmpty; dirs.removeLast()) {
+        try {
+          Directory('$currentPath/${dirs.join('/')}').deleteSync();
+        } on FileSystemException {
+          break;
+        }
       }
     }
   }
@@ -3388,7 +3472,7 @@ int _move(
       '${dryRun ? 'rewrite' : 'rewrote'} '
       '${_plural(rewritten.length, 'file')} that '
       '${rewritten.length == 1 ? 'points' : 'point'} at '
-      '${moves.length == 1 ? 'it' : 'them'}');
+      '${named == 1 ? 'it' : 'them'}');
   stdout.write(diffs);
 
   if (failed > 0) {
@@ -3400,7 +3484,8 @@ int _move(
 
 /// The `<from> <to>` pairs `--moves` reads from the file at [arg], or from
 /// stdin for `-`: one pair a line, split on spaces, with blank lines and `#`
-/// comments skipped (#140).
+/// comments skipped (#140). A line `--report` prints,
+/// `┃ dart run tidy_imports --move <from> <to>`, is read as its pair (#285).
 ///
 /// shortcut: a path with a space in it cannot be written; read quoted paths
 /// when someone needs one.
@@ -3410,19 +3495,26 @@ List<(String, String)> _readMoves(String arg) {
   try {
     lines = arg == '-'
         ? [
-            for (var line = stdin.readLineSync();
+            // UTF-8, as a file is read, whatever the console's code page.
+            for (var line = stdin.readLineSync(encoding: utf8);
                 line != null;
-                line = stdin.readLineSync())
+                line = stdin.readLineSync(encoding: utf8))
               line,
           ]
         : File(arg).readAsLinesSync();
   } on FileSystemException catch (e) {
     _error('could not read $name: ${e.osError?.message ?? e.message}');
     exit(1);
+  } on FormatException catch (e) {
+    // stdin that is not UTF-8 (#284); a file's is a FileSystemException.
+    _error('could not read $name: ${e.message}');
+    exit(1);
   }
   final pairs = <(String, String)>[];
+  final printed = RegExp(r'^[\s┃]*(?:dart run tidy_imports --move(?=\s))?');
   for (final (index, line) in lines.indexed) {
     final words = line
+        .replaceFirst(printed, '')
         .trim()
         .split(RegExp(r'\s+'))
         .takeWhile((word) => !word.startsWith('#'))
@@ -3430,8 +3522,9 @@ List<(String, String)> _readMoves(String arg) {
         .toList();
     if (words.isEmpty) continue;
     if (words.length != 2) {
-      _error('$name:${index + 1} holds ${_plural(words.length, 'path')}, and '
-          'a --moves line holds two, <from> and <to>.');
+      _error('$name:${index + 1} holds ${_plural(words.length, 'word')}, and a '
+          '--moves line holds two paths split by spaces, <from> <to>: '
+          '${words.join(' ')}');
       exit(1);
     }
     pairs.add((words.first, words.last));

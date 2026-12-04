@@ -3499,18 +3499,57 @@ tidy_imports:
     });
 
     test('rewrites a part and its part of, the generated one unsorted', () {
-      at('lib/model.dart', "import 'dart:io';\n\npart 'model.g.dart';\n");
+      at('lib/model.dart', "import 'dart:io';\n\npart 'gen/model.g.dart';\n");
       const generated = '// GENERATED CODE - DO NOT MODIFY BY HAND\n\n'
-          "part of 'model.dart';\n";
-      at('lib/model.g.dart', generated);
+          "part of '../model.dart';\n";
+      at('lib/gen/model.g.dart', generated);
 
       final result = run(['--move', 'lib/model.dart', 'lib/src/model.dart']);
 
       expect(result.exitCode, 0, reason: '${result.stderr}');
       expect(at('lib/src/model.dart').readAsStringSync(),
-          contains("part '../model.g.dart';"));
-      expect(at('lib/model.g.dart').readAsStringSync(),
-          generated.replaceFirst("'model.dart'", "'src/model.dart'"));
+          contains("part '../gen/model.g.dart';"));
+      expect(at('lib/gen/model.g.dart').readAsStringSync(),
+          generated.replaceFirst("'../model.dart'", "'../src/model.dart'"));
+    });
+
+    test('takes the parts in its folder along, built or not (#279)', () {
+      const item = "part 'item.g.dart';\npart 'item.freezed.dart';\n\n"
+          'class Item {}\n';
+      at('lib/shop/cart/item.dart', item);
+      const generated = '// GENERATED CODE - DO NOT MODIFY BY HAND\n\n'
+          "part of 'item.dart';\n";
+      at('lib/shop/cart/item.g.dart', generated);
+      // item.freezed.dart is not generated yet.
+
+      final result =
+          run(['--move', 'lib/shop/cart/item.dart', 'lib/checkout/item.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(at('lib/checkout/item.dart').readAsStringSync(), item);
+      expect(at('lib/checkout/item.g.dart').readAsStringSync(), generated);
+      expect(at('lib/shop/cart/item.g.dart').existsSync(), isFalse);
+      // The folders it emptied go, lib/ stays (#283).
+      expect(Directory('${temp.path}/lib/shop').existsSync(), isFalse);
+      expect(Directory('${temp.path}/lib').existsSync(), isTrue);
+      expect(
+          result.stdout,
+          contains(
+              'Moved lib/shop/cart/item.g.dart to lib/checkout/item.g.dart'));
+      // The summary names the move asked for.
+      expect(
+          result.stdout,
+          contains('Moved lib/shop/cart/item.dart to lib/checkout/item.dart '
+              'and rewrote 0 files'));
+
+      // A rename in its folder leaves the part, and aims its part of.
+      final renamed =
+          run(['--move', 'lib/checkout/item.dart', 'lib/checkout/line.dart']);
+
+      expect(renamed.exitCode, 0, reason: '${renamed.stderr}');
+      expect(at('lib/checkout/line.dart').readAsStringSync(), item);
+      expect(at('lib/checkout/item.g.dart').readAsStringSync(),
+          generated.replaceFirst("'item.dart'", "'line.dart'"));
     });
 
     test('--dry-run writes nothing; --diff shows the rename', () {
@@ -3558,6 +3597,10 @@ tidy_imports:
         (['tool/t.dart', 'lib/c.dart'], 'tool/t.dart is not one'),
         (['lib/gone.dart', 'lib/c.dart'], 'lib/gone.dart does not exist'),
         (['lib/a.dart', 'lib/c.txt'], 'lib/c.txt does not end in .dart'),
+        (
+          ['lib/a.dart', 'tool/a.dart'],
+          'lib/b.dart would import tool/a.dart, which is outside every lib/',
+        ),
         (['lib/a.dart'], 'takes two paths'),
         (['lib/a.dart', 'lib/c.dart', '--report'], 'does not take --report'),
         (['lib/a.dart', 'lib/c.dart', '--stdin=lib/a.dart'], 'does not take'),
@@ -3591,6 +3634,12 @@ tidy_imports:
         // Read-only, as the test needs.
       }
 
+      // A dry run checks too, and refuses what the run would (#282).
+      final dry = run(['--move', 'lib/a.dart', 'lib/d/a.dart', '--dry-run']);
+
+      expect(dry.exitCode, 1);
+      expect(dry.stderr, startsWith('Error: could not write lib/c.dart'));
+
       final result = run(['--move', 'lib/a.dart', 'lib/d/a.dart']);
 
       expect(result.exitCode, 1);
@@ -3609,6 +3658,8 @@ tidy_imports:
           "import '../../core/json.dart';\nimport 'widgets/button.dart';\n");
       at('lib/features/auth/widgets/button.dart', "import '../user.dart';\n");
       at('lib/features/auth/logo.png', 'png');
+      // Its part is not generated yet, and build_runner writes it beside it.
+      at('lib/features/auth/model.dart', "part 'model.g.dart';\n");
       at('lib/core/json.dart', 'class Json {}\n');
       at('lib/home.dart', "import 'features/auth/widgets/button.dart';\n");
 
@@ -3642,6 +3693,8 @@ tidy_imports:
           "import 'widgets/button.dart';\n");
       expect(at('lib/features/account/widgets/button.dart').readAsStringSync(),
           "// Project imports:\nimport '../user.dart';\n");
+      expect(at('lib/features/account/model.dart').readAsStringSync(),
+          "part 'model.g.dart';\n");
       expect(at('lib/home.dart').readAsStringSync(),
           "// Project imports:\nimport 'features/account/widgets/button.dart';\n");
       expect(
@@ -3663,7 +3716,11 @@ tidy_imports:
           '# cart -> checkout\n'
               'lib/cart/promo.dart   lib/checkout/promo.dart\n'
               '\n'
-              'lib/home/price.dart lib/core/price.dart  # shared\n');
+              'lib/home/price.dart lib/core/price.dart  # shared\n'
+              // As --report prints it (#285).
+              '┃       dart run tidy_imports --move lib/x/a.dart lib/y/a.dart\n'
+              '┃\n');
+      at('lib/x/a.dart', 'class A {}\n');
 
       final result = run(['--moves', 'moves.txt']);
 
@@ -3674,7 +3731,12 @@ tidy_imports:
           "// Project imports:\nimport 'promo.dart';\n");
       expect(at('lib/cart/promo.dart').existsSync(), isFalse);
       expect(at('lib/home/price.dart').existsSync(), isFalse);
-      expect(result.stdout, contains('Moved 2 paths and rewrote 1 file'));
+      // The folders the batch emptied go; one that holds anything stays.
+      expect(Directory('${temp.path}/lib/cart').existsSync(), isFalse);
+      expect(Directory('${temp.path}/lib/home').existsSync(), isFalse);
+      expect(at('lib/checkout/pay.dart').existsSync(), isTrue);
+      expect(at('lib/y/a.dart').existsSync(), isTrue);
+      expect(result.stdout, contains('Moved 3 paths and rewrote 1 file'));
     });
 
     test('refuses a batch it cannot make whole, and writes nothing (#140)', () {
@@ -3700,8 +3762,17 @@ tidy_imports:
         (['--move', 'lib/domain', 'lib/domain/x'], 'is inside lib/domain'),
         (['--move', 'packages/core', 'packages/base'], 'move a package'),
         (['--move', 'assets', 'res'], 'assets holds no Dart file'),
+        (
+          ['--move', 'lib/shared/dto.dart', 'packages/core/lib/dto.dart'],
+          'lib/shared/dto.dart is in package demo, and '
+              'packages/core/lib/dto.dart would be in package core',
+        ),
         (['--moves', 'overlap.txt'], 'lib/domain/user.dart is inside'),
-        (['--moves', 'bad.txt'], 'bad.txt:2 holds 3 paths'),
+        (
+          ['--moves', 'bad.txt'],
+          'bad.txt:2 holds 3 words, and a --moves line holds two paths split '
+              'by spaces, <from> <to>: lib/a.dart lib/c.dart lib/d.dart',
+        ),
         (['--moves', 'bad.txt', 'lib/a.dart'], 'take a path argument'),
         (['--moves', 'bad.txt', '--affected'], 'not take --affected'),
         (
@@ -3833,6 +3904,21 @@ tidy_imports:
           'package:demo/core/user.dart  (demo)\n');
       expect(run(['--where', 'test/user_test.dart']).stdout,
           contains('has no package: URI'));
+    });
+
+    test('from lib/, a file outside every lib/ is an error (#278)', () {
+      write('tool/t.dart', 'void main() {}\n');
+
+      final result =
+          run(['--where', 'tool/t.dart', '--from', 'lib/core/user.dart']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr,
+          startsWith('Error: tool/t.dart is outside every lib/, so no import'));
+      expect(
+          run(['--where', 'tool/t.dart', '--from', 'test/user_test.dart'])
+              .stdout,
+          "import '../tool/t.dart';\n");
     });
 
     test('a path and --from give the directive to paste', () {
@@ -4093,6 +4179,23 @@ tidy_imports:
       expect(json['changed'], [
         {'path': 'lib/b.dart'},
       ]);
+    });
+
+    test('--moves - says stdin that is not UTF-8 cannot be read (#284)',
+        () async {
+      final process = await Process.start(
+        Platform.resolvedExecutable,
+        ['run', cli, '--moves', '-'],
+        workingDirectory: temp.path,
+      );
+      final stderr = process.stderr.transform(utf8.decoder).join();
+      final stdout = process.stdout.drain<void>();
+      process.stdin.add([...utf8.encode('lib/a.dart '), 0xFF, 0xFE, 0x0A]);
+      await process.stdin.close();
+
+      expect(await process.exitCode, 1);
+      await stdout;
+      expect(await stderr, startsWith('Error: could not read stdin: '));
     });
 
     test('--doctor lists each mismatch, and --apply the file it wrote', () {

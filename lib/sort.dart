@@ -846,6 +846,14 @@ List<String> directiveUris(List<String> lines) => [
         if (!_isPartOf(body)) ..._directiveTargets(body),
     ];
 
+/// The URI of each `part` directive in [lines], `part of` aside: the files a
+/// single-file `--move` takes along when they sit in its folder (#279).
+List<String> partUris(List<String> lines) => [
+      for (final (_, body) in _fileDirectives(lines))
+        if (_leadingCode(body.first).startsWith('part') && !_isPartOf(body))
+          ..._directiveTargets(body),
+    ];
+
 /// Whether [lines] only export: one `export` directive at least, and no code
 /// but `export` and `library` directives. Such a barrel is a feature's public
 /// face, imported from outside by design, so `--report` never suggests moving
@@ -879,8 +887,7 @@ bool onlyExports(List<String> lines) {
 /// Whether [lines] own a part: a `part` directive that is not `part of`, as a
 /// freezed or json_serializable model has. build_runner writes a part next to
 /// its owner, so `--report` never suggests moving one (#288).
-bool ownsParts(List<String> lines) => _fileDirectives(lines).any(
-    (d) => _leadingCode(d.$2.first).startsWith('part') && !_isPartOf(d.$2));
+bool ownsParts(List<String> lines) => partUris(lines).isNotEmpty;
 
 /// [lines], the source of the project file [file], with its directive URIs
 /// rewritten for `--move`: the file at [from] now sits at [to]. All three are
@@ -898,7 +905,8 @@ bool ownsParts(List<String> lines) => _fileDirectives(lines).any(
 /// is not in — another package's, or its own from `test/` — is reached by
 /// `package:`: a relative path into it is a second name for the same library.
 /// One outside every `lib/` has no `package:` form, so it is reached by a
-/// relative path.
+/// relative path, and from a file under `lib/` by none: that URI is left as
+/// written, and `--move` refuses such a move (#278).
 List<String> rewriteForMove(
   List<String> lines, {
   required String file,
@@ -915,16 +923,37 @@ List<String> rewriteForMove(
 
 /// [rewriteForMove] for files that move together (`--moves`, a folder):
 /// [moves] maps each one's path to its new one, so a URI between two of them
-/// is written once, from [file]'s new folder to its target's new path.
+/// is written once, from [file]'s new folder to its target's new path. A
+/// folder's path in [moves] moves every path under it, one that does not
+/// exist yet too: a `part` build_runner has not written (#280).
+///
+/// A URI that has to be re-aimed and that no URI can replace — from under
+/// `lib/` to a file outside every `lib/` — is left as written, and its new
+/// target goes to [unreachable] (#278). One that already went from `lib/` to
+/// outside every `lib/` is re-aimed by its relative path, as written before:
+/// the move adds nothing to it.
 List<String> rewriteForMoves(
   List<String> lines, {
   required String file,
   required Map<String, String> moves,
   required String packageName,
   Map<String, String> packages = const {},
+  void Function(String target)? unreachable,
 }) {
   final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
-  final at = moves[file] ?? file;
+  String moved(String path) {
+    if (moves[path] case final to?) return to;
+    for (var cut = path.lastIndexOf('/');
+        cut > 0;
+        cut = path.lastIndexOf('/', cut - 1)) {
+      if (moves[path.substring(0, cut)] case final to?) {
+        return '$to${path.substring(cut)}';
+      }
+    }
+    return path;
+  }
+
+  final at = moved(file);
 
   String? retarget(String uri) {
     // A conditional import's `== 'true'` is quoted too, and is not a path.
@@ -933,13 +962,17 @@ List<String> rewriteForMoves(
             from: file, packageName: packageName, packages: packages) ??
         (at != file ? _climbing(file, uri) : null);
     if (was == null) return null;
-    final target = moves[was] ?? was;
+    final target = moved(was);
     if (target == was && at == file) return null;
 
     final rewritten = importUri(at, target,
-        packageName: packageName,
-        packages: packages,
-        package: uri.startsWith('package:'));
+            packageName: packageName,
+            packages: packages,
+            package: uri.startsWith('package:')) ??
+        (graph.libraryRoot(file) != null && graph.libraryRoot(was) == null
+            ? _relativePath(at, target)
+            : null);
+    if (rewritten == null) unreachable?.call(target);
     // Root-relative stays so while the target is in the file's own lib/.
     final lib = graph.libraryRoot(target);
     if (uri.startsWith('/') &&
@@ -971,16 +1004,19 @@ List<String> rewriteForMoves(
 
 /// The URI [file] writes to reach the project file [target], both
 /// project-relative paths as [resolveUri] reads them; null for an empty
-/// [target].
+/// [target], or for one no URI in [file] reaches.
 ///
 /// A [target] in the `lib/` [file] is in is reached by a relative path, or by
 /// `package:` when [package] asks for it. One in a `lib/` the file is not in —
 /// another package's, or its own from `test/` — is reached by `package:`: a
 /// relative path into it is a second name for the same library, and what
 /// `avoid_relative_lib_imports` reports (#145). One outside every `lib/` has
-/// no `package:` form, so it is reached by a relative path, and so is one
-/// whose `package:` URI names another package's file from [file], when two
-/// packages share a name (#250).
+/// no `package:` form, so it is reached by a relative path from a file
+/// outside every `lib/` too, and by nothing from one under `lib/`: a relative
+/// path there resolves against the file's `package:` URI and climbs out of
+/// the package (#278). One whose `package:` URI names another package's file
+/// from [file], when two packages share a name, is reached by a relative path
+/// (#250).
 String? importUri(
   String file,
   String target, {
@@ -990,6 +1026,7 @@ String? importUri(
 }) {
   final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
   final lib = graph.libraryRoot(target);
+  if (lib == null && graph.libraryRoot(file) != null) return null;
   if (lib != null) {
     final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
     // The package directory [file] belongs to; the root's is ''.

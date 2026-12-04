@@ -55,6 +55,7 @@ export 'sort.dart'
         isGenerated,
         onlyExports,
         ownsParts,
+        partUris,
         rewriteForMove,
         rewriteForMoves,
         sortImports;

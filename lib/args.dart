@@ -138,15 +138,18 @@ Run modes
                                  <to>, both paths from the project root, and
                                  rewrite every import, export and part that
                                  points at a moved file, and the moved files'
-                                 own relative ones. Then sort the files it
+                                 own relative ones. A file's parts in its
+                                 folder move with it. Then sort the files it
                                  touched. Never writes over a file, and
-                                 refuses a move that adds an import cycle or
-                                 breaks a forbidden_imports rule. With
+                                 refuses a move into another package, or one
+                                 that adds an import cycle or breaks a
+                                 forbidden_imports rule. With
                                  --dry-run (and --diff), it says what would
                                  change and writes nothing.
       --moves <file>             Several moves in one run, all or nothing:
                                  one <from> <to> pair a line, # for a
-                                 comment. - reads them from stdin.
+                                 comment, or a --move line --report prints.
+                                 - reads them from stdin.
       --deps <path>...           For each Dart file: the project files it
                                  imports and the packages, the files that
                                  import it, the tests that reach it at any

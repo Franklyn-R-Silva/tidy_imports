@@ -140,6 +140,19 @@ void main() {
               'test/fixtures/app/lib/util.dart'),
           'package:app/util.dart');
     });
+
+    test('importUri gives no URI from lib/ to a file outside every lib/ (#278)',
+        () {
+      String? uri(String file, String target) => importUri(file, target,
+          packageName: 'app', packages: const {'packages/core': 'core'});
+
+      // Resolved against package:app/billing/pay.dart, ../../tool/ climbs out.
+      expect(uri('lib/billing/pay.dart', 'tool/token.dart'), isNull);
+      expect(
+          uri('packages/core/lib/a.dart', 'packages/core/tool/t.dart'), isNull);
+      expect(uri('test/a_test.dart', 'tool/token.dart'), '../tool/token.dart');
+      expect(uri('bin/main.dart', 'tool/token.dart'), '../tool/token.dart');
+    });
   });
 
   group('resolveUri edge cases', () {
@@ -802,6 +815,59 @@ void main() {
         move(["import 'package:app/auth/user.dart';"],
             file: 'test/user_test.dart', to: 'test/fakes/user.dart'),
         ["import 'fakes/user.dart';"],
+      );
+    });
+
+    test('a URI no import can replace goes to unreachable (#278)', () {
+      final lost = <String>[];
+      List<String> rewrite(
+              List<String> lines, String file, Map<String, String> moves) =>
+          rewriteForMoves(lines,
+              file: file,
+              moves: moves,
+              packageName: 'app',
+              unreachable: lost.add);
+
+      // An importer under lib/ of a file moved out of every lib/.
+      expect(
+          rewrite(["import '../auth/token.dart';"], 'lib/billing/pay.dart',
+              {'lib/auth/token.dart': 'tool/token.dart'}),
+          ["import '../auth/token.dart';"]);
+      // A file moved under lib/, with a URI that climbs above the project.
+      expect(
+          rewrite(["import '../../b/test/shared.dart';"], 'test/x_test.dart',
+              {'test/x_test.dart': 'lib/x.dart'}),
+          ["import '../../b/test/shared.dart';"]);
+      expect(lost, ['tool/token.dart', '../b/test/shared.dart']);
+      // Already from lib/ to outside every lib/: the move adds nothing to it.
+      expect(
+          rewrite(["import '../tool/env.dart';"], 'lib/main.dart',
+              {'lib/main.dart': 'lib/app/main.dart'}),
+          ["import '../../tool/env.dart';"]);
+      expect(lost, hasLength(2));
+    });
+
+    test('a folder moves a path under it that is not there yet (#280)', () {
+      expect(
+        rewriteForMoves(
+            [
+              "import '../core/json.dart';",
+              "part 'user.g.dart';",
+            ],
+            file: 'lib/auth/user.dart',
+            moves: {
+              'lib/auth/user.dart': 'lib/account/user.dart',
+              'lib/auth': 'lib/account',
+            },
+            packageName: 'app'),
+        ["import '../core/json.dart';", "part 'user.g.dart';"],
+      );
+      expect(
+        rewriteForMoves(["import 'auth/deep/gone.dart';"],
+            file: 'lib/main.dart',
+            moves: {'lib/auth': 'lib/account'},
+            packageName: 'app'),
+        ["import 'account/deep/gone.dart';"],
       );
     });
   });

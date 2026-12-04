@@ -163,10 +163,15 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
 
 - Both paths are from the project root. `<from>` has to be a Dart file the
   run walks, and `<to>` a Dart file name inside the project that does not
-  exist yet, reached through no link, hidden folder or package `build/`.
+  exist yet, reached through no link, hidden folder or package `build/`,
+  and in the same package as `<from>` (the same nearest `pubspec.yaml`):
+  moved into another package, its importers would name a package their
+  pubspec does not depend on.
   Otherwise it prints one `Error:` line, exits 1 and writes
   nothing, as it does when a file it has to rewrite cannot be written. The
-  folders of `<to>` are created as needed.
+  folders of `<to>` are created as needed, and the folders the move empties
+  are removed, up to the project root. A folder that still holds anything
+  stays, and so does every folder above it.
 - Every `import`, `export`, `part` and `part of` that points at `<from>` now
   points at `<to>`, each target of a conditional import too, and one indented,
   behind a `/* */` on its line, or on the line a longer `/* */` closes on as
@@ -177,14 +182,24 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   `package:` stays `package:`. A file in a `lib/` is reached with `package:`
   from anywhere outside that `lib/` (another package, or `test/` and `bin/`
   of its own), never with `../lib/`. A file outside every `lib/` is reached
-  with a relative path.
+  with a relative path from outside every `lib/`. From a file under `lib/`
+  nothing reaches it: a relative path there climbs out of the package. So a
+  move that would leave a file under `lib/` importing one outside every
+  `lib/` is refused, unless that import was there before the move.
 - The moved file's own relative URIs are rewritten so they still reach the
   same files from its new folder, `part` and `part of` included.
+- The moved file's parts in its own folder move with it to a new folder, as
+  a folder move would take them: `part 'user.g.dart';` stays as it is, and
+  while the file keeps its name, build_runner writes the next one beside it.
+  A part not generated yet keeps its URI too. A rename in the same folder
+  leaves the parts where they are, and aims their `part of` at the new name.
 - The files it changed are then sorted with your usual options, unless the
   run would leave them alone (generated, ignored, outside the folders it
   sorts). No other file is touched.
 - `--dry-run` lists the files it would change and writes nothing; add
-  `--diff` to see each change. The moved files come last, as git renames,
+  `--diff` to see each change. It runs every check the move runs, the one
+  that each file to rewrite can be written too, so it refuses what the move
+  would. The moved files come last, as git renames,
   so `git apply` moves them too.
 - A move that would add an import cycle, or an import a
   [`forbidden_imports`](import-graph.md#imports-a-rule-forbids) rule
@@ -198,7 +213,9 @@ dart run tidy_imports --move lib/features/auth lib/features/account
 ```
 
 Every file in the folder moves, its subfolders, assets and generated files
-too, and every Dart file in it is rewritten as one moved file is. `<to>` must
+too, and every Dart file in it is rewritten as one moved file is. A URI to a
+path under the folder that does not exist yet, such as a `part` build_runner
+has not generated, points under `<to>` too. `<to>` must
 not exist and cannot be inside `<from>`. A folder that holds a `pubspec.yaml`
 is a package and is not moved, nor is one that holds no Dart file the run
 walks. Under `--diff` every file in the folder shows up as a git rename.
@@ -216,7 +233,9 @@ dart run tidy_imports --moves moves.txt    # or --moves - to read stdin
 ```
 
 One `<from> <to>` pair a line, split on spaces, so a path cannot hold one.
-Blank lines and `#` comments are skipped. A pair is a file or a folder, as for
+Blank lines and `#` comments are skipped. A line as `--report` prints it,
+`┃       dart run tidy_imports --move <from> <to>`, is read as its pair, so the
+report's suggestions can be pasted in as they are. A pair is a file or a folder, as for
 `--move`. The run reads the project once and plans every move before it
 writes. Two moved files that import each other are rewritten once, straight
 to their new paths. Every check above covers the whole batch: one refused pair
@@ -265,7 +284,9 @@ dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.
   Effective Dart prefers. From outside that `lib/` (`test/`, another package)
   the file is reached with `package:`, and a file outside every `lib/` with a
   relative path. So is a file whose `package:` URI names another package's
-  file from there, when two packages share a name (a test fixture).
+  file from there, when two packages share a name (a test fixture). From a
+  file under `lib/`, no import reaches a file outside every `lib/`, and it is
+  an `Error:` line.
 - A file outside every `lib/` has no `package:` URI, and it says so.
 - A URI or path that names no Dart file is one `Error:` line naming the
   closest file, and exit 1. A package that is not part of the project
