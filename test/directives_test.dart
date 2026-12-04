@@ -2931,6 +2931,52 @@ part r'p.g.dart';
       );
     });
 
+    test('code after a directive on its line is not part of it (#256)', () {
+      // Read with the code after it, the directive never ended: the sort
+      // failed the file, and --report, --deps and --move lost it.
+      final result = sortImports([
+        "import 'package:z/z.dart'; import 'dart:io'; // why",
+        "import 'c.dart' as c; class X {}",
+      ], 'demo');
+
+      expect(result.unterminatedAt, isNull);
+      expect(result.sortedFile, '''
+// Dart imports:
+import 'dart:io'; // why
+
+// Package imports:
+import 'package:z/z.dart';
+
+// Project imports:
+import 'c.dart' as c;
+
+class X {}
+''');
+      for (final (directive, group) in [
+        ("import 'b.dart' if (dart.library.io) 'b_io.dart';", 'imports'),
+        ("export 'c.dart';", 'exports'),
+      ]) {
+        expect(
+          sortImports(['$directive void main() {}'], 'demo',
+                  options: const SortOptions(sortExports: true))
+              .sortedFile,
+          '// Project $group:\n$directive\n\nvoid main() {}\n',
+        );
+      }
+
+      expect(
+        directiveUris([
+          "import 'c.dart'; void main() => print('x.dart');",
+          "import 'a.dart' as a; import 'b.dart'; class X {}",
+          "export 'e.dart'; void f() {}",
+        ]),
+        ['c.dart', 'a.dart', 'b.dart', 'e.dart'],
+        reason: 'a string in the code after the `;` is no URI',
+      );
+      expect(onlyExports(["export 'a.dart'; void main() {}"]), isFalse);
+      expect(onlyExports(["export 'a.dart'; export 'b.dart';"]), isTrue);
+    });
+
     test('a raw string ending in a backslash hides no comment (#214)', () {
       // The comment mask read `\` as an escape in a raw string too, so the
       // string stayed open: `// why (` was code with an open `(`, and `'//'`
