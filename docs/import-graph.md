@@ -653,7 +653,8 @@ dart run tidy_imports --map --write AGENTS.md
 `--write <file>` replaces the block between `<!-- tidy_imports:map -->` and
 `<!-- /tidy_imports:map -->`, each a line of its own, and touches nothing
 outside it. A marker quoted inside a line of text is text. A file without
-the block gets it at the end, and a missing file is created. A file with only
+the block gets it at the end, and a missing file is created. `--write -`
+prints the block, as `--map` alone does. A file with only
 one of the two lines is one `Error:` and is not written. With
 `--exit-if-changed` it writes nothing and exits 1 when the block is out of
 date, so CI keeps the map true:

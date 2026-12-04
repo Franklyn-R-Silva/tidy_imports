@@ -454,7 +454,8 @@ Future<void> main(List<String> args) async {
           '${clash.first}.');
       exit(1);
     }
-    if (argResults['exit-if-changed'] == true && writeTo == null) {
+    if (argResults['exit-if-changed'] == true &&
+        (writeTo == null || writeTo == '-')) {
       _error('--map --exit-if-changed checks the map in a file, so it needs '
           '--write <file>.');
       exit(1);
@@ -899,7 +900,8 @@ Future<void> main(List<String> args) async {
       reportRoots: config.reportRoots,
       forbiddenImports: config.forbiddenImports,
       featureDepth: config.featureDepth,
-      writeTo: writeTo,
+      // - is stdout, as for --moves -: it made a file named - (#277).
+      writeTo: writeTo == '-' ? null : writeTo,
       check: exitOnChange,
     ));
   }

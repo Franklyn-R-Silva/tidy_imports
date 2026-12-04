@@ -4538,6 +4538,14 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
           '# Agents\n\nRead this first.\n\n${map}After.\n');
     });
 
+    test('--write - prints the map, and makes no file named - (#277)', () {
+      final result = run(['--map', '--write', '-']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, map);
+      expect(File('${temp.path}/-').existsSync(), isFalse);
+    });
+
     test('the JSON names the --write file from the project root (#275)', () {
       final result =
           run(['--map', '--write', './AGENTS.md', '--format=json']);
@@ -4642,6 +4650,10 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
     for (final (args, error) in [
       (['--write', 'AGENTS.md'], '--write says where --map writes the map'),
       (['--map', '--exit-if-changed'], 'so it needs --write <file>'),
+      (
+        ['--map', '--write', '-', '--exit-if-changed'],
+        'so it needs --write <file>'
+      ),
       (['--map', 'lib/main.dart'], 'does not take a file argument'),
       (['--map', '--report'], 'does not take --report'),
       (['--map', '--dry-run'], 'does not take --dry-run'),
