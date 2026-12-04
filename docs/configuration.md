@@ -56,6 +56,7 @@ you type still win over both.
 | — | `ignored_files` | `[]` | Regexes on the project-relative path: files never sorted nor reported |
 | — | `report_roots` | `[]` | [Extra entry points](import-graph.md#what-counts-as-an-entry-point) for `--report` |
 | `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report` |
+| — | `shared_folder` | none | Where `--report` suggests moving [a file several features import](import-graph.md#files-in-another-features-folder), such as `lib/core`: a path from the project root, a `/` at either end dropped |
 | — | `forbidden_imports` | `[]` | [Imports `--report` treats as findings](import-graph.md#imports-a-rule-forbids): `from` and `to` regexes on the project-relative path |
 | — | `ignored_dependencies` | `[]` | [Dependencies `--report` never flags](import-graph.md#checking-imports-against-pubspecyaml) |
 
@@ -115,6 +116,7 @@ tidy_imports:
   report_roots:
     - /lib/app/bootstrap\.dart
   feature_depth: 1
+  shared_folder: lib/core    # where code several features import goes
   forbidden_imports:
     - from: /domain/         # no file under domain/
       to: /data/             # imports one under data/

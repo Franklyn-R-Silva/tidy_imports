@@ -30,6 +30,7 @@ const _knownKeys = {
   'ignored_dependencies',
   'report_roots',
   'feature_depth',
+  'shared_folder',
   'forbidden_imports',
   'tiers',
   'sort_exports',
@@ -137,6 +138,10 @@ class TidyConfig {
   /// `lib/core`; the common `lib/features/<name>/` layout wants 2.
   final int featureDepth;
 
+  /// The folder `--report` suggests for a file that several features import
+  /// (`lib/core`), or null: such a file is then only named (#139).
+  final String? sharedFolder;
+
   /// Imports `--report` lists as findings: architecture boundaries such as
   /// "`domain/` does not import `data/`".
   final List<ForbiddenImport> forbiddenImports;
@@ -214,6 +219,7 @@ class TidyConfig {
     this.reportRoots = const [],
     this.ignoredDependencies = const [],
     this.featureDepth = 1,
+    this.sharedFolder,
     this.forbiddenImports = const [],
     this.attachComments = false,
     this.issues = const [],
@@ -388,6 +394,14 @@ class TidyConfig {
           blank: 'matches every file'),
       ignoredDependencies: _readStrings(config, 'ignored_dependencies', issues),
       featureDepth: _readFeatureDepth(config, issues),
+      // A path from the project root: `/lib/core`, written the way
+      // ignored_files is, made every suggestion an absolute path.
+      sharedFolder: switch (
+          _readTyped<String>(config, 'shared_folder', 'a folder path', issues)
+              ?.replaceAll(RegExp(r'^/+|/+$'), '')) {
+        '' => null,
+        final folder => folder,
+      },
       forbiddenImports: _readForbiddenImports(config, issues),
       groupProjectByFolderDepth: _readFolderDepth(config, issues),
       issues: issues,

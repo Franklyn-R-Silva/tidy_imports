@@ -99,6 +99,8 @@ Run modes
                                  dependencies nothing imports, dev-only
                                  packages imported from lib/, bin/ or hook/,
                                  dependencies only tests and tools import,
+                                 files that live in another feature's
+                                 folder (with the --move that fixes each),
                                  the most imported files and how the
                                  features couple. Sorts nothing, writes
                                  nothing.

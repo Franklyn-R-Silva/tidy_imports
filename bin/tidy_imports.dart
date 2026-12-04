@@ -748,6 +748,7 @@ Future<void> main(List<String> args) async {
       failOnFindings: exitOnChange,
       format: format,
       featureDepth: featureDepth,
+      sharedFolder: config.sharedFolder,
     ));
   }
 
@@ -1443,6 +1444,7 @@ int _report(
   required bool failOnFindings,
   required String format,
   required int featureDepth,
+  required String? sharedFolder,
 }) {
   final text = format == 'text';
   final Map<String, File> scanned;
@@ -1583,6 +1585,13 @@ int _report(
 
   final findings =
       groups.length + forbidden.length + dead.length + dependencies.findings;
+  // A warning, as an unused dependency is: it never fails a run.
+  final misplaced = _misplaced(currentPath, graph,
+      depth: featureDepth,
+      roots: roots,
+      inScope: inScope,
+      rules: rules,
+      sharedFolder: sharedFolder);
 
   // A drawing is of the library — what the architecture is made of. Tests,
   // tools and examples still count as importers above; drawn, they would bury
@@ -1599,6 +1608,15 @@ int _report(
         featureDepth: featureDepth,
         dependencies: dependencies.toJson(),
         forbidden: forbidden,
+        misplaced: [
+          for (final file in misplaced)
+            {
+              'path': file.path,
+              'rule': file.rule,
+              'suggestedPath': file.suggestedPath,
+              'importers': file.importers,
+            },
+        ],
       )));
     case 'sarif':
       stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportSarif(
@@ -1608,6 +1626,9 @@ int _report(
         unreachable: dead,
         forbidden: forbidden,
         devOnly: dependencies.devOnly,
+        misplaced: {
+          for (final file in misplaced) file.path: _whyMisplaced(file),
+        },
       )));
     case 'dot':
       stdout.write(toDot(
@@ -1642,6 +1663,7 @@ int _report(
         forbidden: rules.isEmpty ? null : forbidden,
         dead: dead,
         dependencies: dependencies,
+        misplaced: misplaced,
         scope: scope,
         featureDepth: featureDepth,
         findings: findings,
@@ -1666,6 +1688,105 @@ int _report(
   return 0;
 }
 
+/// A file `--report` finds in another feature's folder (#139): [rule] is
+/// `elsewhere` or `shared`, [features] the last folder of each feature whose
+/// files import it, and [suggestedPath] where `--move` should take it, null
+/// for a shared file when no `shared_folder` is set.
+typedef _Misplaced = ({
+  String path,
+  String rule,
+  String? suggestedPath,
+  List<String> importers,
+  List<String> features,
+});
+
+/// Files that live in another feature's code (#139), at feature [depth]: one
+/// that no file of its own feature imports and files of exactly one other
+/// feature do (`elsewhere`: the same path under that feature), and one that
+/// files of two or more other features import (`shared`: the same path under
+/// [sharedFolder], when it is set). Left out: [roots], files out of
+/// [inScope], files outside every feature, generated files, a barrel that
+/// only exports, and a move one of [rules] would newly forbid. A part is left
+/// out too: its owner imports it from its own feature.
+List<_Misplaced> _misplaced(
+  String currentPath,
+  ImportGraph graph, {
+  required int depth,
+  required Set<String> roots,
+  required bool Function(String path) inScope,
+  required List<(RegExp, RegExp)> rules,
+  required String? sharedFolder,
+}) {
+  // Null for a file directly in a lib/ or lib/src/, which is in no feature.
+  String? featureOf(String path) {
+    final feature = graph.featureOf(path, depth);
+    return feature == graph.featureOf(path, 0) ? null : feature;
+  }
+
+  bool forbids(String from, String to) =>
+      rules.any((r) => r.$1.hasMatch('/$from') && r.$2.hasMatch('/$to'));
+
+  final importers = <String, Set<String>>{};
+  graph.edges.forEach((from, targets) {
+    for (final to in targets) {
+      (importers[to] ??= {}).add(from);
+    }
+  });
+
+  final found = <_Misplaced>[];
+  for (final path in graph.edges.keys.toList()..sort()) {
+    final own = featureOf(path);
+    if (own == null || roots.contains(path) || !inScope(path)) continue;
+    if (sharedFolder != null && path.startsWith('$sharedFolder/')) continue;
+    // Tests and files outside a feature use a file wherever it is.
+    final users = [
+      for (final file in importers[path] ?? const <String>{})
+        if (featureOf(file) != null) file,
+    ]..sort();
+    final features = {for (final file in users) featureOf(file)!};
+    final others = features.difference({own});
+    final String rule;
+    final String? to;
+    if (others.length == 1 && !features.contains(own)) {
+      rule = 'elsewhere';
+      to = '${others.single}${path.substring(own.length)}';
+    } else if (others.length > 1) {
+      rule = 'shared';
+      to = sharedFolder == null
+          ? null
+          : '$sharedFolder${path.substring(own.length)}';
+    } else {
+      continue;
+    }
+    // The suggestion must not add a finding.
+    bool breaksRule(String to) =>
+        users.any((file) => forbids(file, to) && !forbids(file, path)) ||
+        graph.edges[path]!
+            .any((target) => forbids(to, target) && !forbids(path, target));
+    if (to != null && breaksRule(to)) continue;
+    final lines = const LineSplitter().convert(utf8.decode(
+        File('$currentPath/$path').readAsBytesSync(),
+        allowMalformed: true));
+    if (sort.isGenerated(lines) || sort.onlyExports(lines)) continue;
+    found.add((
+      path: path,
+      rule: rule,
+      suggestedPath: to,
+      importers: users,
+      features: [for (final f in features) f.split('/').last]..sort(),
+    ));
+  }
+  return found;
+}
+
+/// Who uses [file], in the words `--report` prints: `only checkout uses it`.
+String _whyMisplaced(_Misplaced file) {
+  final names = file.features;
+  return names.length == 1
+      ? 'only ${names.single} uses it'
+      : '${names.take(names.length - 1).join(', ')} and ${names.last} use it';
+}
+
 /// The text form of `--report`: findings first, then what the graph says
 /// about the shape of the code.
 void _printReport(
@@ -1675,6 +1796,7 @@ void _printReport(
   required List<(String, String)>? forbidden,
   required List<String> dead,
   required DependencyAudit dependencies,
+  required List<_Misplaced> misplaced,
   required List<String> scope,
   required int featureDepth,
   required int findings,
@@ -1767,12 +1889,27 @@ void _printReport(
         'dev_dependencies)');
   }
 
+  if (misplaced.isNotEmpty) {
+    stdout.writeln('┃  ${'!'.yellow()} ${misplaced.length} '
+        '${misplaced.length == 1 ? 'file lives' : 'files live'} in another '
+        "feature's code:");
+    final width = misplaced.fold(0, (w, file) => max(w, file.path.length));
+    for (final file in misplaced) {
+      stdout.writeln(
+          '┃     ${file.path.padRight(width)}   ${_whyMisplaced(file)}');
+      if (file.suggestedPath case final to?) {
+        stdout.writeln('┃       dart run tidy_imports --move ${file.path} $to');
+      }
+    }
+  }
+
   _printMetrics(graph, scope: scope, depth: featureDepth);
 
   // An unused or a test-only dependency is said, but it is a warning: it
   // never fails --exit-if-changed — a font or a plugin is used without an
-  // import, and a test-only one costs consumers a download, not a build.
-  final warnings = unused.length + testOnly.length;
+  // import, and a test-only one costs consumers a download, not a build. A
+  // file in another feature's folder still builds.
+  final warnings = unused.length + testOnly.length + misplaced.length;
   stdout.writeln('┗━━ ${findings == 0 ? '✔'.green() : '•'} '
       '$findings ${findings == 1 ? 'finding' : 'findings'}'
       '${warnings == 0 ? '' : ', $warnings ${warnings == 1 ? 'warning' : 'warnings'}'}');
