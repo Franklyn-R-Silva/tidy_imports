@@ -414,9 +414,9 @@ ImportSortData sortImports(
           // Written back at column 0, as `dart format` writes it (#148).
           body[0] = body[0].trimLeft();
           // A doc comment or an `// ignore_for_file:` above it, past any
-          // plain comment, belongs to no directive. Left below the block, the doc comment
-          // documented the first declaration (#164): it goes above the
-          // block, with the file's own comments.
+          // plain comment, belongs to no directive. Left below the block,
+          // the doc comment documented the first declaration (#164, #210):
+          // it goes above the block, with the file's own comments.
           final at = beforeLines.length;
           // Last first, each inserted at [at]: removing a later run leaves
           // the indices of the earlier ones as they were (#193).
@@ -892,9 +892,10 @@ List<(int, int)> _fileComments(List<String> lines, int from) {
   // open below the block (#208).
   final mask = _CommentMask();
   final inComment = <bool>[];
+  final hasCode = <bool>[];
   for (var i = from; i < lines.length; i++) {
     inComment.add(mask.inComment);
-    mask.mask(lines[i]);
+    hasCode.add(mask.mask(lines[i]).trim().isNotEmpty);
   }
 
   final runs = <(int, int)>[];
@@ -910,6 +911,9 @@ List<(int, int)> _fileComments(List<String> lines, int from) {
     while (start > from && inComment[start - from]) {
       start--;
     }
+    // A doc comment above code, in a file that does not compile yet,
+    // documents that code.
+    if (hasCode.sublist(start - from, end - from).contains(true)) break;
     // A plain comment under a file comment stays below the block. Stopping
     // there left the file comment below too, on the first declaration (#210).
     if (_isFileComment(lines[start])) runs.add((start, end));

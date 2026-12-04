@@ -1044,6 +1044,20 @@ void main() {}
           reason: '$above $below',
         );
       }
+
+      // Past a plain comment, not past code: in a file that does not compile
+      // yet, a doc comment above a declaration between imports is its own.
+      expect(
+        sortImports([
+          "import 'package:b/b.dart';",
+          '/// Docs f.',
+          'void f() {}',
+          '// a note',
+          "import 'dart:io';",
+        ], 'demo', false, false, false)
+            .sortedFile,
+        contains('/// Docs f.\nvoid f() {}\n'),
+      );
     });
 
     test('a /* */ between imports is never cut at a doc-like line (#208)', () {
