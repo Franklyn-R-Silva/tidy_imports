@@ -1781,7 +1781,8 @@ Set<String> _roots(
 /// A file `--report` finds in another feature's folder (#139): [rule] is
 /// `elsewhere` or `shared`, [features] the last folder of each feature whose
 /// files import it, and [suggestedPath] where `--move` should take it, null
-/// for a shared file when no `shared_folder` is set.
+/// for a shared file when no `shared_folder` is set and when the path is
+/// taken.
 typedef _Misplaced = ({
   String path,
   String rule,
@@ -1824,6 +1825,7 @@ List<_Misplaced> _misplaced(
   });
 
   final found = <_Misplaced>[];
+  final claimed = <String>{};
   for (final path in graph.edges.keys.toList()..sort()) {
     final own = featureOf(path);
     if (own == null || roots.contains(path) || !inScope(path)) continue;
@@ -1858,10 +1860,16 @@ List<_Misplaced> _misplaced(
         File('$currentPath/$path').readAsBytesSync(),
         allowMalformed: true));
     if (sort.isGenerated(lines) || sort.onlyExports(lines)) continue;
+    // --move never writes over a file, so a target already there, or taken
+    // by an earlier suggestion, gets no command (#246).
+    final free = to != null &&
+        FileSystemEntity.typeSync('$currentPath/$to', followLinks: false) ==
+            FileSystemEntityType.notFound &&
+        claimed.add(to);
     found.add((
       path: path,
       rule: rule,
-      suggestedPath: to,
+      suggestedPath: free ? to : null,
       importers: users,
       features: [for (final f in features) f.split('/').last]..sort(),
     ));

@@ -143,6 +143,10 @@ both warnings:
   path under that folder, and files already there are left alone. Without
   the key, the file is only named.
 
+When a file already sits at that path, or an earlier line of the report moves
+another file there, the file is only named too: `--move` never writes over a
+file.
+
 Only importers inside a feature count: a test, `lib/main.dart` or another
 file directly in `lib/` uses a file wherever it is. There is no minimum number
 of importers. Never named: entry points (and so a library package's public
@@ -362,7 +366,7 @@ dart run tidy_imports --report --format=json > imports.json
   "misplaced": [{
     "path": "lib/features/cart/promo_banner.dart",
     "rule": "elsewhere",           // or "shared"
-    "suggestedPath": "lib/features/checkout/promo_banner.dart",  // null: shared, no shared_folder
+    "suggestedPath": "lib/features/checkout/promo_banner.dart",  // null: shared with no shared_folder, or the path is taken
     "importers": ["lib/features/checkout/checkout_page.dart"]
   }],
   "metrics": {
