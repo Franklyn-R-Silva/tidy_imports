@@ -68,7 +68,9 @@ remember the first line of the block. In Claude Code, put it in
 
 The hook reads the path of the file from the tool call (it needs `jq`), and
 sorts it when it is a Dart file. A path tidy_imports leaves alone, such as a
-generated file or one outside the project, passes without a word. Any agent
+generated file or one outside the project, passes without a word. Start the
+agent in the folder that holds `pubspec.yaml`: anywhere else, such as a
+monorepo root with no pubspec, each write ends in an `Error:`. Any agent
 that runs a command after it writes a file can run the same one. An editor's
 format on save does the same for the files a person writes:
 see [format on save](editors.md#format-on-save).
