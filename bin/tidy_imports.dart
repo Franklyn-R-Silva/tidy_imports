@@ -1858,9 +1858,9 @@ typedef _Misplaced = ({
 /// count, and of those outside its own feature, none that imports two or more
 /// other features. Left out: [roots], files out of [inScope], files outside
 /// every feature, generated files, a barrel that only exports, a file that
-/// owns a part, a move one of [rules] would newly forbid, and a file in one
-/// of [cycles] with files of the folder it would move into. A part is left
-/// out too: its owner imports it from its own feature.
+/// owns a part outside its folder, a move one of [rules] would newly forbid,
+/// and a file in one of [cycles] with files of the folder it would move into.
+/// A part is left out too: its owner imports it from its own feature.
 List<_Misplaced> _misplaced(
   String currentPath,
   ImportGraph graph, {
@@ -1955,9 +1955,18 @@ List<_Misplaced> _misplaced(
     final lines = const LineSplitter().convert(utf8.decode(
         File('$currentPath/$path').readAsBytesSync(),
         allowMalformed: true));
-    if (sort.isGenerated(lines) ||
-        sort.onlyExports(lines) ||
-        sort.ownsParts(lines)) {
+    if (sort.isGenerated(lines) || sort.onlyExports(lines)) continue;
+    // --move takes along only the parts in the file's own folder (#279).
+    final dir = path.substring(0, path.lastIndexOf('/') + 1);
+    if (sort.partUris(lines).any((uri) {
+      final part = resolveUri(uri,
+          from: path,
+          packageName: graph.packages['']!,
+          packages: graph.packages);
+      return part == null ||
+          !part.startsWith(dir) ||
+          part.contains('/', dir.length);
+    })) {
       continue;
     }
     // --move never writes over a file, so a target already there, or taken

@@ -86,7 +86,6 @@ sortImports(source.split('\n'), 'my_app',
 | `declaresMain(lines)` | Whether the file declares a top-level `main()` |
 | `isGenerated(lines)` | Whether the file opens with build_runner's or mockito's generated-code header — the files the CLI leaves alone |
 | `onlyExports(lines)` | Whether the file is a barrel: an `export` at least, and no code but `export` and `library` directives. `--report` never suggests moving one |
-| `ownsParts(lines)` | Whether the file has a `part` directive (not `part of`), as a freezed or json_serializable model does. `--report` never suggests moving one |
 
 ## Configuration
 

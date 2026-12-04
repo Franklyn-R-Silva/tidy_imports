@@ -149,8 +149,9 @@ public files), files outside every feature, generated files, `ignored_files`,
 a barrel that only exports, and a file whose move would add an import a
 [`forbidden_imports`](#imports-a-rule-forbids) rule forbids. A part stays with
 its owner, which imports it from its own feature. A file that owns parts, such
-as a freezed or json_serializable model, is never named either: build_runner
-writes the parts next to it, and `--move` takes the file alone.
+as a freezed or json_serializable model, is named, and `--move` takes the
+parts in its folder along. One with a part in another folder is never named:
+`--move` would leave that part behind.
 
 A file that imports files of two or more other features of its own package,
 such as a router or a DI file, wires features together. The shared folder

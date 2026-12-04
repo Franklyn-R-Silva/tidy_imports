@@ -2083,7 +2083,7 @@ tidy_imports:
       ]);
     });
 
-    test('a file that owns parts is never named (#288)', () {
+    test('a file is named with the parts --move takes along (#288, #319)', () {
       File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
           'tidy_imports:\n'
           '  feature_depth: 2\n');
@@ -2091,9 +2091,10 @@ tidy_imports:
           "import 'features/checkout/pay.dart';\nvoid main() {}\n");
       at('lib/features/checkout/pay.dart')
           .writeAsStringSync("import '../cart/cart_item.dart';\n"
+              "import '../cart/order.dart';\n"
               "import '../cart/promo.dart';\n");
       // build_runner writes the parts next to the model, the freezed one not
-      // yet: a --move of the model alone breaks the build.
+      // yet: --move takes both along.
       at('lib/features/cart/cart_item.dart')
           .writeAsStringSync("part 'cart_item.freezed.dart';\n"
               "part /* json */ 'cart_item.g.dart';\n"
@@ -2101,6 +2102,11 @@ tidy_imports:
       at('lib/features/cart/cart_item.g.dart')
           .writeAsStringSync('// GENERATED CODE - DO NOT MODIFY BY HAND\n'
               "part of 'cart_item.dart';\n");
+      // A part in another folder stays behind on a --move.
+      at('lib/features/cart/order.dart')
+          .writeAsStringSync("part 'gen/order.g.dart';\nclass Order {}\n");
+      at('lib/features/cart/gen/order.g.dart')
+          .writeAsStringSync("part of '../order.dart';\n");
       // A comment or a string that reads part owns nothing.
       at('lib/features/cart/promo.dart').writeAsStringSync(
           "// part 'promo.g.dart';\nconst p = \"part 'x.dart';\";\n");
@@ -2110,7 +2116,8 @@ tidy_imports:
       expect([
         for (final file in json['misplaced'] as List) file['path'],
       ], [
-        'lib/features/cart/promo.dart'
+        'lib/features/cart/cart_item.dart',
+        'lib/features/cart/promo.dart',
       ]);
     });
 
