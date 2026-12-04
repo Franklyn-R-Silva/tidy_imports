@@ -163,7 +163,10 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
 
 - Both paths are from the project root. `<from>` has to be a Dart file the
   run walks, and `<to>` a Dart file name inside the project that does not
-  exist yet, reached through no link, hidden folder or package `build/`.
+  exist yet, reached through no link, hidden folder or package `build/`,
+  and in the same package as `<from>` (the same nearest `pubspec.yaml`):
+  moved into another package, its importers would name a package their
+  pubspec does not depend on.
   Otherwise it prints one `Error:` line, exits 1 and writes
   nothing, as it does when a file it has to rewrite cannot be written. The
   folders of `<to>` are created as needed.

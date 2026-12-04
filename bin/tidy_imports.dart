@@ -2964,6 +2964,7 @@ int _move(
 
   // Each pair as paths from the project root, and whether it moves a folder.
   final moves = <(String, String, bool)>[];
+  final names = <String, String?>{};
   for (final (fromArg, toArg) in pairs) {
     final from = files.projectRelative(currentPath, fromArg, mustExist: false);
     final to = files.projectRelative(currentPath, toArg, mustExist: false);
@@ -2999,6 +3000,15 @@ int _move(
     if (FileSystemEntity.typeSync('$currentPath/$to', followLinks: false) !=
         FileSystemEntityType.notFound) {
       fail('$to already exists, and --move never writes over it.');
+    }
+    // Its importers would name a package their pubspec does not depend on.
+    final home =
+        _owningPackage(currentPath, '$currentPath/$from', packageName, names);
+    final away =
+        _owningPackage(currentPath, '$currentPath/$to', packageName, names);
+    if (home.root != away.root) {
+      fail('$from is in package ${home.name}, and $to would be in package '
+          '${away.name}. --move does not move code across packages.');
     }
     moves.add((from, to, folder));
   }

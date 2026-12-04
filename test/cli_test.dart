@@ -3468,6 +3468,11 @@ tidy_imports:
         (['--move', 'lib/domain', 'lib/domain/x'], 'is inside lib/domain'),
         (['--move', 'packages/core', 'packages/base'], 'move a package'),
         (['--move', 'assets', 'res'], 'assets holds no Dart file'),
+        (
+          ['--move', 'lib/shared/dto.dart', 'packages/core/lib/dto.dart'],
+          'lib/shared/dto.dart is in package demo, and '
+              'packages/core/lib/dto.dart would be in package core',
+        ),
         (['--moves', 'overlap.txt'], 'lib/domain/user.dart is inside'),
         (['--moves', 'bad.txt'], 'bad.txt:2 holds 3 paths'),
         (['--moves', 'bad.txt', 'lib/a.dart'], 'take a path argument'),

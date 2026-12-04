@@ -148,8 +148,8 @@ void main() {
 
       // Resolved against package:app/billing/pay.dart, ../../tool/ climbs out.
       expect(uri('lib/billing/pay.dart', 'tool/token.dart'), isNull);
-      expect(uri('packages/core/lib/a.dart', 'packages/core/tool/t.dart'),
-          isNull);
+      expect(
+          uri('packages/core/lib/a.dart', 'packages/core/tool/t.dart'), isNull);
       expect(uri('test/a_test.dart', 'tool/token.dart'), '../tool/token.dart');
       expect(uri('bin/main.dart', 'tool/token.dart'), '../tool/token.dart');
     });

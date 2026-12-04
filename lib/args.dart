@@ -138,8 +138,9 @@ Run modes
                                  points at a moved file, and the moved files'
                                  own relative ones. Then sort the files it
                                  touched. Never writes over a file, and
-                                 refuses a move that adds an import cycle or
-                                 breaks a forbidden_imports rule. With
+                                 refuses a move into another package, or one
+                                 that adds an import cycle or breaks a
+                                 forbidden_imports rule. With
                                  --dry-run (and --diff), it says what would
                                  change and writes nothing.
       --moves <file>             Several moves in one run, all or nothing:
