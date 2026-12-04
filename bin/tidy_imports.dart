@@ -2087,6 +2087,7 @@ void _printMetrics(
 /// files that declare a `main()` and the sub-packages, as directory -> name.
 /// Null, once every file it could not read is said, when one could not be
 /// read: a graph missing a node is missing every edge that left it.
+/// [apps] is what [_subPackages] takes.
 ({
   ImportGraph graph,
   Map<String, List<String>> directives,
@@ -2096,8 +2097,9 @@ void _printMetrics(
   String currentPath,
   String packageName,
   Map<String, File> scanned,
-  List<String> members,
-) {
+  List<String> members, {
+  bool apps = false,
+}) {
   // Node names: project-relative, '/'-separated, no leading slash.
   String relative(String absolute) => files
       .toPosix(absolute.replaceFirst(currentPath, ''))
@@ -2132,7 +2134,7 @@ void _printMetrics(
     return null;
   }
 
-  final packages = _subPackages(currentPath, scanned.keys, members);
+  final packages = _subPackages(currentPath, scanned.keys, members, apps: apps);
   final graph = ImportGraph.build(directives, packageName, packages: packages);
   return (
     graph: graph,
@@ -2162,7 +2164,8 @@ int _deps(
     _error(_unlistable(currentPath, e));
     return 1;
   }
-  final read = _readGraph(currentPath, packageName, scanned, members);
+  final read =
+      _readGraph(currentPath, packageName, scanned, members, apps: true);
   if (read == null) return 1;
   final (:graph, :directives, mains: _, packages: _) = read;
 
@@ -2279,7 +2282,8 @@ int _where(
     _error(_unlistable(currentPath, e));
     return 1;
   }
-  final read = _readGraph(currentPath, packageName, scanned, members);
+  final read =
+      _readGraph(currentPath, packageName, scanned, members, apps: true);
   if (read == null) return 1;
   final (:graph, :directives, mains: _, :packages) = read;
 
@@ -2760,12 +2764,15 @@ List<String>? _changedSince(String currentPath, String ref) {
 /// nothing, so `--move` left them broken and its cycles went unseen (#147).
 /// Files under the folders only `--report` reads keep their old place: an
 /// `example/` app is an entry point, not a library to report dead files in —
-/// unless the root pubspec's `workspace:` lists it among the [members] (#79).
+/// unless the root pubspec's `workspace:` lists it among the [members] (#79),
+/// or [apps] asks for it: `--deps` and `--where` name the app's own files,
+/// and its `package:` imports resolved to nothing there (#236).
 Map<String, String> _subPackages(
   String currentPath,
   Iterable<String> scanned,
-  List<String> members,
-) {
+  List<String> members, {
+  bool apps = false,
+}) {
   String relative(String dir) => files
       .toPosix(dir.replaceFirst(currentPath, ''))
       .replaceFirst(RegExp('^/'), '');
@@ -2787,7 +2794,7 @@ Map<String, String> _subPackages(
   final names = <String, String?>{};
   for (final path in scanned) {
     final top = relative(path).split('/').first;
-    if (files.reportDirectories.contains(top)) continue;
+    if (!apps && files.reportDirectories.contains(top)) continue;
     final owner = _owningPackage(currentPath, path, '', names);
     if (owner.root != currentPath) found[relative(owner.root)] = owner.name;
   }

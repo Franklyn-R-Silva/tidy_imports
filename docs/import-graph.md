@@ -647,6 +647,8 @@ resolved: its `package:` imports are edges, its cycles are
 found and its `lib/src/` files can be reported dead. Inside it, its own name
 means its own `lib/`, even when another package, the root or the package
 around it included, has the same name (a test fixture). An `example/` app is an
-entry point read whole, unless `workspace:` lists it. Its dependencies are not audited against
+entry point read whole, unless `workspace:` lists it. `--deps` and `--where`
+still resolve its own `package:` imports. `--affected` does not count its
+tests, which `dart test` at the root cannot run. Its dependencies are not audited against
 its own `pubspec.yaml`, only left out of the root's; run `--report` inside it
 for that.
