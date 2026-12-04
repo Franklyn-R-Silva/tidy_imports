@@ -396,12 +396,7 @@ class TidyConfig {
       featureDepth: _readFeatureDepth(config, issues),
       // A path from the project root: `/lib/core`, written the way
       // ignored_files is, made every suggestion an absolute path.
-      sharedFolder: switch (
-          _readTyped<String>(config, 'shared_folder', 'a folder path', issues)
-              ?.replaceAll(RegExp(r'^/+|/+$'), '')) {
-        '' => null,
-        final folder => folder,
-      },
+      sharedFolder: _readSharedFolder(config, issues),
       forbiddenImports: _readForbiddenImports(config, issues),
       groupProjectByFolderDepth: _readFolderDepth(config, issues),
       issues: issues,
@@ -476,6 +471,21 @@ int _readFeatureDepth(final YamlMap config, final List<String> issues) {
     'more, but it is $depth. Using 1.',
   );
   return 1;
+}
+
+/// Reads `shared_folder`, a `/` at either end dropped: `/lib/core`, written
+/// the way ignored_files is, made every suggestion an absolute path. A blank
+/// one names no folder, and is said so rather than dropped (#239).
+String? _readSharedFolder(final YamlMap config, final List<String> issues) {
+  final folder =
+      _readTyped<String>(config, 'shared_folder', 'a folder path', issues)
+          ?.replaceAll(RegExp(r'^/+|/+$'), '');
+  if (folder != '') return folder;
+  issues.add(
+    'option `shared_folder` names no folder, so a file several features '
+    'import gets no --move. Ignoring it.',
+  );
+  return null;
 }
 
 /// Reads `group_project_by_folder_depth`, which `--group-by-folder-depth`
