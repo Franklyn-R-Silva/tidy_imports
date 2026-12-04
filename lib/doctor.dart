@@ -71,9 +71,13 @@ LintState readLints(
     try {
       yaml = loadYaml(text);
     } on Object catch (error) {
-      problems.add('$label is not valid YAML — '
-          '${'$error'.split('\n').first.replaceFirst(RegExp('^Error on '), '')}'
-          '. Its rules are unknown here.');
+      // The parser's message ends a sentence already, with a `.` or a `?`
+      // (#213).
+      final message =
+          '$error'.split('\n').first.replaceFirst(RegExp('^Error on '), '');
+      problems.add('$label is not valid YAML — $message'
+          '${RegExp(r'[.?!]$').hasMatch(message) ? '' : '.'} '
+          'Its rules are unknown here.');
       visiting.remove(path);
       return;
     }

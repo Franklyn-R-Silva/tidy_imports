@@ -1113,6 +1113,8 @@ tidy_imports:
         reason: 'every other broken config is a sentence. This one threw a '
             'five-line YAML stack trace for a missing colon',
       );
+      expect(config.issues.single, endsWith('earlier? Using the defaults.'),
+          reason: 'the message ends a sentence already (#213)');
       expect(config.emojis, isFalse, reason: 'and the run goes on');
     });
 
@@ -1378,6 +1380,41 @@ forbidden_imports:
         config.issues.first,
         allOf(contains('forbidden_imports'), contains('position 1')),
       );
+    });
+
+    test('a forbidden_imports rule with a blank from or to is skipped (#203)',
+        () {
+      final config = TidyConfig.fromYaml(
+        loadYaml('''
+forbidden_imports:
+  - from: ""
+    to: ^/lib/src/
+  - from: ^/bin/
+    to: ""
+  - from: /domain/
+    to: /data/
+'''),
+      );
+
+      expect(config.forbiddenImports.single.from, '/domain/',
+          reason: 'a blank regex matches every path');
+      expect(config.issues, [
+        'a `forbidden_imports` entry has a blank `from`, which matches every '
+            'file. Skipping the entry at position 1.',
+        'a `forbidden_imports` entry has a blank `to`, which matches every '
+            'file. Skipping the entry at position 2.',
+      ]);
+
+      final rule = (((jsonDecode(
+        File('tidy_imports.schema.json').readAsStringSync(),
+      ) as Map<String, dynamic>)['properties']
+              as Map<String, dynamic>)['forbidden_imports']
+          as Map<String, dynamic>)['items'] as Map<String, dynamic>;
+      for (final key in ['from', 'to']) {
+        final field = (rule['properties'] as Map<String, dynamic>)[key]
+            as Map<String, dynamic>;
+        expect(field['minLength'], 1, reason: key);
+      }
     });
 
     test('a forbidden_imports rule with a back-reference is skipped', () {

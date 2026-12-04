@@ -74,6 +74,26 @@ void main() {
         reason: 'from outside both, the first one still answers',
       );
     });
+
+    test('a nested package named like the root reads its own lib/ (#199)', () {
+      const packages = {'test/fixtures/app': 'app'};
+      String? from(String file) => resolveUri('package:app/a.dart',
+          from: file, packageName: 'app', packages: packages);
+
+      expect(from('test/fixtures/app/lib/main.dart'),
+          'test/fixtures/app/lib/a.dart');
+      expect(from('bin/main.dart'), 'lib/a.dart');
+      expect(
+        rewriteForMove(["import 'package:app/a.dart';"],
+            file: 'test/fixtures/app/lib/main.dart',
+            from: 'lib/a.dart',
+            to: 'lib/b.dart',
+            packageName: 'app',
+            packages: packages),
+        ["import 'package:app/a.dart';"],
+        reason: "the fixture's own a.dart did not move",
+      );
+    });
   });
 
   group('resolveUri edge cases', () {
@@ -240,6 +260,23 @@ void main() {
       expect(declaresMain(['/*', 'void main() {}', '*/']), isFalse);
       expect(declaresMain(['class A {', '  void main() {}', '}']), isFalse);
       expect(declaresMain(['void mainly() {}']), isFalse);
+    });
+
+    test('reads a top-level main at any indent, never one in a body (#189)',
+        () {
+      expect(declaresMain(['  void main() {}']), isTrue);
+      expect(declaresMain(['\tFuture<void> main() async {}']), isTrue);
+      expect(declaresMain(['class A {}', '  main() {}']), isTrue);
+      expect(declaresMain(["const s = '{';", '  void main() {}']), isTrue,
+          reason: 'a brace in a string opens nothing');
+      expect(declaresMain(['class A {', 'void main() {}', '}']), isFalse);
+      expect(declaresMain(['void run() {', '  main();', '}']), isFalse);
+      expect(declaresMain(['final x = run(', '  main(),', ');']), isFalse);
+      // A call `dart format` puts on a line of its own, at the top level.
+      expect(declaresMain(['void run() =>', '    main();']), isFalse);
+      expect(declaresMain(['final x = 1 +', '    main();']), isFalse);
+      expect(declaresMain(['int get x => 1;', '  main() {}']), isTrue);
+      expect(declaresMain(["@pragma('vm:entry-point')", 'main() {}']), isTrue);
     });
   });
 
@@ -554,6 +591,27 @@ void main() {
             to: 'test/fake.dart'),
         ["import 'package:app/src/model.dart';", "import 'util.dart';"],
         reason: 'and lib/ reaches outside it by the only form that works',
+      );
+    });
+
+    test('rewrites a raw-string URI and keeps its r (#202)', () {
+      expect(
+        move([
+          "import r'user.dart';",
+          r"export 'stub.dart' if (dart.library.io) r'package:app/auth/user.dart';",
+        ], file: 'lib/auth/login.dart'),
+        [
+          "import r'../core/user.dart';",
+          r"export 'stub.dart' if (dart.library.io) r'package:app/core/user.dart';",
+        ],
+      );
+      expect(
+        move(["part r'user.g.dart';"],
+            file: 'lib/auth/user.dart',
+            from: 'lib/auth/user.dart',
+            to: 'lib/core/user.dart'),
+        ["part r'../auth/user.g.dart';"],
+        reason: "the moved file's own raw URIs follow it",
       );
     });
 
