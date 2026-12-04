@@ -261,7 +261,8 @@ dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.
   folders, or else between any two files of one `lib/`; relative on a tie, as
   Effective Dart prefers. From outside that `lib/` (`test/`, another package)
   the file is reached with `package:`, and a file outside every `lib/` with a
-  relative path.
+  relative path. So is a file whose `package:` URI names another package's
+  file from there, when two packages share a name (a test fixture).
 - A file outside every `lib/` has no `package:` URI, and it says so.
 - A URI or path that names no Dart file is one `Error:` line naming the
   closest file, and exit 1. A package that is not part of the project
