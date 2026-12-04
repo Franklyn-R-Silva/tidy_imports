@@ -888,10 +888,9 @@ include_files:
     });
 
     test('shared_folder is read the way a path is written (#289)', () {
-      for (final value in ['./lib/core', r'lib\core', 'lib/./core//', 'lib']) {
+      for (final value in ['./lib/core', r'lib\core', 'lib/./core//']) {
         final config = TidyConfig.fromYaml(loadYaml('shared_folder: $value'));
-        expect(config.sharedFolder, value == 'lib' ? 'lib' : 'lib/core',
-            reason: value);
+        expect(config.sharedFolder, 'lib/core', reason: value);
         expect(config.issues, isEmpty, reason: value);
       }
       expect(
@@ -901,17 +900,28 @@ include_files:
       );
 
       // Out of every lib/, a --move there broke the imports of what it moved.
+      // A test fixture's lib/ is no package of the project either.
       for (final (value, folder) in [
         ('common', 'common'),
         ('./shared/', 'shared'),
         ('lib/../common', 'lib/../common'),
+        ('test/lib/shared', 'test/lib/shared'),
       ]) {
         final config = TidyConfig.fromYaml(loadYaml('shared_folder: $value'));
         expect(config.sharedFolder, isNull, reason: value);
         expect(config.issues, [
           'option `shared_folder` is `$folder`, which is not a folder under a '
-              'lib/, and lib/ cannot import a file outside it. Ignoring it.',
+              "package's lib/, and lib/ cannot import a file outside it. "
+              'Ignoring it.',
         ]);
+      }
+
+      // lib/ itself holds every feature: no file would ever be named.
+      for (final value in ['lib', './lib/', 'packages/ui/lib']) {
+        final config = TidyConfig.fromYaml(loadYaml('shared_folder: $value'));
+        expect(config.sharedFolder, isNull, reason: value);
+        expect(config.issues.single, contains('which holds every feature'),
+            reason: value);
       }
     });
 
@@ -933,11 +943,25 @@ include_files:
       ) as Map<String, dynamic>)['properties']
           as Map<String, dynamic>)['shared_folder'] as Map<String, dynamic>;
       final pattern = RegExp(property['pattern'] as String);
-      expect(['', '/', '//', '.', 'common'].where(pattern.hasMatch), isEmpty);
       expect(
-          ['lib/core', './lib/core', r'lib\core', 'lib']
-              .every(pattern.hasMatch),
-          isTrue);
+        [
+          '',
+          '/',
+          '//',
+          '.',
+          'common',
+          'lib',
+          'lib/',
+          'lib/../common',
+          'mylib/x'
+        ].where(pattern.hasMatch),
+        isEmpty,
+      );
+      expect(
+        ['lib/core', './lib/core', r'lib\core', 'packages/ui/lib/shared']
+            .where((value) => !pattern.hasMatch(value)),
+        isEmpty,
+      );
     });
 
     test('a negative group_project_by_folder_depth is reported, not obeyed',

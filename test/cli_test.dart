@@ -2016,6 +2016,39 @@ tidy_imports:
       ]);
     });
 
+    test('the shared folder and another package are no features to compose',
+        () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
+          'tidy_imports:\n'
+          '  feature_depth: 2\n'
+          '  shared_folder: lib/core\n');
+      libFile('main.dart').writeAsStringSync(
+          "import 'features/home/home_page.dart';\nvoid main() {}\n");
+      // One other feature, plus code every feature may use.
+      at('lib/features/home/home_page.dart')
+          .writeAsStringSync("import 'package:ui/src/a/a.dart';\n"
+              "import 'package:ui/src/b/b.dart';\n"
+              "import '../../core/theme.dart';\n"
+              "import '../auth/login_page.dart';\n");
+      at('lib/core/theme.dart').writeAsStringSync('class Theme {}\n');
+      at('lib/features/auth/login_page.dart')
+          .writeAsStringSync('class LoginPage {}\n');
+      at('packages/ui/pubspec.yaml').writeAsStringSync('name: ui\n');
+      at('packages/ui/lib/src/a/a.dart').writeAsStringSync('class A {}\n');
+      at('packages/ui/lib/src/b/b.dart').writeAsStringSync('class B {}\n');
+
+      final json = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect(json['misplaced'], [
+        {
+          'path': 'lib/features/auth/login_page.dart',
+          'rule': 'elsewhere',
+          'suggestedPath': 'lib/features/home/login_page.dart',
+          'importers': ['lib/features/home/home_page.dart'],
+        },
+      ]);
+    });
+
     test('a file that owns parts is never named (#288)', () {
       File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
           'tidy_imports:\n'

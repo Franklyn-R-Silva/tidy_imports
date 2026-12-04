@@ -476,8 +476,9 @@ int _readFeatureDepth(final YamlMap config, final List<String> issues) {
 /// Reads `shared_folder` as a path from the root: `\` read as `/`, and `.`
 /// and empty segments dropped, so `/lib/core/`, `./lib/core` and `lib\core`
 /// all name `lib/core` (#289). A blank one names no folder, and is said so
-/// rather than dropped (#239). One outside every `lib/` is said and dropped
-/// too: a file moved there could not be imported from `lib/`.
+/// rather than dropped (#239). One outside every `lib/` (or under a `test/`,
+/// a fixture's) is said and dropped too: a file moved there could not be
+/// imported from `lib/`. So is a `lib/` itself, which holds every feature.
 String? _readSharedFolder(final YamlMap config, final List<String> issues) {
   final segments =
       _readTyped<String>(config, 'shared_folder', 'a folder path', issues)
@@ -494,10 +495,20 @@ String? _readSharedFolder(final YamlMap config, final List<String> issues) {
     return null;
   }
   final folder = segments.join('/');
-  if (!segments.contains('lib') || segments.contains('..')) {
+  final lib = segments.indexOf('lib');
+  if (lib < 0 ||
+      segments.contains('..') ||
+      segments.take(lib).contains('test')) {
     issues.add(
       'option `shared_folder` is `$folder`, which is not a folder under a '
-      'lib/, and lib/ cannot import a file outside it. Ignoring it.',
+      "package's lib/, and lib/ cannot import a file outside it. Ignoring it.",
+    );
+    return null;
+  }
+  if (segments.last == 'lib') {
+    issues.add(
+      'option `shared_folder` is `$folder`, which holds every feature, so '
+      '--report would name no file in another feature. Ignoring it.',
     );
     return null;
   }

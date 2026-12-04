@@ -1817,8 +1817,8 @@ typedef _Misplaced = ({
 /// feature do (`elsewhere`: the same path under that feature), and one that
 /// files of two or more other features import (`shared`: the same path under
 /// [sharedFolder], when it is set). Only importers in the file's own `lib/`
-/// count, and the rule has to hold without those that import two or more
-/// other features. Left out: [roots], files out of [inScope], files outside
+/// count, and the rule has to hold with and without those that import two or
+/// more other features. Left out: [roots], files out of [inScope], files outside
 /// every feature, generated files, a barrel that only exports, a file that
 /// owns a part, a move one of [rules] would newly forbid, and a file in one
 /// of [cycles] with files of the folder it would move into. A part is left
@@ -1843,10 +1843,14 @@ List<_Misplaced> _misplaced(
       rules.any((r) => r.$1.hasMatch('/$from') && r.$2.hasMatch('/$to'));
 
   // A file that imports two or more other features, such as a router or a DI
-  // file, wires them together: it says nothing about where they belong.
+  // file, wires them together: it says nothing about where they belong. The
+  // shared folder and another package's files are not features to wire.
   final composing = <String, bool>{};
   bool composes(String file) => composing[file] ??= {
-        for (final target in graph.edges[file]!) featureOf(target),
+        for (final target in graph.edges[file]!)
+          if (graph.libraryRoot(target) == graph.libraryRoot(file) &&
+              (sharedFolder == null || !target.startsWith('$sharedFolder/')))
+            featureOf(target),
       }.difference({null, featureOf(file)}).length >
       1;
 

@@ -152,11 +152,13 @@ its owner, which imports it from its own feature. A file that owns parts, such
 as a freezed or json_serializable model, is never named either: build_runner
 writes the parts next to it, and `--move` takes the file alone.
 
-A file that imports files of two or more other features, such as a router or
-a DI file, wires features together. It says nothing about where they belong,
-so a file is named only when the rule holds without such importers: a page
-that only the router imports stays where it is. In the file's own feature,
-such an importer still keeps the file there.
+A file that imports files of two or more other features of its own package,
+such as a router or a DI file, wires features together. The shared folder
+and other packages do not count as features here. Such a file says nothing
+about where they belong, so a file is named only when the rule holds both
+with and without such importers: a page that only the router imports stays
+where it is, and so does one that the router and a single other page import.
+In the file's own feature, such an importer still keeps the file there.
 
 Nor is a file in an import cycle with files of the folder it would move into.
 Two pages in two features that import each other are each the other's only
