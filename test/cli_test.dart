@@ -2563,8 +2563,10 @@ ignored_files:
           .toList();
       final stderr = process.stderr.drain<void>();
       for (final request in requests) {
-        process.stdin
-            .writeln(request is String ? request : jsonEncode(request));
+        request is List<int>
+            ? process.stdin.add(request)
+            : process.stdin
+                .writeln(request is String ? request : jsonEncode(request));
       }
       await process.stdin.close();
       expect(await process.exitCode, 0);
@@ -2663,6 +2665,7 @@ ignored_files:
     });
 
     test('a bad request gets an error, and the server goes on', () async {
+      final deep = '${'[' * 200000}${']' * 200000}';
       final answers = await session([
         'not json',
         {'jsonrpc': '2.0', 'id': 1, 'method': 'resources/list'},
@@ -2672,12 +2675,17 @@ ignored_files:
         call(4, 'sort_imports', {
           'files': ['--remove-unused']
         }),
+        // Each of these three stopped the server.
+        [0xff, 0x0a],
+        '{"jsonrpc":"2.0","id":$deep,"method":"ping"}',
+        '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":$deep}}',
         {'jsonrpc': '2.0', 'id': 5, 'method': 'ping'},
       ]);
 
       expect([for (final a in answers) (a['error'] as Map?)?['code']],
-          [-32700, -32601, -32602, -32602, null, null]);
+          [-32700, -32601, -32602, -32602, null, -32700, -32600, -32602, null]);
       expect(answers.first['id'], isNull);
+      expect(answers[6]['id'], isNull);
       expect(document(answers[4])['changed'], isEmpty);
       expect(libFile('main.dart').readAsStringSync(), unsorted);
       expect(answers.last['result'], isEmpty);

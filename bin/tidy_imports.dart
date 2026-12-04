@@ -2903,7 +2903,10 @@ Future<void> _mcp() async {
   void send(Object? id, String key, Object value) => io.stdout.add(
       utf8.encode('${jsonEncode({'jsonrpc': '2.0', 'id': id, key: value})}\n'));
 
-  final lines = stdin.transform(utf8.decoder).transform(const LineSplitter());
+  // A byte that is not UTF-8 is a parse error, not the end of the server.
+  final lines = stdin
+      .transform(const Utf8Decoder(allowMalformed: true))
+      .transform(const LineSplitter());
   await for (final line in lines) {
     if (line.trim().isEmpty) continue;
     final Object? message;
@@ -2913,16 +2916,20 @@ Future<void> _mcp() async {
       send(null, 'error', {'code': -32700, 'message': 'Parse error.'});
       continue;
     }
+    // An id is a string, a number or null. Any other is not echoed: one
+    // nested deep enough overflowed the stack writing it back.
+    final id = message is Map ? message['id'] : null;
+    final validId = id == null || id is String || id is num;
     if (message is! Map ||
+        !validId ||
         message['method'] is! String && !message.containsKey('result')) {
-      send(message is Map ? message['id'] : null, 'error',
+      send(validId ? id : null, 'error',
           {'code': -32600, 'message': 'Invalid request.'});
       continue;
     }
     // A notification (notifications/initialized among them) or a response:
     // neither gets an answer.
     if (!message.containsKey('id') || message['method'] is! String) continue;
-    final id = message['id'];
     final params = message['params'] is Map ? message['params'] as Map : {};
 
     final Object? result;
@@ -2986,8 +2993,15 @@ Future<void> _mcp() async {
 /// the folder the server started in, with `--format=json`. The result is the
 /// document it printed, and `isError` says it exited non-zero.
 Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
-  final tool = _tools[params['name']];
-  if (tool == null) throw FormatException('Unknown tool: ${params['name']}.');
+  final name = params['name'];
+  final tool = _tools[name];
+  // Only a string is written back: a list nested deep enough overflowed the
+  // stack turning it into text.
+  if (tool == null) {
+    throw FormatException(name is String
+        ? 'Unknown tool: $name.'
+        : '"name" must be the name of a tool.');
+  }
   final arguments = params['arguments'] ?? {};
   if (arguments is! Map) {
     throw const FormatException('"arguments" must be an object.');
