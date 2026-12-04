@@ -853,12 +853,6 @@ List<String> rewriteForMove(
 }) {
   final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
   final at = file == from ? to : file;
-  // The package directory [path] belongs to; the root's is ''.
-  String packageOf(String path) => packages.keys.fold(
-        '',
-        (found, dir) =>
-            dir.length > found.length && path.startsWith('$dir/') ? dir : found,
-      );
 
   String? retarget(String uri) {
     // A conditional import's `== 'true'` is quoted too, and is not a path.
@@ -870,22 +864,19 @@ List<String> rewriteForMove(
     final target = was == from ? to : was;
     if (target == was && at == file) return null;
 
+    final rewritten = importUri(at, target,
+        packageName: packageName,
+        packages: packages,
+        package: uri.startsWith('package:'));
+    // Root-relative stays so while the target is in the file's own lib/.
     final lib = graph.libraryRoot(target);
-    if (lib != null) {
-      final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
-      // A file outside that lib/ (test/, bin/, another package) reaches it
-      // only by `package:`: `../lib/` is a second name for the library, and
-      // what avoid_relative_lib_imports reports (#145).
-      if (uri.startsWith('package:') ||
-          packageOf(at) != dir ||
-          graph.libraryRoot(at) != lib) {
-        return 'package:${graph.packages[dir]}/${target.substring(lib.length)}';
-      }
-      if (uri.startsWith('/') && graph.libraryRoot(at) == lib) {
-        return '/${target.substring(lib.length)}';
-      }
+    if (uri.startsWith('/') &&
+        lib != null &&
+        rewritten != null &&
+        !rewritten.startsWith('package:')) {
+      return '/${target.substring(lib.length)}';
     }
-    return _relativePath(at, target);
+    return rewritten;
   }
 
   final out = [...lines];
@@ -899,6 +890,40 @@ List<String> rewriteForMove(
     out.setRange(start, start + body.length, rewritten);
   }
   return out;
+}
+
+/// The URI [file] writes to reach the project file [target], both
+/// project-relative paths as [resolveUri] reads them; null for an empty
+/// [target].
+///
+/// A [target] in the `lib/` [file] is in is reached by a relative path, or by
+/// `package:` when [package] asks for it. One in a `lib/` the file is not in —
+/// another package's, or its own from `test/` — is reached by `package:`: a
+/// relative path into it is a second name for the same library, and what
+/// `avoid_relative_lib_imports` reports (#145). One outside every `lib/` has
+/// no `package:` form, so it is reached by a relative path.
+String? importUri(
+  String file,
+  String target, {
+  required String packageName,
+  Map<String, String> packages = const {},
+  bool package = false,
+}) {
+  final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
+  final lib = graph.libraryRoot(target);
+  if (lib != null) {
+    final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
+    // The package directory [file] belongs to; the root's is ''.
+    final own = packages.keys.fold(
+      '',
+      (found, d) =>
+          d.length > found.length && file.startsWith('$d/') ? d : found,
+    );
+    if (package || own != dir || graph.libraryRoot(file) != lib) {
+      return 'package:${graph.packages[dir]}/${target.substring(lib.length)}';
+    }
+  }
+  return _relativePath(file, target);
 }
 
 /// Every `import`, `export`, `part` and `part of` directive in [lines] that
