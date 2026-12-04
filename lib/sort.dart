@@ -791,8 +791,15 @@ bool isGenerated(List<String> lines) => lines.take(5).any((line) =>
 bool declaresMain(List<String> lines) {
   final scanner = _SourceScanner();
   for (final line in lines) {
+    final code = line.trimLeft();
+    // A bare `main(` indented under a line that finished no declaration is a
+    // call: `void run() =>` then `    main();`. At column 0 it counts as it
+    // did before #189, so `main() {}` under an annotation still does.
     if (scanner.startsAtTopLevel &&
-        _mainDeclaration.hasMatch(line.trimLeft())) {
+        _mainDeclaration.hasMatch(code) &&
+        (code == line ||
+            !code.startsWith('main') ||
+            scanner.startsDeclaration)) {
       return true;
     }
     scanner.consume(line);
@@ -1339,9 +1346,17 @@ class _SourceScanner {
   /// Whether the next line to be consumed begins in executable code.
   bool get startsInCode => _stack.isEmpty && _commentDepth == 0;
 
+  /// Whether the top-level code so far ends on a `;` or a `}`, or there is
+  /// none yet.
+  var _ended = true;
+
   /// Whether the next line begins in code outside every body, argument list
   /// and literal: where a top-level declaration can start.
   bool get startsAtTopLevel => startsInCode && _depth == 0;
+
+  /// Whether the next line begins at the top level after a finished
+  /// declaration, not in the rest of one: `void run() =>` then `    main();`.
+  bool get startsDeclaration => startsAtTopLevel && _ended;
 
   /// Advances the state past [line].
   void consume(String line) {
@@ -1403,6 +1418,9 @@ class _SourceScanner {
       // A stray closer in a file that does not compile is not let go below 0.
       if (top == null && '{(['.contains(char)) _depth++;
       if (top == null && '})]'.contains(char) && _depth > 0) _depth--;
+      if (top == null && _depth == 0 && char.trim().isNotEmpty) {
+        _ended = char == ';' || char == '}';
+      }
       i++;
     }
     // A one-line string still open at the end of its line never closes. Only

@@ -252,6 +252,11 @@ void main() {
       expect(declaresMain(['class A {', 'void main() {}', '}']), isFalse);
       expect(declaresMain(['void run() {', '  main();', '}']), isFalse);
       expect(declaresMain(['final x = run(', '  main(),', ');']), isFalse);
+      // A call `dart format` puts on a line of its own, at the top level.
+      expect(declaresMain(['void run() =>', '    main();']), isFalse);
+      expect(declaresMain(['final x = 1 +', '    main();']), isFalse);
+      expect(declaresMain(['int get x => 1;', '  main() {}']), isTrue);
+      expect(declaresMain(["@pragma('vm:entry-point')", 'main() {}']), isTrue);
     });
   });
 
