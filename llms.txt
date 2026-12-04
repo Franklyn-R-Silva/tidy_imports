@@ -28,6 +28,7 @@ Every option is also a key in a `tidy_imports:` block of `pubspec.yaml` or in a 
 - [Agreeing with your lints](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/lint-agreement.md): `--doctor`, `--flat`, `--relative-imports`, `--package-imports`, `dart format` 3.13+
 - [CI](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/ci.md): GitHub Actions, exit codes, JSON output for scripts and agents, unsorted files marked in the pull request, findings in code scanning (SARIF), pre-commit hooks
 - [Editors, git hooks and melos](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/editors.md): A VS Code task and format on save (`--stdin`), an Android Studio / IntelliJ external tool, lefthook, melos scripts
+- [Using it from an AI agent](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/agents.md): A block for `AGENTS.md` / `CLAUDE.md`, a Claude Code hook that sorts each Dart file the agent writes, and what `--move`, `--deps`, `--where` and `--report` tell an agent
 - [Coming from import_sorter](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/migrating-from-import_sorter.md): How to switch, and what changed
 - [Shaping the output](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/output-shape.md): Groups, custom tiers, exports, folder grouping, test doubles
 - [Cleaning up](https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/docs/cleanup.md): Duplicate imports, unused imports, sorting `pubspec.yaml`
