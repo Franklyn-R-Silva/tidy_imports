@@ -92,6 +92,7 @@ Run modes
                                  each other. Sorts nothing.
       --apply                    With --doctor: write the keys it suggests
                                  into tidy_imports.yaml or the pubspec block.
+                                 With --dry-run too, say what it would write.
       --report                   Read the project's own import graph and say
                                  what it found: files that import each other,
                                  imports a forbidden_imports rule forbids,
@@ -119,13 +120,15 @@ Run modes
                                  With --affected: paths prints one test per
                                  line, for xargs: those dart test can run
                                  from the root.
-                                 Every run but --stdin takes json: one
-                                 JSON document instead of the text — what
-                                 changed or would change, the warnings and the
-                                 errors — and nothing else on stdout.
-      --feature-depth=<n>        With --report: how many folders under lib/
-                                 make a feature (lib/src/ is looked through).
-                                 Default 1; lib/features/<name>/ wants 2.
+                                 Every run but --stdin takes text, the
+                                 default, and json: one JSON document
+                                 instead of the text — what changed or would
+                                 change, the warnings and the errors — and
+                                 nothing else on stdout.
+      --feature-depth=<n>        With --report or --map: how many folders
+                                 under lib/ make a feature (lib/src/ is
+                                 looked through). Default 1;
+                                 lib/features/<name>/ wants 2.
       --where <uri-or-path>      The project file a package: URI names, with its
                                  package; or, given a path, its package: URI.
       --from <file>              With --where: read a relative URI as written
@@ -185,6 +188,7 @@ Run modes
                                  Each tool answers with its mode's
                                  --format=json document.
       --dry-run                  Report what would change; write nothing.
+                                 With --doctor, only beside --apply.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format
                                  on save. The path, saved or not, picks the

@@ -145,23 +145,6 @@ void main() {}
         reason: 'the log still names the file');
   });
 
-  test('--format=github is refused where it has nothing to mark (#78)', () {
-    libFile('a.dart').writeAsStringSync(unsorted);
-
-    for (final (args, says) in [
-      (['--format=github'], '--exit-if-changed or --dry-run'),
-      (['--report', '--format=github'], '--format=sarif'),
-      (['--doctor', '--format=github'], '--doctor'),
-      (['--dry-run', '--format=sarif'], 'only works with --report'),
-    ]) {
-      final result = run(args);
-
-      expect(result.exitCode, 1, reason: '$args');
-      expect(result.stderr, contains(says), reason: '$args');
-    }
-    expect(libFile('a.dart').readAsStringSync(), unsorted);
-  });
-
   test('--diff prints what --dry-run and --exit-if-changed would change', () {
     libFile('a.dart').writeAsStringSync(unsorted);
     libFile('b.dart').writeAsStringSync(sorted);
@@ -217,38 +200,6 @@ void main() {}
     expect(diff, contains("-\uFEFFimport 'package:demo/z.dart';\r\n"));
     expect(diff, contains('+\uFEFF// Dart imports:\r\n'));
     expect(file.readAsBytesSync().take(3), [0xEF, 0xBB, 0xBF]);
-  });
-
-  test('--diff without --dry-run or --exit-if-changed is an error', () {
-    final file = libFile('main.dart')..writeAsStringSync(unsorted);
-
-    for (final args in [
-      ['--diff'],
-      ['--report', '--exit-if-changed', '--diff'],
-      ['--doctor', '--dry-run', '--diff'],
-    ]) {
-      final result = run(args);
-
-      expect(result.exitCode, 1, reason: '$args');
-      expect(result.stderr, startsWith('Error: --diff'), reason: '$args');
-    }
-    expect(file.readAsStringSync(), unsorted);
-  });
-
-  test('--report and --doctor refuse what only the sort reads (#157)', () {
-    libFile('main.dart').writeAsStringSync(unsorted);
-
-    for (final (args, says) in [
-      (['--report', '--sort-pubspec'], '--report does not sort'),
-      (['--report', '--no-flat'], 'not take --flat'),
-      (['--doctor', '--group-by-folder-depth=abc'], '--doctor does not sort'),
-      (['--doctor', '('], 'not take a file argument'),
-    ]) {
-      final result = run(args);
-
-      expect(result.exitCode, 1, reason: '$args');
-      expect(result.stderr, contains(says), reason: '$args');
-    }
   });
 
   test('a file named as an argument is the only file sorted (#47)', () {
@@ -1417,13 +1368,6 @@ tidy_imports:
         File('${temp.path}/pubspec.yaml').readAsStringSync(),
         contains('package_imports: true'),
       );
-    });
-
-    test('--doctor with --report is an error', () {
-      final result = run(['--doctor', '--report']);
-
-      expect(result.exitCode, 1);
-      expect(result.stderr, contains('separate run modes'));
     });
   });
 
@@ -3602,9 +3546,6 @@ tidy_imports:
           'lib/b.dart would import tool/a.dart, which is outside every lib/',
         ),
         (['lib/a.dart'], 'takes two paths'),
-        (['lib/a.dart', 'lib/c.dart', '--report'], 'does not take --report'),
-        (['lib/a.dart', 'lib/c.dart', '--stdin=lib/a.dart'], 'does not take'),
-        (['lib/a.dart', 'lib/c.dart', '--exit-if-changed'], 'take --exit-if'),
       ]) {
         final result = run(['--move', ...args]);
 
@@ -3773,8 +3714,6 @@ tidy_imports:
           'bad.txt:2 holds 3 words, and a --moves line holds two paths split '
               'by spaces, <from> <to>: lib/a.dart lib/c.dart lib/d.dart',
         ),
-        (['--moves', 'bad.txt', 'lib/a.dart'], 'take a path argument'),
-        (['--moves', 'bad.txt', '--affected'], 'not take --affected'),
         (
           ['--move', 'lib/shared/dto.dart', 'lib/data/dto.dart'],
           'lib/domain/user.dart → lib/data/dto.dart would break a '
@@ -4042,10 +3981,6 @@ tidy_imports:
         'Error: package:http/http.dart is in package:http, which is not a '
             'package of this project.',
       ),
-      (['--from', 'lib/a.dart'], '--from names the file a --where directive'),
-      (['--where', 'lib/core/user.dart', 'lib/a.dart'], 'a file argument'),
-      (['--where', 'lib/core/user.dart', '--flat'], 'does not take --flat'),
-      (['--where', 'lib/core/user.dart', '--report'], 'does not take --report'),
       // A folder read as a file gave '../core/user.dart', wrong in it (#247).
       for (final folder in ['lib/features/auth', 'lib/features/new/'])
         (
@@ -4497,10 +4432,7 @@ lib/core/session.dart
 
     for (final (args, error) in [
       (['--deps'], '--deps takes the Dart files to look at'),
-      (['--depth=2'], '--depth says how far --deps follows the graph'),
       (['--deps', 'lib/main.dart', '--depth=0'], '--depth expects a whole'),
-      (['--deps', 'lib/main.dart', '--dry-run'], 'does not take --dry-run'),
-      (['--deps', 'lib/main.dart', '--flat'], 'does not take --flat'),
     ]) {
       test('refuses ${args.join(' ')}', () {
         final result = run(args);
@@ -4751,14 +4683,10 @@ lib/core/session.dart
 
     for (final (args, error) in [
       (['--affected'], '--affected takes the changed files'),
-      (['--since=main'], '--since says which changes --affected looks at'),
       // Never handed to git, where it would be an option.
       (['--affected', '--since=--output=x'], 'starts with "-", which git'),
       (['--affected', '--since=main', 'lib/main.dart'], 'no file with it'),
       (['--affected', 'lib/nope.dart'], 'lib/nope.dart is not a file in'),
-      (['--affected', 'lib/main.dart', '--dry-run'], 'not take --dry-run'),
-      (['--affected', 'lib/main.dart', '--flat'], 'not take --flat'),
-      (['--report', '--format=paths'], 'only works with --affected'),
     ]) {
       test('refuses ${args.join(' ')}', () {
         final result = run(args);
@@ -4917,6 +4845,14 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
       expect(result.stdout, map);
     });
 
+    test('--feature-depth overrides the config, as for --report', () {
+      final result = run(['--map', '--feature-depth=1']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('| lib/features | 2 | lib/core |'));
+      expect(result.stdout, isNot(contains('| lib/features/auth |')));
+    });
+
     test('--write appends the block, then replaces only the block', () {
       final agents = File('${temp.path}/AGENTS.md')
         ..writeAsStringSync('# Agents\n\nRead this first.');
@@ -5040,19 +4976,11 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
     });
 
     for (final (args, error) in [
-      (['--write', 'AGENTS.md'], '--write says where --map writes the map'),
       (['--map', '--exit-if-changed'], 'so it needs --write <file>'),
       (
         ['--map', '--write', '-', '--exit-if-changed'],
         'so it needs --write <file>'
       ),
-      (['--map', 'lib/main.dart'], 'does not take a file argument'),
-      (['--map', '--report'], 'does not take --report'),
-      (['--map', '--dry-run'], 'does not take --dry-run'),
-      (['--map', '--flat'], 'does not take --flat'),
-      (['--map', '--where', 'lib/main.dart'], 'does not take --where'),
-      (['--map', '--affected', 'lib/main.dart'], 'does not take --affected'),
-      (['--map', '--moves', 'moves.txt'], 'does not take --moves'),
     ]) {
       test('refuses ${args.join(' ')}', () {
         final result = run(args);

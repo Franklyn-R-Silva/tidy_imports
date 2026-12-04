@@ -55,22 +55,24 @@ you type still win over both.
 | — | `include_files` | `[]` | Regexes on the project-relative path: Dart files outside the [directories scanned](getting-started.md#directories-scanned) to sort and report too |
 | — | `ignored_files` | `[]` | Regexes on the project-relative path: files never sorted nor reported |
 | — | `report_roots` | `[]` | [Extra entry points](import-graph.md#what-counts-as-an-entry-point) for `--report` |
-| `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report` |
+| `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report` and `--map` |
 | — | `shared_folder` | none | Where `--report` suggests moving [a file several features import](import-graph.md#files-in-another-features-folder), such as `lib/core`: a folder inside a `lib/`, from the project root. `\` reads as `/`, and `.` and empty segments are dropped, so `./lib/core/` is `lib/core` |
 | — | `forbidden_imports` | `[]` | [Imports `--report` treats as findings](import-graph.md#imports-a-rule-forbids): `from` and `to` regexes on the project-relative path |
 | — | `ignored_dependencies` | `[]` | [Dependencies `--report` never flags](import-graph.md#checking-imports-against-pubspecyaml) |
 
-Run modes — these describe one invocation and have no config key:
+Run modes — these describe one invocation and have no config key. A run
+takes one mode, and a mode refuses any option or format it does not take
+with one `Error:` line, so nothing is ignored in silence:
 
 | Flag | What it does |
 |---|---|
-| `--dry-run` | Say what would change; write nothing |
+| `--dry-run` | Say what would change; write nothing. With `--doctor`, only beside `--apply`. `--report`, `--deps`, `--where`, `--affected` and `--map` write nothing anyway, and refuse it |
 | `--exit-if-changed` | Exit 1 if anything is unsorted — or, with `--report`, on any finding; with `--doctor`, on a conflict or a fight. Writes nothing |
 | `--diff` | With `--dry-run` or `--exit-if-changed`: print a unified diff of each file that would change, `pubspec.yaml` included under `--sort-pubspec` |
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
-| `--apply` | With `--doctor`: write the keys it suggests |
+| `--apply` | With `--doctor`: write the keys it suggests, or, with `--dry-run`, say what it would write |
 | `--report` | [Read the import graph](import-graph.md). Writes nothing |
-| `--format=<text\|mermaid\|dot\|json\|sarif\|github\|paths>` | With `--report`: the output format, `github` and `paths` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request). With `--affected`: `paths` prints one test per line. With any other run but `--stdin`: `json` prints [one JSON document](ci.md#json-for-scripts-and-agents) instead of the text |
+| `--format=<text\|mermaid\|dot\|json\|sarif\|github\|paths>` | With `--report`: the output format, `github` and `paths` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request). With `--affected`: `paths` prints one test per line. With any other run but `--stdin`: `json` prints [one JSON document](ci.md#json-for-scripts-and-agents) instead of the text, and `text` is the default |
 | `--stdin=<path>` | Read the file at `<path>` from stdin, write it sorted to stdout, write nothing to disk — [for format on save](editors.md#format-on-save) |
 | `--where <uri-or-path>` | [The file a `package:` URI names](getting-started.md#finding-a-file-and-the-import-that-reaches-it), or a path's `package:` URI, with its package. Writes nothing |
 | `--from <file>` | With `--where`: read a relative URI from `<file>`, or print the import `<file>` needs to reach the path or `package:` URI |
