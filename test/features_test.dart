@@ -1113,6 +1113,8 @@ tidy_imports:
         reason: 'every other broken config is a sentence. This one threw a '
             'five-line YAML stack trace for a missing colon',
       );
+      expect(config.issues.single, endsWith('earlier? Using the defaults.'),
+          reason: 'the message ends a sentence already (#213)');
       expect(config.emojis, isFalse, reason: 'and the run goes on');
     });
 

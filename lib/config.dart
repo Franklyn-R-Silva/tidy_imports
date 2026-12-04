@@ -261,7 +261,7 @@ class TidyConfig {
         return TidyConfig.fromYaml(null, [
           'tidy_imports.yaml '
               '${error is FileSystemException ? 'could not be read' : 'is not valid YAML'}'
-              ' — ${_briefly(error)}. Using the defaults.',
+              ' — ${_briefly(error)} Using the defaults.',
         ]);
       }
       return TidyConfig.fromStandalone(parsed);
@@ -419,18 +419,20 @@ class TidyConfig {
   }
 }
 
-/// [error] as one line.
+/// [error] as one line, which ends a sentence.
 ///
 /// `YamlException.toString()` opens with the line and column and then draws
 /// the offending snippet over four more lines, which is a lot of shape for
 /// something printed as a single sentence — but the position is the useful
 /// half, so the first line is kept whole rather than reduced to `.message`.
-String _briefly(Object error) {
-  if (error is FileSystemException) {
-    return error.osError?.message ?? error.message;
-  }
-  return '$error'.split('\n').first.replaceFirst(RegExp('^Error on '), '');
-}
+String _briefly(Object error) => _sentence(error is FileSystemException
+    ? error.osError?.message ?? error.message
+    : '$error'.split('\n').first.replaceFirst(RegExp('^Error on '), ''));
+
+/// [text] with a `.` at the end, unless it already ends a sentence: the YAML
+/// parser ends most of its messages with one, and some with a `?` (#213).
+String _sentence(String text) =>
+    RegExp(r'[.?!]$').hasMatch(text) ? text : '$text.';
 
 /// Reads [key] as a [T], recording an issue instead of throwing when the value
 /// is something else.
