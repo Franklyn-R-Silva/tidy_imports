@@ -51,6 +51,19 @@ void main() {
       'pubspec.yaml says $version. It is a line readers copy.',
     );
   }
+  // The same line in a docs page (the melos example) was missed by the bump:
+  // a caret left on the old major never gets the new one (#233).
+  for (final page in Directory('docs').listSync().whereType<File>()) {
+    for (final pin in RegExp(r'tidy_imports: \^(\d+\.\d+\.\d+)')
+        .allMatches(page.readAsStringSync())) {
+      if (pin.group(1) != version) {
+        _fail(
+          '${page.path} tells people to install ^${pin.group(1)}, but '
+          'pubspec.yaml says $version.',
+        );
+      }
+    }
+  }
 
   final rev = RegExp(r"rev: 'v(\d+\.\d+\.\d+)'").firstMatch(readme);
   if (rev == null) {

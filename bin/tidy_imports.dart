@@ -840,13 +840,25 @@ Future<void> main(List<String> args) async {
     // The directive's form: the typed flag, else the config, else (null) what
     // the project already writes. A config with both gets neither, and two
     // typed flags have been refused by now, so both on means one was typed.
-    final relativeImports = resolve('relative-imports', config.relativeImports);
-    final packageImports = resolve('package-imports', config.packageImports);
+    // The config is that of the package --from is in, as the sort reads it
+    // for that file (#63): the root's gave a line the next run rewrote (#232).
+    final fromArg = argResults['from'] as String?;
+    final fromPath = fromArg == null
+        ? null
+        : files.projectRelative(currentPath, fromArg, mustExist: false);
+    final fromRoot = fromPath == null || argResults['ignore-config'] == true
+        ? currentPath
+        : _owningPackage(currentPath, '$currentPath/$fromPath', packageName, {})
+            .root;
+    final form =
+        (fromRoot == currentPath ? null : _ownConfig(fromRoot)) ?? config;
+    final relativeImports = resolve('relative-imports', form.relativeImports);
+    final packageImports = resolve('package-imports', form.packageImports);
     exit(_where(
       currentPath,
       packageName,
       where,
-      argResults['from'] as String?,
+      fromArg,
       includeFiles: config.includeFiles,
       members: members,
       package: relativeImports && packageImports
@@ -1789,7 +1801,8 @@ Set<String> _roots(
 /// A file `--report` finds in another feature's folder (#139): [rule] is
 /// `elsewhere` or `shared`, [features] the last folder of each feature whose
 /// files import it, and [suggestedPath] where `--move` should take it, null
-/// for a shared file when no `shared_folder` is set.
+/// for a shared file when no `shared_folder` is set and when the path is
+/// taken.
 typedef _Misplaced = ({
   String path,
   String rule,
@@ -1832,6 +1845,7 @@ List<_Misplaced> _misplaced(
   });
 
   final found = <_Misplaced>[];
+  final claimed = <String>{};
   for (final path in graph.edges.keys.toList()..sort()) {
     final own = featureOf(path);
     if (own == null || roots.contains(path) || !inScope(path)) continue;
@@ -1866,10 +1880,16 @@ List<_Misplaced> _misplaced(
         File('$currentPath/$path').readAsBytesSync(),
         allowMalformed: true));
     if (sort.isGenerated(lines) || sort.onlyExports(lines)) continue;
+    // --move never writes over a file, so a target already there, or taken
+    // by an earlier suggestion, gets no command (#246).
+    final free = to != null &&
+        FileSystemEntity.typeSync('$currentPath/$to', followLinks: false) ==
+            FileSystemEntityType.notFound &&
+        claimed.add(to);
     found.add((
       path: path,
       rule: rule,
-      suggestedPath: to,
+      suggestedPath: free ? to : null,
       importers: users,
       features: [for (final f in features) f.split('/').last]..sort(),
     ));
@@ -2095,6 +2115,7 @@ void _printMetrics(
 /// files that declare a `main()` and the sub-packages, as directory -> name.
 /// Null, once every file it could not read is said, when one could not be
 /// read: a graph missing a node is missing every edge that left it.
+/// [apps] is what [_subPackages] takes.
 ({
   ImportGraph graph,
   Map<String, List<String>> directives,
@@ -2104,8 +2125,9 @@ void _printMetrics(
   String currentPath,
   String packageName,
   Map<String, File> scanned,
-  List<String> members,
-) {
+  List<String> members, {
+  bool apps = false,
+}) {
   // Node names: project-relative, '/'-separated, no leading slash.
   String relative(String absolute) => files
       .toPosix(absolute.replaceFirst(currentPath, ''))
@@ -2140,7 +2162,7 @@ void _printMetrics(
     return null;
   }
 
-  final packages = _subPackages(currentPath, scanned.keys, members);
+  final packages = _subPackages(currentPath, scanned.keys, members, apps: apps);
   final graph = ImportGraph.build(directives, packageName, packages: packages);
   return (
     graph: graph,
@@ -2170,7 +2192,8 @@ int _deps(
     _error(_unlistable(currentPath, e));
     return 1;
   }
-  final read = _readGraph(currentPath, packageName, scanned, members);
+  final read =
+      _readGraph(currentPath, packageName, scanned, members, apps: true);
   if (read == null) return 1;
   final (:graph, :directives, mains: _, packages: _) = read;
 
@@ -2287,7 +2310,8 @@ int _where(
     _error(_unlistable(currentPath, e));
     return 1;
   }
-  final read = _readGraph(currentPath, packageName, scanned, members);
+  final read =
+      _readGraph(currentPath, packageName, scanned, members, apps: true);
   if (read == null) return 1;
   final (:graph, :directives, mains: _, :packages) = read;
 
@@ -2297,6 +2321,16 @@ int _where(
   if (fromArg != null && from == null) {
     _error('--from takes a file inside the project, and $fromArg is '
         'outside it.');
+    return 1;
+  }
+  // Read as a file, a folder's last name stood for a file in the folder
+  // above, and the directive was wrong in every file of it (#247).
+  if (from != null &&
+      (RegExp(r'[/\\]$').hasMatch(fromArg!) ||
+          FileSystemEntity.isDirectorySync('$currentPath/$from'))) {
+    _error('--from takes a file, and $fromArg is a folder. Name the file the '
+        'directive goes in; a new one works too '
+        '(${from.isEmpty ? '' : '$from/'}new.dart).');
     return 1;
   }
 
@@ -2768,12 +2802,15 @@ List<String>? _changedSince(String currentPath, String ref) {
 /// nothing, so `--move` left them broken and its cycles went unseen (#147).
 /// Files under the folders only `--report` reads keep their old place: an
 /// `example/` app is an entry point, not a library to report dead files in —
-/// unless the root pubspec's `workspace:` lists it among the [members] (#79).
+/// unless the root pubspec's `workspace:` lists it among the [members] (#79),
+/// or [apps] asks for it: `--deps` and `--where` name the app's own files,
+/// and its `package:` imports resolved to nothing there (#236).
 Map<String, String> _subPackages(
   String currentPath,
   Iterable<String> scanned,
-  List<String> members,
-) {
+  List<String> members, {
+  bool apps = false,
+}) {
   String relative(String dir) => files
       .toPosix(dir.replaceFirst(currentPath, ''))
       .replaceFirst(RegExp('^/'), '');
@@ -2795,7 +2832,7 @@ Map<String, String> _subPackages(
   final names = <String, String?>{};
   for (final path in scanned) {
     final top = relative(path).split('/').first;
-    if (files.reportDirectories.contains(top)) continue;
+    if (!apps && files.reportDirectories.contains(top)) continue;
     final owner = _owningPackage(currentPath, path, '', names);
     if (owner.root != currentPath) found[relative(owner.root)] = owner.name;
   }
@@ -3127,10 +3164,17 @@ int _move(
       '${dryRun ? ' (dry run — no files will be written)' : ''}');
   if (!dryRun) {
     final done = <(FileSystemEntity, String)>[];
+    // The folders made for each <to>, in the order made: a refusal removes
+    // them too, or a later move to one of them is refused as existing (#240).
+    final made = <Directory>[];
     for (final (from, to, folder) in moves) {
       final source = '$currentPath/$from';
       try {
         final target = File('$currentPath/$to');
+        made.addAll([
+          for (var dir = target.parent; !dir.existsSync(); dir = dir.parent)
+            dir,
+        ].reversed);
         target.parent.createSync(recursive: true);
         final entity = folder ? Directory(source) : File(source);
         done.add((entity.renameSync(target.path), source));
@@ -3138,6 +3182,9 @@ int _move(
         // The renames before it go back, so a refusal still moves nothing.
         for (final (entity, home) in done.reversed) {
           entity.renameSync(home);
+        }
+        for (final dir in made.reversed) {
+          if (dir.existsSync()) dir.deleteSync();
         }
         fail('could not move $from to $to: '
             '${e.osError?.message ?? e.message}');
