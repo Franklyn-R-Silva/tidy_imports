@@ -121,6 +121,13 @@ Run modes
       --feature-depth=<n>        With --report: how many folders under lib/
                                  make a feature (lib/src/ is looked through).
                                  Default 1; lib/features/<name>/ wants 2.
+      --where <uri-or-path>      The project file a package: URI names, with its
+                                 package; or, given a path, its package: URI.
+      --from <file>              With --where: read a relative URI as written
+                                 in <file>, or, given a path, print the import
+                                 <file> needs to reach it, relative or package:
+                                 as --relative-imports, --package-imports or
+                                 else the project's own imports decide.
       --move <from> <to>         Move the Dart file <from> to <to>, both paths
                                  from the project root, and rewrite every
                                  import, export and part that points at it,
@@ -128,6 +135,13 @@ Run modes
                                  sort the files it touched. Never writes over
                                  a file. With --dry-run (and --diff), it says
                                  what would change and writes nothing.
+      --deps <path>...           For each Dart file: the project files it
+                                 imports and the packages, the files that
+                                 import it, the tests that reach it at any
+                                 depth, and the cycle it is in. Paths from the
+                                 project root. Sorts nothing, writes nothing.
+      --depth=<n|all>            With --deps: how many steps it follows the
+                                 imports both ways. Default 1.
       --dry-run                  Report what would change; write nothing.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format
