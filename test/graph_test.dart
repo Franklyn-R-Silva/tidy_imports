@@ -803,6 +803,35 @@ void main() {
       );
     });
 
+    test('a URI no import can replace goes to unreachable (#278)', () {
+      final lost = <String>[];
+      List<String> rewrite(
+              List<String> lines, String file, Map<String, String> moves) =>
+          rewriteForMoves(lines,
+              file: file,
+              moves: moves,
+              packageName: 'app',
+              unreachable: lost.add);
+
+      // An importer under lib/ of a file moved out of every lib/.
+      expect(
+          rewrite(["import '../auth/token.dart';"], 'lib/billing/pay.dart',
+              {'lib/auth/token.dart': 'tool/token.dart'}),
+          ["import '../auth/token.dart';"]);
+      // A file moved under lib/, with a URI that climbs above the project.
+      expect(
+          rewrite(["import '../../b/test/shared.dart';"], 'test/x_test.dart',
+              {'test/x_test.dart': 'lib/x.dart'}),
+          ["import '../../b/test/shared.dart';"]);
+      expect(lost, ['tool/token.dart', '../b/test/shared.dart']);
+      // Already from lib/ to outside every lib/: the move adds nothing to it.
+      expect(
+          rewrite(["import '../tool/env.dart';"], 'lib/main.dart',
+              {'lib/main.dart': 'lib/app/main.dart'}),
+          ["import '../../tool/env.dart';"]);
+      expect(lost, hasLength(2));
+    });
+
     test('a folder moves a path under it that is not there yet (#280)', () {
       expect(
         rewriteForMoves(

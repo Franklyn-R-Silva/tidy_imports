@@ -900,12 +900,19 @@ List<String> rewriteForMove(
 /// is written once, from [file]'s new folder to its target's new path. A
 /// folder's path in [moves] moves every path under it, one that does not
 /// exist yet too: a `part` build_runner has not written (#280).
+///
+/// A URI that has to be re-aimed and that no URI can replace — from under
+/// `lib/` to a file outside every `lib/` — is left as written, and its new
+/// target goes to [unreachable] (#278). One that already went from `lib/` to
+/// outside every `lib/` is re-aimed by its relative path, as written before:
+/// the move adds nothing to it.
 List<String> rewriteForMoves(
   List<String> lines, {
   required String file,
   required Map<String, String> moves,
   required String packageName,
   Map<String, String> packages = const {},
+  void Function(String target)? unreachable,
 }) {
   final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
   String moved(String path) {
@@ -933,9 +940,13 @@ List<String> rewriteForMoves(
     if (target == was && at == file) return null;
 
     final rewritten = importUri(at, target,
-        packageName: packageName,
-        packages: packages,
-        package: uri.startsWith('package:'));
+            packageName: packageName,
+            packages: packages,
+            package: uri.startsWith('package:')) ??
+        (graph.libraryRoot(file) != null && graph.libraryRoot(was) == null
+            ? _relativePath(at, target)
+            : null);
+    if (rewritten == null) unreachable?.call(target);
     // Root-relative stays so while the target is in the file's own lib/.
     final lib = graph.libraryRoot(target);
     if (uri.startsWith('/') &&

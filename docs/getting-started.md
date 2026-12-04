@@ -185,12 +185,14 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   with a relative path from outside every `lib/`. From a file under `lib/`
   nothing reaches it: a relative path there climbs out of the package. So a
   move that would leave a file under `lib/` importing one outside every
-  `lib/` is refused.
+  `lib/` is refused, unless that import was there before the move.
 - The moved file's own relative URIs are rewritten so they still reach the
   same files from its new folder, `part` and `part of` included.
-- The moved file's parts in its own folder move with it, as a folder move
-  would take them: `part 'user.g.dart';` stays as it is, and build_runner
-  writes the next one beside it. A part not generated yet keeps its URI too.
+- The moved file's parts in its own folder move with it to a new folder, as
+  a folder move would take them: `part 'user.g.dart';` stays as it is, and
+  while the file keeps its name, build_runner writes the next one beside it.
+  A part not generated yet keeps its URI too. A rename in the same folder
+  leaves the parts where they are, and aims their `part of` at the new name.
 - The files it changed are then sorted with your usual options, unless the
   run would leave them alone (generated, ignored, outside the folders it
   sorts). No other file is touched.

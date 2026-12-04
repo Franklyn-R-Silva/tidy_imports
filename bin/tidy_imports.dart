@@ -3032,18 +3032,22 @@ int _move(
       !ignoreMatchers.any((m) => m.hasMatch('/$path'));
 
   // A file's parts in its folder go with it, as in a folder move (#279). One
-  // not generated yet only has its URI aimed at the new folder.
+  // not generated yet only has its URI aimed at the new folder. A rename in
+  // the same folder leaves them, and rewrites their part of.
+  final named = moves.length;
   final unbuilt = <String, String>{};
   // A copy: the loop adds to moves. Not [...moves], which crashes Dart 3.0.
   for (final (from, to, folder) in moves.toList()) {
-    if (folder) continue;
+    final dir = from.substring(0, from.lastIndexOf('/') + 1);
+    if (folder || to.startsWith(dir) && !to.contains('/', dir.length)) {
+      continue;
+    }
     final List<int> bytes;
     try {
       bytes = File('$currentPath/$from').readAsBytesSync();
     } on FileSystemException catch (e) {
       fail('could not read $from: ${e.osError?.message ?? e.message}');
     }
-    final dir = from.substring(0, from.lastIndexOf('/') + 1);
     for (final uri in sort
         .partUris(utf8.decode(bytes, allowMalformed: true).split('\n'))) {
       final part = resolveUri(uri,
@@ -3138,8 +3142,11 @@ int _move(
   // the text to write there.
   final changes =
       <String, ({String path, String mark, String before, String after})>{};
+  // From under lib/, no URI reaches a file outside every lib/ (#278).
+  final unreachable = <String>[];
   for (final entry in scanned.entries) {
     final path = relative(entry.key);
+    final at = dartMoves[path] ?? path;
     final List<int> bytes;
     try {
       bytes = entry.value.readAsBytesSync();
@@ -3156,9 +3163,11 @@ int _move(
           moves: rewrites,
           packageName: packageName,
           packages: packages,
+          unreachable: (target) => unreachable.add('after the move, $at would '
+              'import $target, which is outside every lib/, and no import '
+              'under lib/ reaches it.'),
         )
         .join('\n');
-    final at = dartMoves[path] ?? path;
     was[path] = sort.directiveUris(const LineSplitter().convert(before));
     will[at] = after == before
         ? was[path]!
@@ -3197,16 +3206,8 @@ int _move(
   String key(Iterable<String> group) => (group.toList()..sort()).join('\n');
   final cycles = {for (final group in before.cycles()) key(group)};
   final forbidden = {for (final (a, b) in before.forbidden(rules)) '$a\n$b'};
-  String moved(String path) => dartMoves[path] ?? path;
   final added = [
-    // No URI under lib/ reaches a file outside every lib/ (#278).
-    for (final MapEntry(key: a, value: targets) in before.edges.entries)
-      for (final b in targets)
-        if ((moved(a) != a || moved(b) != b) &&
-            after.libraryRoot(moved(a)) != null &&
-            after.libraryRoot(moved(b)) == null)
-          'after the move, ${moved(a)} would import ${moved(b)}, which is '
-              'outside every lib/, and no import under lib/ reaches it.',
+    ...unreachable,
     for (final group in after.cycles())
       if (!cycles.contains(key(group.map(old))))
         'after the move, ${[
@@ -3241,9 +3242,10 @@ int _move(
     }
   }
 
-  final what = moves.length == 1
-      ? '${moves.single.$1} to ${moves.single.$2}'
-      : _plural(moves.length, 'path');
+  // The pairs asked for: the parts that go along are listed below.
+  final what = named == 1
+      ? '${moves.first.$1} to ${moves.first.$2}'
+      : _plural(named, 'path');
   stdout.writeln('┏━━ Moving $what'
       '${dryRun ? ' (dry run — no files will be written)' : ''}');
   if (!dryRun) {
@@ -3346,7 +3348,7 @@ int _move(
       '${dryRun ? 'rewrite' : 'rewrote'} '
       '${_plural(rewritten.length, 'file')} that '
       '${rewritten.length == 1 ? 'points' : 'point'} at '
-      '${moves.length == 1 ? 'it' : 'them'}');
+      '${named == 1 ? 'it' : 'them'}');
   stdout.write(diffs);
 
   if (failed > 0) {

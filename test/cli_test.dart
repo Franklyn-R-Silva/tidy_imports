@@ -3300,6 +3300,20 @@ tidy_imports:
           result.stdout,
           contains(
               'Moved lib/shop/cart/item.g.dart to lib/checkout/item.g.dart'));
+      // The summary names the move asked for.
+      expect(
+          result.stdout,
+          contains('Moved lib/shop/cart/item.dart to lib/checkout/item.dart '
+              'and rewrote 0 files'));
+
+      // A rename in its folder leaves the part, and aims its part of.
+      final renamed =
+          run(['--move', 'lib/checkout/item.dart', 'lib/checkout/line.dart']);
+
+      expect(renamed.exitCode, 0, reason: '${renamed.stderr}');
+      expect(at('lib/checkout/line.dart').readAsStringSync(), item);
+      expect(at('lib/checkout/item.g.dart').readAsStringSync(),
+          generated.replaceFirst("'item.dart'", "'line.dart'"));
     });
 
     test('--dry-run writes nothing; --diff shows the rename', () {
