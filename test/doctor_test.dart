@@ -3,9 +3,9 @@ import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
 // Project imports:
-import 'package:tidy_imports/config.dart';
-import 'package:tidy_imports/config_edit.dart';
-import 'package:tidy_imports/doctor.dart';
+import 'package:tidy_imports/src/config.dart';
+import 'package:tidy_imports/src/config_edit.dart';
+import 'package:tidy_imports/src/doctor.dart';
 
 void main() {
   group('readLints', () {

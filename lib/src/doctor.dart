@@ -2,7 +2,7 @@
 import 'package:yaml/yaml.dart';
 
 // Project imports:
-import 'package:tidy_imports/config.dart';
+import 'package:tidy_imports/src/config.dart';
 
 /// The lint rules whose verdict depends on how imports are written — the
 /// ones this tool can agree with or fight.
