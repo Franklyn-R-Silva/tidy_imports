@@ -2617,6 +2617,27 @@ ignored_files:
       expect(rootSkip.readAsStringSync(), sorted,
           reason: 'a sub-package pattern says nothing about the root');
     });
+
+    test('its include_files match the path from the sub-package root (#324)',
+        () {
+      at('packages/core/tidy_imports.yaml', 'include_files:\n  - ^/tool/\n');
+      at('packages/core/lib/a.dart', grouped);
+      final tool = at('packages/core/tool/x.dart');
+      final rootTool = at('tool/x.dart');
+
+      final check = run(['--exit-if-changed']);
+      expect(check.exitCode, 1);
+      expect(
+          check.stdout, contains('Needs sorting: /packages/core/tool/x.dart'));
+      // A run narrowed to another file leaves it alone.
+      expect(run(['packages/core/lib/a.dart']).exitCode, 0);
+      expect(tool.readAsStringSync(), unsorted);
+
+      expect(run().exitCode, 0);
+      expect(tool.readAsStringSync(), grouped);
+      expect(rootTool.readAsStringSync(), unsorted,
+          reason: 'a sub-package pattern says nothing about the root');
+    });
   });
 
   test('a file that cannot be written is one error line, and the run goes on',

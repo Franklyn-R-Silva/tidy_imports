@@ -22,6 +22,10 @@ you type still win over both.
 - Its `ignored_files` match the path from **that package's** root
   (`/lib/skip.dart`), as they do when run inside it. The root's
   `ignored_files` still apply to every file.
+- Its `include_files` match the path from that package's root too
+  (`^/tool/`), and bring in its files that the root's walk leaves alone.
+  The run still has to reach one of the package's own files first, and
+  `--stdin` does not read them.
 - Its problems are reported like the root's, prefixed with the package
   (`Warning: packages/core: unknown option …`), and `--strict-config` refuses
   on them before anything is written. A run reads it only when it covers a

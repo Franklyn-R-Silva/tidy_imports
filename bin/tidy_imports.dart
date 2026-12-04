@@ -675,6 +675,14 @@ Future<void> main(List<String> args) async {
   // ones whose config is read and whose pubspec --sort-pubspec sorts (#74). A
   // narrowed run read and sorted every package's (#84).
   final seen = <String>{currentPath};
+  // Its include_files are matched from its root too, as a run inside it
+  // matches them, on what the run's patterns and the root's ignored_files
+  // leave (#324). shortcut: only for a package the walk already reached, and
+  // not under --stdin or for --move's new paths; read every sub-package's
+  // config up front if someone narrows a run to such a file.
+  final narrow =
+      files.filePatterns(currentPath, move ? const [] : argResults.rest);
+  final included = <String, File>{};
   for (final filePath in dartFiles.keys) {
     final root =
         _owningPackage(currentPath, filePath, packageName, packageNames).root;
@@ -693,7 +701,26 @@ Future<void> main(List<String> args) async {
     }
     sorters[root] = sorterFor(own);
     ownSortPubspec[root] = resolve('sort-pubspec', own.sortPubspec);
+    if (stdinPath != null || own.includeFiles.isEmpty) continue;
+    try {
+      files
+          .dartFiles(root, const [], includeFiles: own.includeFiles)
+          .forEach((path, file) {
+        final relative = files.toPosix(path.replaceFirst(currentPath, ''));
+        if ((narrow.isEmpty || narrow.any((m) => m.hasMatch(relative))) &&
+            !ignoreMatchers.any((m) => m.hasMatch(relative))) {
+          included[path] = file;
+        }
+      });
+    } on FormatException catch (e) {
+      _error('$where: ${e.message}');
+      exit(1);
+    } on FileSystemException catch (e) {
+      _error(_unlistable(currentPath, e));
+      exit(1);
+    }
   }
+  dartFiles.addAll(included);
   // Read from the sub-package's root, as a run inside it reads them; the
   // root's ignored_files have already applied to every file.
   dartFiles.removeWhere((filePath, _) {
