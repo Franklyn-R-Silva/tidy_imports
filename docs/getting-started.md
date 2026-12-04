@@ -253,7 +253,9 @@ dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.
   anything else is read as a URI.
 - The directive follows the rules `--move` follows. Inside the same `lib/` it
   is relative, or `package:` under `--package-imports` (the flag or
-  `package_imports: true`); `--relative-imports` asks for relative. With
+  `package_imports: true`); `--relative-imports` asks for relative. The
+  config is that of the package the `--from` file is in, as the sort reads
+  it for that file, so a sub-package's own config counts. With
   neither, it writes what the project already writes between those two
   folders, or else between any two files of one `lib/`; relative on a tie, as
   Effective Dart prefers. From outside that `lib/` (`test/`, another package)
