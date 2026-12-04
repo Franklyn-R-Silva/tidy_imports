@@ -5,7 +5,7 @@ option, every configuration key, and the reasoning behind the defaults.
 
 | Page | What it covers |
 |---|---|
-| [Getting started](getting-started.md) | Installing, running, choosing files, moving a file, what is on by default |
+| [Getting started](getting-started.md) | Installing, running, choosing files, moving a file, finding a file and its import, what is on by default |
 | [Configuration](configuration.md) | Every flag and every config key, the standalone file, config diagnostics |
 | [Shaping the output](output-shape.md) | The groups, custom tiers, exports, folder grouping, test doubles, notes above imports |
 | [Agreeing with your lints](lint-agreement.md) | `--doctor`, `--flat`, `--relative-imports`, `--package-imports`, `dart format` |

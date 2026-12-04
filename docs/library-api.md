@@ -66,6 +66,7 @@ sortImports(source.split('\n'), 'my_app',
 | `sortPubspec(String, {onUnsortable})` | The dependency sort, string in and string out. A section where an alias would land above its anchor keeps its order, and `onUnsortable` gets its name |
 | `directiveUris(lines)` | Every `import`, `export` and `part` URI, an indented one included — skipping anything inside a string or a `/* */` block |
 | `rewriteForMove(lines, file:, from:, to:, packageName:, {packages})` | `--move`: the file's lines with every URI that resolves to `from` aimed at `to` in the form it was written in, and — when `file` is `from` — its other URIs aimed from `to`'s folder |
+| `importUri(file, target, packageName:, {packages, package})` | The URI `file` writes to reach `target`, by the rule `--move` and `--where` follow: relative inside the same `lib/` (`package:` when `package` is true), `package:` into another `lib/`, relative to a file outside every `lib/` |
 | `declaresMain(lines)` | Whether the file declares a top-level `main()` |
 | `isGenerated(lines)` | Whether the file opens with build_runner's or mockito's generated-code header — the files the CLI leaves alone |
 
