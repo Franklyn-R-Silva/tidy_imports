@@ -388,8 +388,8 @@ brought in by [`include_files`](configuration.md#the-configuration-block) like
 `apps/mobile/`, or nested in a folder the run walks, like `src/server/` — is
 resolved: its `package:` imports are edges, its cycles are
 found and its `lib/src/` files can be reported dead. Inside it, its own name
-means its own `lib/`, even when another package, the root included, has the
-same name (a test fixture). An `example/` app is an
+means its own `lib/`, even when another package, the root or the package
+around it included, has the same name (a test fixture). An `example/` app is an
 entry point read whole, unless `workspace:` lists it. Its dependencies are not audited against
 its own `pubspec.yaml`, only left out of the root's; run `--report` inside it
 for that.
