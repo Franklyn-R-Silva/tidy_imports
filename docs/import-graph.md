@@ -148,7 +148,9 @@ number of importers. Never named: entry points (and so a library package's
 public files), files outside every feature, generated files, `ignored_files`,
 a barrel that only exports, and a file whose move would add an import a
 [`forbidden_imports`](#imports-a-rule-forbids) rule forbids. A part stays with
-its owner, which imports it from its own feature.
+its owner, which imports it from its own feature. A file that owns parts, such
+as a freezed or json_serializable model, is never named either: build_runner
+writes the parts next to it, and `--move` takes the file alone.
 
 A file that imports files of two or more other features, such as a router or
 a DI file, wires features together. It says nothing about where they belong,

@@ -1818,9 +1818,9 @@ typedef _Misplaced = ({
 /// files of two or more other features import (`shared`: the same path under
 /// [sharedFolder], when it is set). Only importers in the file's own `lib/`
 /// count, and the rule has to hold without those that import two or more
-/// other features. Left out: [roots], files out of
-/// [inScope], files outside every feature, generated files, a barrel that
-/// only exports, a move one of [rules] would newly forbid, and a file in one
+/// other features. Left out: [roots], files out of [inScope], files outside
+/// every feature, generated files, a barrel that only exports, a file that
+/// owns a part, a move one of [rules] would newly forbid, and a file in one
 /// of [cycles] with files of the folder it would move into. A part is left
 /// out too: its owner imports it from its own feature.
 List<_Misplaced> _misplaced(
@@ -1913,7 +1913,11 @@ List<_Misplaced> _misplaced(
     final lines = const LineSplitter().convert(utf8.decode(
         File('$currentPath/$path').readAsBytesSync(),
         allowMalformed: true));
-    if (sort.isGenerated(lines) || sort.onlyExports(lines)) continue;
+    if (sort.isGenerated(lines) ||
+        sort.onlyExports(lines) ||
+        sort.ownsParts(lines)) {
+      continue;
+    }
     // --move never writes over a file, so a target already there, or taken
     // by an earlier suggestion, gets no command (#246).
     final free = to != null &&

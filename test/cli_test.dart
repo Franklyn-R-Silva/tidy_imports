@@ -2016,6 +2016,37 @@ tidy_imports:
       ]);
     });
 
+    test('a file that owns parts is never named (#288)', () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
+          'tidy_imports:\n'
+          '  feature_depth: 2\n');
+      libFile('main.dart').writeAsStringSync(
+          "import 'features/checkout/pay.dart';\nvoid main() {}\n");
+      at('lib/features/checkout/pay.dart')
+          .writeAsStringSync("import '../cart/cart_item.dart';\n"
+              "import '../cart/promo.dart';\n");
+      // build_runner writes the parts next to the model, the freezed one not
+      // yet: a --move of the model alone breaks the build.
+      at('lib/features/cart/cart_item.dart').writeAsStringSync(
+          "part 'cart_item.freezed.dart';\n"
+          "part /* json */ 'cart_item.g.dart';\n"
+          'class CartItem {}\n');
+      at('lib/features/cart/cart_item.g.dart').writeAsStringSync(
+          '// GENERATED CODE - DO NOT MODIFY BY HAND\n'
+          "part of 'cart_item.dart';\n");
+      // A comment or a string that reads part owns nothing.
+      at('lib/features/cart/promo.dart').writeAsStringSync(
+          "// part 'promo.g.dart';\nconst p = \"part 'x.dart';\";\n");
+
+      final json = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect([
+        for (final file in json['misplaced'] as List) file['path'],
+      ], [
+        'lib/features/cart/promo.dart'
+      ]);
+    });
+
     group('forbidden_imports', () {
       void writeLayers({String to = '/data/'}) {
         File('${temp.path}/pubspec.yaml').writeAsStringSync('''
