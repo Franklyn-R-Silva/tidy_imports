@@ -2257,7 +2257,7 @@ int _deps(
   }
 
   final ownPackages = graph.packages.values.toSet();
-  final testFolders = _testFolders(graph);
+  final testFolders = _testFolders(graph.packages.keys);
   // Each file of a cycle with its group, built once: a search of the groups
   // per file, and of the group per line printed, was quadratic (#260).
   final cycleOf = {
@@ -2510,11 +2510,16 @@ int _map(
       .length;
 
   // The packages --where names, an example/ app's included (#259); the graph
-  // above leaves the app out, so the counts stay those of --report.
-  final ownPackages = {
+  // above leaves the app out, so the counts stay those of --report. One under
+  // a test folder is a fixture, data for the tests around it (#273).
+  final named = {
     '': packageName,
     ..._subPackages(currentPath, scanned.keys, members, apps: true),
-  }.entries.toList()
+  };
+  final fixtures = _testFolders(named.keys);
+  final ownPackages = named.entries
+      .where((package) => !fixtures.any('${package.key}/'.startsWith))
+      .toList()
     ..sort((a, b) => a.key.compareTo(b.key));
   // A main() under lib/, bin/ or hook/ of a package, and its library file: a
   // test or a tool script is an entry point --report walks from, not one to
@@ -2633,10 +2638,10 @@ int _map(
   return 0;
 }
 
-/// The `test/` and `integration_test/` folders of every package in [graph],
+/// The `test/` and `integration_test/` folders of the packages in [dirs],
 /// with a trailing `/`: where the tests `dart test` runs live.
-List<String> _testFolders(ImportGraph graph) => [
-      for (final dir in graph.packages.keys)
+List<String> _testFolders(Iterable<String> dirs) => [
+      for (final dir in dirs)
         for (final folder in const ['test', 'integration_test'])
           dir.isEmpty ? '$folder/' : '$dir/$folder/',
     ];
@@ -2709,7 +2714,7 @@ int _affected(
           packageName,
           packages: read.packages,
         );
-  final testFolders = _testFolders(graph);
+  final testFolders = _testFolders(graph.packages.keys);
   bool isTest(String file) =>
       file.endsWith('_test.dart') && testFolders.any(file.startsWith);
   final tests = read.directives.keys.where(isTest).toList()..sort();

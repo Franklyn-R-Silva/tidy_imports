@@ -4613,6 +4613,19 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
       expect(result.stdout, contains('Health: 1 cycle · 2 dead files · '));
     });
 
+    test('leaves out a package under a test folder, a fixture (#273)', () {
+      write('test/fixtures/app/pubspec.yaml', 'name: fx\n');
+      write('test/fixtures/app/lib/main.dart', 'void main() {}\n');
+
+      final result = run(['--map']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stdout,
+          contains('Packages: `demo` at `.`\n'
+              'Entry points: `lib/main.dart`\n'));
+    });
+
     for (final (args, error) in [
       (['--write', 'AGENTS.md'], '--write says where --map writes the map'),
       (['--map', '--exit-if-changed'], 'so it needs --write <file>'),

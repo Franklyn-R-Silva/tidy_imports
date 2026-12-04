@@ -631,8 +631,9 @@ Health: 0 cycles · 1 dead file · 0 forbidden imports. Run `dart run tidy_impor
 <!-- /tidy_imports:map -->
 ```
 
-- **Packages**: the root package and each sub-package or workspace member,
-  with its folder.
+- **Packages**: the root package and each sub-package, workspace member or
+  `example/` app, with its folder. A package under a `test/` folder is a
+  fixture, and is left out.
 - **Entry points**: each `main()` under a package's `lib/`, `bin/` or `hook/`,
   and its `lib/<package>.dart`.
 - **Features**: each [feature](#coupling-between-features) at `feature_depth`,
