@@ -3427,20 +3427,45 @@ final _tools = <String, _Tool>{
           if (_string(a, 'from') case final from?) '--from=$from',
         ],
   ),
+  'affected_tests': (
+    description: 'The tests that reach the changed files through the import '
+        'graph, each with the reason: the tests to run after a change. Give '
+        'the changed files, or "since" to read them from git. Writes nothing.',
+    properties: {
+      'files': _pathsSchema('The changed files, from the project root.'),
+      'since': {
+        'type': 'string',
+        'description': 'A git ref: the files changed since the commit it and '
+            'HEAD share, uncommitted and untracked ones included. Instead of '
+            '"files".',
+      },
+    },
+    required: [],
+    writes: false,
+    args: (a) => [
+          '--affected',
+          if (_string(a, 'since') case final since?) '--since=$since',
+          '--',
+          ..._strings(a, 'files'),
+        ],
+  ),
   'move_files': (
-    description: 'Move a Dart file and rewrite every import, export and part '
-        'that points at it, then sort the files it touched. Use it instead of '
-        'mv or git mv, which leave those imports broken. dry_run (the '
-        'default) writes nothing and returns the diff; call it again with '
-        'dry_run false to move.',
+    description: 'Move a Dart file or a folder and rewrite every import, '
+        'export and part that points at a moved file, then sort the files it '
+        'touched. Use it instead of mv or git mv, which leave those imports '
+        'broken. It refuses a move that adds an import cycle or breaks a '
+        'forbidden_imports rule. dry_run (the default) writes nothing and '
+        'returns the diff; call it again with dry_run false to move.',
     properties: {
       'from': {
         'type': 'string',
-        'description': 'The Dart file to move, from the project root.',
+        'description': 'The Dart file or the folder to move, from the project '
+            'root.',
       },
       'to': {
         'type': 'string',
-        'description': 'Where it goes, from the project root, ending in .dart.',
+        'description': 'Where it goes, from the project root: a .dart path '
+            'for a file, a folder path for a folder.',
       },
       'dry_run': {
         'type': 'boolean',
@@ -3510,20 +3535,26 @@ Future<void> _mcp() async {
       send(null, 'error', {'code': -32700, 'message': 'Parse error.'});
       continue;
     }
-    // An id is a string, a number or null. Any other is not echoed: one
-    // nested deep enough overflowed the stack writing it back.
+    // An id is a string or a number; MCP forbids null. Any other is not
+    // echoed: one nested deep enough overflowed the stack writing it back.
     final id = message is Map ? message['id'] : null;
-    final validId = id == null || id is String || id is num;
+    final validId = id is String || id is num;
+    // A response (a result or an error) to nothing we asked gets no answer.
+    if (message is Map &&
+        message['method'] == null &&
+        (message.containsKey('result') || message.containsKey('error'))) {
+      continue;
+    }
     if (message is! Map ||
-        !validId ||
-        message['method'] is! String && !message.containsKey('result')) {
+        message['jsonrpc'] != '2.0' ||
+        message['method'] is! String ||
+        message.containsKey('id') && !validId) {
       send(validId ? id : null, 'error',
           {'code': -32600, 'message': 'Invalid request.'});
       continue;
     }
-    // A notification (notifications/initialized among them) or a response:
-    // neither gets an answer.
-    if (!message.containsKey('id') || message['method'] is! String) continue;
+    // A notification, notifications/initialized among them, gets no answer.
+    if (!message.containsKey('id')) continue;
     final params = message['params'] is Map ? message['params'] as Map : {};
 
     final Object? result;
@@ -3531,10 +3562,10 @@ Future<void> _mcp() async {
       result = switch (message['method']) {
         'initialize' => {
             // The tools are the same in every version before the stateless
-            // one, so the client's is kept when it is one of them.
+            // one, so the client's is kept when it is one of them. 2025-03-26
+            // is not: it requires batches, which this server does not read.
             'protocolVersion': const [
               '2024-11-05',
-              '2025-03-26',
               '2025-06-18',
               '2025-11-25',
             ].contains(params['protocolVersion'])
@@ -3600,30 +3631,46 @@ Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
   if (arguments is! Map) {
     throw const FormatException('"arguments" must be an object.');
   }
-  final args = tool.args(arguments);
+  Map<String, Object> answer(String text, {required bool isError}) => {
+        'content': [
+          {'type': 'text', 'text': text},
+        ],
+        'isError': isError,
+      };
+  // A bad argument is the model's to fix, so it gets the sentence (MCP
+  // 2025-11-25, tool execution errors).
+  final List<String> args;
+  try {
+    args = tool.args(arguments);
+  } on FormatException catch (e) {
+    return answer(e.message, isError: true);
+  }
 
   // On the VM the script runs again under it; a compiled binary is the
   // program itself.
   final onVm = _dartExecutable() != 'dart';
-  final result = await Process.run(
-    Platform.resolvedExecutable,
-    [
-      if (onVm) ...[
-        ...Platform.executableArguments,
-        Platform.script.toFilePath()
+  final ProcessResult result;
+  try {
+    result = await Process.run(
+      Platform.resolvedExecutable,
+      [
+        if (onVm) ...[
+          ...Platform.executableArguments,
+          Platform.script.toFilePath()
+        ],
+        '--format=json',
+        ...args,
       ],
-      '--format=json',
-      ...args,
-    ],
-    stdoutEncoding: utf8,
-    stderrEncoding: utf8,
-  );
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+  } on ProcessException catch (e) {
+    // The program was replaced or removed under a long-running server, or
+    // the arguments are past what the system passes to a process.
+    return answer('could not run tidy_imports: ${e.message}', isError: true);
+  }
   stderr.write(result.stderr);
   final out = '${result.stdout}'.trim();
-  return {
-    'content': [
-      {'type': 'text', 'text': out.isEmpty ? '${result.stderr}'.trim() : out},
-    ],
-    'isError': result.exitCode != 0,
-  };
+  return answer(out.isEmpty ? '${result.stderr}'.trim() : out,
+      isError: result.exitCode != 0);
 }

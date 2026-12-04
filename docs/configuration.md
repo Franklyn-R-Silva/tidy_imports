@@ -80,7 +80,7 @@ Run modes — these describe one invocation and have no config key:
 | `--depth=<n\|all>` | With `--deps`: how many steps it follows imports and importers. Default `1`; `all` goes to the end |
 | `--affected <path>...` | [The tests a change reaches](import-graph.md#the-tests-a-change-reaches---affected), each with the reason, for the changed files given as paths from the project root. Writes nothing |
 | `--since=<git-ref>` | With `--affected`: read the changed files from git instead, everything since the commit `<git-ref>` and `HEAD` share, uncommitted and untracked files included |
-| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where` and `--move` as tools. Takes no other option |
+| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where`, `--affected` and `--move` as tools. Takes no other option |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |
 | `-v`, `--version` | Print the version |

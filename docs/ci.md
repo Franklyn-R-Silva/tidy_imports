@@ -278,14 +278,19 @@ fresh on every call:
 | `import_report` | `--report`, narrowed by `patterns` | no |
 | `file_deps` | `--deps` on `paths`, with `depth` | no |
 | `where` | `--where` on `query`, with `from` | no |
-| `move_files` | `--move` from `from` to `to`; `dry_run` is true unless set to false, and adds `--diff` | yes |
+| `affected_tests` | `--affected` on `files`, or `--since` the git ref `since` | no |
+| `move_files` | `--move` of a file or a folder from `from` to `to`; `dry_run` is true unless set to false, and adds `--diff` | yes |
 
 A tool that writes is marked `destructiveHint`, and one that only reads
 `readOnlyHint`, so the client can ask before a write. `isError` is true when
-the mode exits non-zero: an error, or a check that found an unsorted file.
-The server speaks JSON-RPC 2.0, one message per line, with the `initialize`
-handshake of MCP 2025-11-25 and the versions before it. Protocol messages are
-the whole of stdout; what the modes say on stderr goes to stderr.
+the mode exits non-zero (an error, or a check that found an unsorted file),
+when an argument has the wrong type, and when the program cannot be started
+again. The server speaks JSON-RPC 2.0, one message per line, with the
+`initialize` handshake of MCP 2024-11-05, 2025-06-18 and 2025-11-25. A client
+that asks for 2025-03-26, which requires JSON-RPC batches, is answered with
+2025-11-25. A message without `"jsonrpc": "2.0"`, a batch, or a request whose
+`id` is `null` is an `Invalid request` error. Protocol messages are the whole
+of stdout; what the modes say on stderr goes to stderr.
 
 ## pre-commit
 

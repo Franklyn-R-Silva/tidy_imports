@@ -163,9 +163,10 @@ Run modes
                                  <git-ref> and HEAD share, the working tree
                                  and new files included.
       --mcp                      Serve the sort, the check, --report, --deps,
-                                 --where and --move as MCP tools on stdin and
-                                 stdout, for an AI agent. Each tool answers
-                                 with its mode's --format=json document.
+                                 --where, --affected and --move as MCP tools
+                                 on stdin and stdout, for an AI agent. Each
+                                 tool answers with its mode's --format=json
+                                 document.
       --dry-run                  Report what would change; write nothing.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format

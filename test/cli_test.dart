@@ -2693,7 +2693,7 @@ ignored_files:
 
     test('lists the tools and answers each with its mode\'s document',
         () async {
-      final [init, list, check, report, deps, where, move, sort] =
+      final [init, list, check, report, deps, where, affected, move, sort] =
           await session([
         {
           'jsonrpc': '2.0',
@@ -2713,6 +2713,9 @@ ignored_files:
           'paths': ['lib/z.dart']
         }),
         call(6, 'where', {'query': 'package:demo/z.dart'}),
+        call(9, 'affected_tests', {
+          'files': ['lib/z.dart']
+        }),
         call(7, 'move_files', {'from': 'lib/z.dart', 'to': 'lib/core/z.dart'}),
         call(8, 'sort_imports', {}),
       ]);
@@ -2732,6 +2735,7 @@ ignored_files:
         'import_report',
         'file_deps',
         'where',
+        'affected_tests',
         'move_files',
       ]);
       expect(tools['move_files']['annotations'],
@@ -2749,6 +2753,8 @@ ignored_files:
       expect((document(deps)['deps'] as List).single['tests'],
           ['test/z_test.dart']);
       expect((document(where)['where'] as Map)['path'], 'lib/z.dart');
+      expect((document(affected)['affected'] as List).single['path'],
+          'test/z_test.dart');
 
       // A dry run unless told otherwise: the diff, and nothing moved.
       expect((move['result'] as Map)['isError'], false);
@@ -2774,15 +2780,60 @@ ignored_files:
         [0xff, 0x0a],
         '{"jsonrpc":"2.0","id":$deep,"method":"ping"}',
         '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":$deep}}',
+        // JSON-RPC 2.0 alone, and MCP forbids a null id.
+        {'jsonrpc': '1.0', 'id': 7, 'method': 'ping'},
+        {'id': 8, 'method': 'ping'},
+        {'jsonrpc': '2.0', 'id': null, 'method': 'ping'},
+        // A batch, which only 2025-03-26 requires, and that version is
+        // answered with one that has none.
+        [
+          {'jsonrpc': '2.0', 'id': 11, 'method': 'ping'},
+          {'jsonrpc': '2.0', 'id': 12, 'method': 'ping'},
+        ],
+        {
+          'jsonrpc': '2.0',
+          'id': 9,
+          'method': 'initialize',
+          'params': {'protocolVersion': '2025-03-26'},
+        },
+        // A client's error response gets no answer.
+        {
+          'jsonrpc': '2.0',
+          'id': 13,
+          'error': {'code': 1, 'message': 'x'},
+        },
+        // Past what the system passes to a process: it cannot start.
+        call(10, 'sort_imports', {
+          'files': ['x' * 2500000]
+        }),
         {'jsonrpc': '2.0', 'id': 5, 'method': 'ping'},
       ]);
 
-      expect([for (final a in answers) (a['error'] as Map?)?['code']],
-          [-32700, -32601, -32602, -32602, null, -32700, -32600, -32602, null]);
-      expect(answers.first['id'], isNull);
-      expect(answers[6]['id'], isNull);
+      expect([
+        for (final a in answers) (a['error'] as Map?)?['code']
+      ], [
+        -32700, -32601, -32602, null, null, -32700, -32600, -32602, //
+        -32600, -32600, -32600, -32600, null, null, null,
+      ]);
+      expect([
+        for (final a in answers) a['id']
+      ], [
+        null, 1, 2, 3, 4, null, null, 6, //
+        7, 8, null, null, 9, 10, 5,
+      ]);
+      // A bad argument is the model's to fix: a result it reads.
+      expect(answers[3]['result'], {
+        'content': [
+          {'type': 'text', 'text': '"paths" must be a list of strings.'}
+        ],
+        'isError': true,
+      });
       expect(document(answers[4])['changed'], isEmpty);
       expect(libFile('main.dart').readAsStringSync(), unsorted);
+      expect((answers[12]['result'] as Map)['protocolVersion'], '2025-11-25');
+      final failed = answers[13]['result'] as Map;
+      expect(failed['isError'], true);
+      expect(failed['content'][0]['text'], startsWith('could not run'));
       expect(answers.last['result'], isEmpty);
     });
 

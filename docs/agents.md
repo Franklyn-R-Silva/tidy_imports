@@ -42,6 +42,20 @@ Paste it into the instructions file, under its own heading:
 Every path is from the folder that holds `pubspec.yaml`, where the commands
 run.
 
+## As MCP tools
+
+An agent that speaks the Model Context Protocol can call tidy_imports as
+tools instead of through a shell: `sort_imports`, `check_imports`,
+`import_report`, `file_deps`, `where`, `affected_tests` and `move_files`.
+In Claude Code:
+
+```sh
+claude mcp add tidy_imports -- dart run tidy_imports --mcp
+```
+
+The other clients, and what each tool runs, are in
+[an MCP server](ci.md#an-mcp-server---mcp).
+
 ## Sort every file the agent writes
 
 A hook runs a command after each tool call, so the agent never has to
