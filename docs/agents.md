@@ -33,8 +33,10 @@ Paste it into the instructions file, under its own heading:
 - To see what a Dart file imports and what imports it, run
   `dart run tidy_imports --deps <file>`. Do not grep for it.
 - To run the tests your change reaches, run
-  `dart run tidy_imports --affected <the files you changed> --format=paths | xargs -r dart test`
-  (`flutter test` in a Flutter app).
+  `dart run tidy_imports --affected --since=HEAD --format=paths | xargs -r dart test`
+  (`flutter test` in a Flutter app). `--since=HEAD` reads your changes from
+  git, moved and deleted files included; a list of paths cannot name a file
+  that is gone, and then no test runs.
 - To write an import of a project file, run
   `dart run tidy_imports --where <file> --from <the file you are editing>` and
   use the line it prints.
@@ -65,7 +67,22 @@ In Claude Code:
 claude mcp add tidy_imports -- dart run tidy_imports --mcp
 ```
 
-The other clients, and what each tool runs, are in
+In VS Code, put it in `.vscode/mcp.json`. Its key is `servers`, not the
+`mcpServers` of Cursor and Claude Code, and each server needs a `type`:
+
+```json
+{
+  "servers": {
+    "tidy_imports": {
+      "type": "stdio",
+      "command": "dart",
+      "args": ["run", "tidy_imports", "--mcp"]
+    }
+  }
+}
+```
+
+The `mcpServers` form, and what each tool runs, are in
 [an MCP server](ci.md#an-mcp-server---mcp).
 
 ## Sort every file the agent writes

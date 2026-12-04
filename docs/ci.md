@@ -267,9 +267,12 @@ claude mcp add tidy_imports -- dart run tidy_imports --mcp
 ```
 
 The second form is the `mcpServers` file of Cursor (`.cursor/mcp.json`) and
-most other clients. Each tool runs the matching mode with `--format=json`
-and answers with its JSON document, so it reads the config and the files
-fresh on every call:
+Claude Code (`.mcp.json` at the project root). VS Code's `.vscode/mcp.json`
+names the key `servers` and wants `"type": "stdio"`:
+[its snippet](agents.md#as-mcp-tools) is with the agent docs.
+
+Each tool runs the matching mode with `--format=json` and answers with its
+JSON document, so it reads the config and the files fresh on every call:
 
 | Tool | Runs | Writes |
 |---|---|---|
@@ -290,11 +293,11 @@ A tool that writes is marked `destructiveHint`, and one that only reads
 `readOnlyHint`, so the client can ask before a write. Each input schema has
 `additionalProperties: false`, and an argument a tool does not take is an
 error that names it, never dropped. So is a string that holds a NUL
-character, which the system would cut short. `isError` is true when
-the tool failed: the document's `errors` is not empty, an argument is wrong,
-or the program cannot be started again. A check that finds an unsorted file
-did not fail: its document has `ok: false`, the file in `changed`, and
-`isError` is false. The server speaks JSON-RPC 2.0, one message per line, with the
+character, which the system would cut short. `isError` is true when the
+tool failed: the document's `errors` is not empty, an argument is wrong, or
+the program cannot be started again. A check that finds an unsorted file did
+not fail: its document has `ok: false`, the file in `changed`, and `isError`
+is false. The server speaks JSON-RPC 2.0, one message per line, with the
 `initialize` handshake of MCP 2024-11-05, 2025-06-18 and 2025-11-25. A client
 that asks for 2025-03-26, which requires JSON-RPC batches, is answered with
 2025-11-25. A message without `"jsonrpc": "2.0"`, a batch, or a request whose
