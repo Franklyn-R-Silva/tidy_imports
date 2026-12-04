@@ -69,11 +69,13 @@ Run modes — these describe one invocation and have no config key:
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
 | `--apply` | With `--doctor`: write the keys it suggests |
 | `--report` | [Read the import graph](import-graph.md). Writes nothing |
-| `--format=<text\|mermaid\|dot\|json\|sarif\|github>` | With `--report`: the output format, `github` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request). With any other run but `--stdin`: `json` prints [one JSON document](ci.md#json-for-scripts-and-agents) instead of the text |
+| `--format=<text\|mermaid\|dot\|json\|sarif\|github\|paths>` | With `--report`: the output format, `github` and `paths` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request). With `--affected`: `paths` prints one test per line. With any other run but `--stdin`: `json` prints [one JSON document](ci.md#json-for-scripts-and-agents) instead of the text |
 | `--stdin=<path>` | Read the file at `<path>` from stdin, write it sorted to stdout, write nothing to disk — [for format on save](editors.md#format-on-save) |
 | `--move <from> <to>` | [Move a Dart file](getting-started.md#moving-a-file) and rewrite every import, export and part that points at it, then sort the files it touched. With `--dry-run` (and `--diff`), write nothing |
 | `--deps <path>...` | [One file's neighbourhood](import-graph.md#one-file---deps): the project files and packages it imports, the files that import it, the tests that reach it and its cycle. Writes nothing |
 | `--depth=<n\|all>` | With `--deps`: how many steps it follows imports and importers. Default `1`; `all` goes to the end |
+| `--affected <path>...` | [The tests a change reaches](import-graph.md#the-tests-a-change-reaches---affected), each with the reason, for the changed files given as paths from the project root. Writes nothing |
+| `--since=<git-ref>` | With `--affected`: read the changed files from git instead, everything since the commit `<git-ref>` and `HEAD` share, uncommitted and untracked files included |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |
 | `-v`, `--version` | Print the version |
