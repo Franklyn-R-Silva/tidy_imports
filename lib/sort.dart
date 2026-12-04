@@ -889,7 +889,9 @@ List<String> rewriteForMove(
 
 /// [rewriteForMove] for files that move together (`--moves`, a folder):
 /// [moves] maps each one's path to its new one, so a URI between two of them
-/// is written once, from [file]'s new folder to its target's new path.
+/// is written once, from [file]'s new folder to its target's new path. A
+/// folder's path in [moves] moves every path under it, one that does not
+/// exist yet too: a `part` build_runner has not written (#280).
 List<String> rewriteForMoves(
   List<String> lines, {
   required String file,
@@ -898,7 +900,19 @@ List<String> rewriteForMoves(
   Map<String, String> packages = const {},
 }) {
   final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
-  final at = moves[file] ?? file;
+  String moved(String path) {
+    if (moves[path] case final to?) return to;
+    for (var cut = path.lastIndexOf('/');
+        cut > 0;
+        cut = path.lastIndexOf('/', cut - 1)) {
+      if (moves[path.substring(0, cut)] case final to?) {
+        return '$to${path.substring(cut)}';
+      }
+    }
+    return path;
+  }
+
+  final at = moved(file);
 
   String? retarget(String uri) {
     // A conditional import's `== 'true'` is quoted too, and is not a path.
@@ -907,7 +921,7 @@ List<String> rewriteForMoves(
             from: file, packageName: packageName, packages: packages) ??
         (at != file ? _climbing(file, uri) : null);
     if (was == null) return null;
-    final target = moves[was] ?? was;
+    final target = moved(was);
     if (target == was && at == file) return null;
 
     final rewritten = importUri(at, target,

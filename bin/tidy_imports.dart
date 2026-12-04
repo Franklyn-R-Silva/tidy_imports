@@ -3079,6 +3079,12 @@ int _move(
       fail(_unlistable(currentPath, e));
     }
   }
+  // A folder maps a path under it that is not there yet, an unbuilt part.
+  final rewrites = {
+    ...dartMoves,
+    for (final (from, to, folder) in moves)
+      if (folder) from: to,
+  };
   for (final to in dartMoves.values) {
     if (!files.reaches(currentPath, to)) {
       fail('$to goes through a link, a hidden folder or a package\'s build/, '
@@ -3108,7 +3114,7 @@ int _move(
         .rewriteForMoves(
           before.split('\n'),
           file: path,
-          moves: dartMoves,
+          moves: rewrites,
           packageName: packageName,
           packages: packages,
         )

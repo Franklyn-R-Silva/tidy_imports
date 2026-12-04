@@ -802,6 +802,30 @@ void main() {
         ["import 'fakes/user.dart';"],
       );
     });
+
+    test('a folder moves a path under it that is not there yet (#280)', () {
+      expect(
+        rewriteForMoves(
+            [
+              "import '../core/json.dart';",
+              "part 'user.g.dart';",
+            ],
+            file: 'lib/auth/user.dart',
+            moves: {
+              'lib/auth/user.dart': 'lib/account/user.dart',
+              'lib/auth': 'lib/account',
+            },
+            packageName: 'app'),
+        ["import '../core/json.dart';", "part 'user.g.dart';"],
+      );
+      expect(
+        rewriteForMoves(["import 'auth/deep/gone.dart';"],
+            file: 'lib/main.dart',
+            moves: {'lib/auth': 'lib/account'},
+            packageName: 'app'),
+        ["import 'account/deep/gone.dart';"],
+      );
+    });
   });
 
   group('metrics', () {

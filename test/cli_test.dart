@@ -3377,6 +3377,8 @@ tidy_imports:
           "import '../../core/json.dart';\nimport 'widgets/button.dart';\n");
       at('lib/features/auth/widgets/button.dart', "import '../user.dart';\n");
       at('lib/features/auth/logo.png', 'png');
+      // Its part is not generated yet, and build_runner writes it beside it.
+      at('lib/features/auth/model.dart', "part 'model.g.dart';\n");
       at('lib/core/json.dart', 'class Json {}\n');
       at('lib/home.dart', "import 'features/auth/widgets/button.dart';\n");
 
@@ -3410,6 +3412,8 @@ tidy_imports:
           "import 'widgets/button.dart';\n");
       expect(at('lib/features/account/widgets/button.dart').readAsStringSync(),
           "// Project imports:\nimport '../user.dart';\n");
+      expect(at('lib/features/account/model.dart').readAsStringSync(),
+          "part 'model.g.dart';\n");
       expect(at('lib/home.dart').readAsStringSync(),
           "// Project imports:\nimport 'features/account/widgets/button.dart';\n");
       expect(

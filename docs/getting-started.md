@@ -204,7 +204,9 @@ dart run tidy_imports --move lib/features/auth lib/features/account
 ```
 
 Every file in the folder moves, its subfolders, assets and generated files
-too, and every Dart file in it is rewritten as one moved file is. `<to>` must
+too, and every Dart file in it is rewritten as one moved file is. A URI to a
+path under the folder that does not exist yet, such as a `part` build_runner
+has not generated, points under `<to>` too. `<to>` must
 not exist and cannot be inside `<from>`. A folder that holds a `pubspec.yaml`
 is a package and is not moved, nor is one that holds no Dart file the run
 walks. Under `--diff` every file in the folder shows up as a git rename.
