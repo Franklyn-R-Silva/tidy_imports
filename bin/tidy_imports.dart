@@ -3126,10 +3126,17 @@ int _move(
       '${dryRun ? ' (dry run — no files will be written)' : ''}');
   if (!dryRun) {
     final done = <(FileSystemEntity, String)>[];
+    // The folders made for each <to>, in the order made: a refusal removes
+    // them too, or a later move to one of them is refused as existing (#240).
+    final made = <Directory>[];
     for (final (from, to, folder) in moves) {
       final source = '$currentPath/$from';
       try {
         final target = File('$currentPath/$to');
+        made.addAll([
+          for (var dir = target.parent; !dir.existsSync(); dir = dir.parent)
+            dir,
+        ].reversed);
         target.parent.createSync(recursive: true);
         final entity = folder ? Directory(source) : File(source);
         done.add((entity.renameSync(target.path), source));
@@ -3137,6 +3144,9 @@ int _move(
         // The renames before it go back, so a refusal still moves nothing.
         for (final (entity, home) in done.reversed) {
           entity.renameSync(home);
+        }
+        for (final dir in made.reversed) {
+          if (dir.existsSync()) dir.deleteSync();
         }
         fail('could not move $from to $to: '
             '${e.osError?.message ?? e.message}');
