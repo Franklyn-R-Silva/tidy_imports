@@ -165,8 +165,9 @@ Run modes
       --map                      Print a short Markdown map of the project:
                                  packages, entry points, features, the most
                                  imported files, forbidden_imports rules and
-                                 the count of --report's findings. For people
-                                 and AI agents new to the code.
+                                 how many cycles, dead files and forbidden
+                                 imports --report finds. For people and AI
+                                 agents new to the code.
       --write <file>             With --map: put the map between its marker
                                  lines in <file>, or at its end. With
                                  --exit-if-changed, exit 1 instead when that
