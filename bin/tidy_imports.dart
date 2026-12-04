@@ -3684,7 +3684,9 @@ final _tools = <String, _Tool>{
   'sort_imports': (
     description: 'Sort the imports of the given Dart files, or of the whole '
         'project when none is given, and write them. Returns the JSON '
-        'document of the run: the files changed, the warnings and the errors.',
+        'document of the run: the files changed, the warnings and the errors. '
+        '"files" holds regular expressions on the path (a path is one too); '
+        'a tool that takes plain paths names them "paths".',
     properties: {
       'files': _pathsSchema('Dart files or regular expressions, from the '
           'project root. None sorts the whole project.'),
@@ -3697,7 +3699,8 @@ final _tools = <String, _Tool>{
     description: 'Check that the imports of the given Dart files, or of the '
         'whole project, are sorted, and write nothing. Returns the JSON '
         'document of --exit-if-changed --diff: each file that needs sorting, '
-        'with its diff. isError is true when one does.',
+        'with its diff. isError is true when one does. "files" holds regular '
+        'expressions on the path, as in sort_imports.',
     properties: {
       'files': _pathsSchema('Dart files or regular expressions, from the '
           'project root. None checks the whole project.'),
@@ -3725,7 +3728,8 @@ final _tools = <String, _Tool>{
     description: 'For each Dart file: the project files and packages it '
         'imports, the files that import it, the tests that reach it at any '
         'depth, and the import cycle it is in. Use it before changing or '
-        'deleting a file. Writes nothing.',
+        'deleting a file. Writes nothing. "paths" holds plain paths, not '
+        'regular expressions.',
     properties: {
       'paths': _pathsSchema('Dart files, from the project root.'),
       'depth': {
@@ -3790,14 +3794,15 @@ final _tools = <String, _Tool>{
   'affected_tests': (
     description: 'The tests that reach the changed files through the import '
         'graph, each with the reason: the tests to run after a change. Give '
-        'the changed files, or "since" to read them from git. Writes nothing.',
+        'the changed paths, or "since" to read them from git. Writes nothing. '
+        '"paths" holds plain paths, not regular expressions.',
     properties: {
-      'files': _pathsSchema('The changed files, from the project root.'),
+      'paths': _pathsSchema('The changed files, from the project root.'),
       'since': {
         'type': 'string',
         'description': 'A git ref: the files changed since the commit it and '
             'HEAD share, uncommitted and untracked ones included. Instead of '
-            '"files".',
+            '"paths".',
       },
     },
     required: [],
@@ -3806,7 +3811,7 @@ final _tools = <String, _Tool>{
           '--affected',
           if (_string(a, 'since') case final since?) '--since=$since',
           '--',
-          ..._strings(a, 'files'),
+          ..._strings(a, 'paths'),
         ],
   ),
   'move_files': (

@@ -2785,8 +2785,9 @@ ignored_files:
         }),
         call(6, 'where', {'query': 'package:demo/z.dart'}),
         call(11, 'project_map', {}),
+        // Plain paths are "paths", as in file_deps; "files" are patterns.
         call(9, 'affected_tests', {
-          'files': ['lib/z.dart']
+          'paths': ['lib/z.dart']
         }),
         call(12, 'affected_tests', {'since': '--output=out.txt'}),
         call(13, 'file_deps', {
