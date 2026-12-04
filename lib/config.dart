@@ -394,9 +394,14 @@ class TidyConfig {
           blank: 'matches every file'),
       ignoredDependencies: _readStrings(config, 'ignored_dependencies', issues),
       featureDepth: _readFeatureDepth(config, issues),
-      sharedFolder:
+      // A path from the project root: `/lib/core`, written the way
+      // ignored_files is, made every suggestion an absolute path.
+      sharedFolder: switch (
           _readTyped<String>(config, 'shared_folder', 'a folder path', issues)
-              ?.replaceFirst(RegExp(r'/+$'), ''),
+              ?.replaceAll(RegExp(r'^/+|/+$'), '')) {
+        '' => null,
+        final folder => folder,
+      },
       forbiddenImports: _readForbiddenImports(config, issues),
       groupProjectByFolderDepth: _readFolderDepth(config, issues),
       issues: issues,
