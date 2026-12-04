@@ -2285,9 +2285,7 @@ int _deps(
         for (final uri in directives[file]!)
           if (uri.startsWith('package:'))
             uri.substring('package:'.length).split('/').first,
-    }
-        .where((name) => !ownPackages.contains(name))
-        .toList()
+    }.where((name) => !ownPackages.contains(name)).toList()
       ..sort();
     final cycle = cycleOf[path];
 
@@ -2314,7 +2312,8 @@ int _deps(
       }
     }
 
-    section('imports', [...imports, for (final name in packages) 'package:$name']);
+    section(
+        'imports', [...imports, for (final name in packages) 'package:$name']);
     section('imported by', importedBy);
     section('tests that reach it', tests);
   }

@@ -4136,8 +4136,8 @@ lib/core/session.dart
     });
 
     test('a package: URI names its file, as for --where (#266)', () {
-      final result = run(
-          ['--deps', 'package:demo/core/session.dart', '--format=json']);
+      final result =
+          run(['--deps', 'package:demo/core/session.dart', '--format=json']);
 
       expect(result.exitCode, 0, reason: '${result.stderr}');
       final json = jsonDecode(result.stdout as String) as Map;
@@ -4547,8 +4547,7 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
     });
 
     test('the JSON names the --write file from the project root (#275)', () {
-      final result =
-          run(['--map', '--write', './AGENTS.md', '--format=json']);
+      final result = run(['--map', '--write', './AGENTS.md', '--format=json']);
 
       expect(result.exitCode, 0, reason: '${result.stderr}');
       expect((jsonDecode(result.stdout as String) as Map)['changed'], [
