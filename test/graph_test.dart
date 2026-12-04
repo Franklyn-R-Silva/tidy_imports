@@ -537,6 +537,24 @@ void main() {
       );
     });
 
+    test('rewrites a directive on the line a /* */ closes on (#197)', () {
+      final lines = [
+        "/* it's legacy",
+        " * 'user.dart' /* nested */",
+        "*/ import 'user.dart'; // 'user.dart'",
+        '/*',
+        "*/ part of 'user.dart';",
+      ];
+      expect(move(lines, file: 'lib/auth/login.dart'), [
+        "/* it's legacy",
+        " * 'user.dart' /* nested */",
+        "*/ import '../core/user.dart'; // 'user.dart'",
+        '/*',
+        "*/ part of '../core/user.dart';",
+      ]);
+      expect(directiveUris(lines), ['user.dart']);
+    });
+
     test('a file outside lib/ reaches lib/ by package:, never ../lib/ (#145)',
         () {
       expect(
