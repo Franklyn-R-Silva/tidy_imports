@@ -3092,6 +3092,7 @@ tidy_imports:
         (['--moves', 'overlap.txt'], 'lib/domain/user.dart is inside'),
         (['--moves', 'bad.txt'], 'bad.txt:2 holds 3 paths'),
         (['--moves', 'bad.txt', 'lib/a.dart'], 'take a path argument'),
+        (['--moves', 'bad.txt', '--affected'], 'not take --affected'),
         (
           ['--move', 'lib/shared/dto.dart', 'lib/data/dto.dart'],
           'lib/domain/user.dart → lib/data/dto.dart would break a '
@@ -3663,6 +3664,275 @@ lib/core/session.dart
         expect(result.stderr, contains(error));
       });
     }
+  });
+
+  group('--affected (#141)', () {
+    void write(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    // login_test reaches session through a helper and login; main_test
+    // reaches login through main; other_test reaches nothing.
+    setUp(() {
+      write('lib/core/session.dart', "import 'api_client.dart';\n");
+      write('lib/core/api_client.dart', "import 'dart:io';\n");
+      write('lib/features/auth/login.dart',
+          "import '../../core/session.dart';\n");
+      write('lib/main.dart',
+          "import 'features/auth/login.dart';\nvoid main() {}\n");
+      write('test/core/session_test.dart',
+          "import 'package:demo/core/session.dart';\n");
+      write('test/helpers/fakes.dart',
+          "import 'package:demo/features/auth/login.dart';\n");
+      write('test/auth/login_test.dart', "import '../helpers/fakes.dart';\n");
+      write('test/main_test.dart', "import 'package:demo/main.dart';\n");
+      write('test/other_test.dart', '');
+    });
+
+    List<Object?> affected(List<String> args) {
+      final result = run(['--affected', ...args, '--format=json']);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      return (jsonDecode(result.stdout as String) as Map)['affected'] as List;
+    }
+
+    test('names the tests that reach the changed files, and why', () {
+      final result =
+          run(['--affected', 'lib/core/session.dart', 'test/main_test.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, '''
+2 changed files → 3 of 4 tests
+  test/auth/login_test.dart    → test/helpers/fakes.dart → lib/features/auth/login.dart → lib/core/session.dart
+  test/core/session_test.dart  imports lib/core/session.dart
+  test/main_test.dart          changed
+''');
+    });
+
+    test('--format=paths prints one test per line, and nothing for none', () {
+      final some =
+          run(['--affected', 'lib/core/session.dart', '--format=paths']);
+      expect(
+          some.stdout,
+          'test/auth/login_test.dart\n'
+          'test/core/session_test.dart\n'
+          'test/main_test.dart\n');
+
+      write('lib/unused.dart', '');
+      for (final format in ['text', 'paths']) {
+        final none = run(['--affected', 'lib/unused.dart', '--format=$format']);
+        expect(none.exitCode, 0, reason: '${none.stderr}');
+        expect(none.stdout, isEmpty, reason: format);
+      }
+    });
+
+    test('answers in the --format=json envelope', () {
+      final result =
+          run(['--affected', 'lib/core/api_client.dart', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect(json['mode'], 'affected');
+      expect(json['ok'], true);
+      expect(json['changed'], isEmpty);
+      expect(json.containsKey('unchanged'), isFalse);
+      expect(json['affected'], [
+        {
+          'path': 'test/auth/login_test.dart',
+          'because': 'lib/core/api_client.dart',
+          'through': [
+            'test/helpers/fakes.dart',
+            'lib/features/auth/login.dart',
+            'lib/core/session.dart',
+          ],
+        },
+        {
+          'path': 'test/core/session_test.dart',
+          'because': 'lib/core/api_client.dart',
+          'through': ['lib/core/session.dart'],
+        },
+        {
+          'path': 'test/main_test.dart',
+          'because': 'lib/core/api_client.dart',
+          'through': [
+            'lib/main.dart',
+            'lib/features/auth/login.dart',
+            'lib/core/session.dart',
+          ],
+        },
+      ]);
+    });
+
+    test('what imports cannot trace selects every test it may reach', () {
+      // flutter test loads the config without an import.
+      write('lib/theme.dart', '');
+      write('test/flutter_test_config.dart',
+          "import 'package:demo/theme.dart';\n");
+      write('test/other_test.dart', "import 'package:demo/theme.dart';\n");
+      write('test/helpers/unused.dart', '');
+      write('packages/core/pubspec.yaml', 'name: core\n');
+      write('packages/core/lib/core.dart', '');
+      write('packages/core/test/core_test.dart',
+          "import 'package:core/core.dart';\n");
+      write('packages/core/assets/logo.svg', '');
+
+      final viaConfig = {
+        'because': 'test/flutter_test_config.dart',
+        'through': null,
+      };
+      expect(affected(['lib/theme.dart']), [
+        {'path': 'test/auth/login_test.dart', ...viaConfig},
+        {'path': 'test/core/session_test.dart', ...viaConfig},
+        {'path': 'test/main_test.dart', ...viaConfig},
+        {
+          'path': 'test/other_test.dart',
+          'because': 'lib/theme.dart',
+          'through': <String>[],
+        },
+      ]);
+      expect(affected(['packages/core/assets/logo.svg']), [
+        {
+          'path': 'packages/core/test/core_test.dart',
+          'because': 'packages/core/assets/logo.svg',
+          'through': null,
+        },
+      ]);
+      expect([
+        for (final entry in affected(['test/helpers/unused.dart']))
+          (entry as Map)['path'],
+      ], [
+        'test/auth/login_test.dart',
+        'test/core/session_test.dart',
+        'test/main_test.dart',
+        'test/other_test.dart',
+      ]);
+
+      final result = run(['--affected', 'pubspec.yaml']);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, startsWith('1 changed file → 5 of 5 tests\n'));
+      expect(
+          result.stdout,
+          contains('  test/main_test.dart                '
+              'pubspec.yaml is not Dart: every test of its package\n'));
+    });
+
+    test('a package under a test folder is data for the tests around it', () {
+      // A fixture with a pubspec of its own: its scope held no test.
+      write('packages/core/pubspec.yaml', 'name: core\n');
+      write('packages/core/test/core_test.dart', '');
+      write('packages/core/test/fixtures/fx/pubspec.yaml', 'name: fx\n');
+      write('packages/core/test/fixtures/fx/data.json', '{}');
+      write('packages/core/test/fixtures/fx/test/helper.dart', '');
+
+      for (final file in ['data.json', 'pubspec.yaml', 'test/helper.dart']) {
+        expect([
+          for (final entry
+              in affected(['packages/core/test/fixtures/fx/$file']))
+            (entry as Map)['path'],
+        ], [
+          'packages/core/test/core_test.dart'
+        ], reason: file);
+      }
+    });
+
+    for (final (args, error) in [
+      (['--affected'], '--affected takes the changed files'),
+      (['--since=main'], '--since says which changes --affected looks at'),
+      (['--affected', '--since=main', 'lib/main.dart'], 'no file with it'),
+      (['--affected', 'lib/nope.dart'], 'lib/nope.dart is not a file in'),
+      (['--affected', 'lib/main.dart', '--dry-run'], 'not take --dry-run'),
+      (['--affected', 'lib/main.dart', '--flat'], 'not take --flat'),
+      (['--report', '--format=paths'], 'only works with --affected'),
+    ]) {
+      test('refuses ${args.join(' ')}', () {
+        final result = run(args);
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, isEmpty);
+        expect(result.stderr, contains(error));
+      });
+    }
+
+    group('--since', () {
+      final hasGit = () {
+        try {
+          return Process.runSync('git', ['--version']).exitCode == 0;
+        } on ProcessException {
+          return false;
+        }
+      }();
+      final skip = hasGit ? false : 'git is not on PATH';
+
+      void git(List<String> args) {
+        final result = Process.runSync(
+          'git',
+          [
+            '-c',
+            'user.name=test',
+            '-c',
+            'user.email=test@example.com',
+            '-c',
+            'commit.gpgsign=false',
+            ...args,
+          ],
+          workingDirectory: temp.path,
+        );
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+      }
+
+      test('outside a git repository is one error, exit 1', () {
+        final result = run(['--affected', '--since=main']);
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, isEmpty);
+        final lines = (result.stderr as String).trim().split('\n');
+        expect(lines, hasLength(1));
+        expect(lines.single,
+            startsWith('Error: --since reads the changed files from git'));
+      }, skip: skip);
+
+      test('reads what changed since the ref: commits, edits, new files', () {
+        write('.gitignore', '.dart_tool/\n');
+        git(['init', '-q']);
+        git(['add', '-A']);
+        git(['commit', '-q', '--no-verify', '-m', 'base']);
+        git(['branch', 'base']);
+        // A committed rename, with the helper that imported it: main.dart
+        // still names the old path, so git's rename must not hide it.
+        File('${temp.path}/lib/features/auth/login.dart')
+            .renameSync('${temp.path}/lib/features/auth/sign_in.dart');
+        write('test/helpers/fakes.dart',
+            "import 'package:demo/features/auth/sign_in.dart';\n");
+        git(['add', '-A']);
+        git(['commit', '-q', '--no-verify', '-m', 'rename']);
+        // Not committed: a deleted file session.dart still imports, and a
+        // test git does not track yet.
+        File('${temp.path}/lib/core/api_client.dart').deleteSync();
+        write('test/new_test.dart', '');
+
+        expect(affected(['--since=base']), [
+          {
+            'path': 'test/auth/login_test.dart',
+            'because': 'test/helpers/fakes.dart',
+            'through': <String>[],
+          },
+          {
+            'path': 'test/core/session_test.dart',
+            'because': 'lib/core/api_client.dart',
+            'through': ['lib/core/session.dart'],
+          },
+          {
+            'path': 'test/main_test.dart',
+            'because': 'lib/features/auth/login.dart',
+            'through': ['lib/main.dart'],
+          },
+          {
+            'path': 'test/new_test.dart',
+            'because': 'test/new_test.dart',
+            'through': <String>[],
+          },
+        ]);
+      }, skip: skip);
+    });
   });
 
   group('--sort-pubspec', () {

@@ -131,12 +131,53 @@ jobs:
 - A private repository needs GitHub Code Security for code scanning, and
   `actions: read` beside `security-events: write`.
 
+### Only the tests a pull request reaches
+
+On a pull request, run only the tests
+[`--affected`](import-graph.md#the-tests-a-change-reaches---affected) names; on
+`main`, run them all, so what reaches a test some way the graph cannot see is
+still caught there.
+
+```yaml
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+
+      - name: The tests this pull request reaches
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: dart run tidy_imports --affected --since=origin/${{ github.base_ref }} --format=paths | xargs -r dart test
+
+      - name: Every test
+        if: github.event_name != 'pull_request'
+        run: dart test
+```
+
+- `fetch-depth: 0` fetches the base branch `--since` compares with. The default
+  shallow clone has no `origin/main`, and `--since` fails on it.
+- `shell: bash` runs the step with `pipefail`, so an `Error:` from `--affected`
+  fails it instead of running no test. The default shell does not.
+- `xargs -r` runs nothing when no test is affected. In a Flutter app, use
+  `flutter test`.
+
 ## Exit codes
 
 | Code | When |
 |---|---|
 | `0` | Nothing to report. Files were sorted, or — in a read-only mode — none needed it |
-| `1` | Something you asked to hear about: a file needs sorting under `--exit-if-changed`, or no file matched at all; a finding under `--report --exit-if-changed` (an unused or test-only dependency is only a warning); a conflict or a fight under `--doctor --exit-if-changed`; a configuration problem under `--strict-config`; a file or directory that could not be read; an invalid pattern, flag or value; a missing or nameless `pubspec.yaml` |
+| `1` | Something you asked to hear about: a file needs sorting under `--exit-if-changed`, or no file matched at all; a finding under `--report --exit-if-changed` (an unused or test-only dependency is only a warning); a conflict or a fight under `--doctor --exit-if-changed`; a configuration problem under `--strict-config`; a file or directory that could not be read; an invalid pattern, flag or value; `git` failing under `--affected --since`; a missing or nameless `pubspec.yaml` |
 
 Under `--remove-unused` a failing `dart fix` exits with whatever code `dart fix`
 returned, so a broken analysis stays distinguishable from an unsorted file.
@@ -149,7 +190,8 @@ one, that is a bug worth
 
 A script, an editor extension or an AI agent should not read the text: its
 wording, colours and box drawing change between releases. Add `--format=json`
-to a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--deps` or `--where`, and the
+to a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--deps`,
+`--where` or `--affected`, and the
 run prints one JSON document instead, and nothing else on stdout:
 
 ```sh
@@ -184,7 +226,7 @@ dart run tidy_imports --exit-if-changed --format=json
 |---|---|
 | `schemaVersion` | `1`. Bumped only when a key changes meaning or goes away; a new key is not a new version |
 | `tool`, `version` | `tidy_imports` and the version `--version` prints |
-| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `doctor`, `deps` or `where` |
+| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `doctor`, `deps`, `where` or `affected` |
 | `ok` | `true` when the run exits 0. The exit code is the same as without `--format=json` |
 | `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, the config file `--doctor --apply` wrote. Not yet a file only `dart fix` changed under `--remove-unused` |
 | `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |
@@ -193,6 +235,7 @@ dart run tidy_imports --exit-if-changed --format=json
 | `moved` | `--move` and `--moves`: each file that moved, as `{"from", "to"}`, with the rename's `"diff"` under `--diff`. A folder lists every file in it. Empty when the move was refused |
 | `mismatches` | `--doctor`: one entry per key the configuration should change, `{"key", "found", "want", "fixable", "kind", "message"}`. `found` is the value the configuration reads as now, and `kind` is `fight` or `suggestion`, both fixable with `--apply`. A `conflict` between two lints has no key of ours to set: `key`, `found` and `want` are `null`, and `fixable` is `false` |
 | `deps` | `--deps`: one entry per path, `{"path", "imports", "packages", "importedBy", "tests", "cycle"}`, described in [the import graph](import-graph.md#one-file---deps). `changed` is empty |
+| `affected` | `--affected`: one entry per test, `{"path", "because", "through"}`, described in [the import graph](import-graph.md#the-tests-a-change-reaches---affected). Empty when no test is affected. `changed` is empty |
 | `warnings` | Each warning, as stderr says it without the `Warning:` label. Under `--doctor`, its notes and the problems reading `analysis_options.yaml` too |
 | `errors` | Each error, the same way. A file a check finds unsorted is not one: it is in `changed`, and `ok` is `false` |
 
