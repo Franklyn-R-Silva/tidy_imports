@@ -3796,10 +3796,11 @@ final _tools = <String, _Tool>{
     description: 'For each Dart file: the project files and packages it '
         'imports, the files that import it, the tests that reach it at any '
         'depth, and the import cycle it is in. Use it before changing or '
-        'deleting a file. Writes nothing. "paths" holds plain paths, not '
-        'regular expressions.',
+        'deleting a file. Writes nothing. "paths" holds plain paths or '
+        'package: URIs, not regular expressions.',
     properties: {
-      'paths': _pathsSchema('Dart files, from the project root.'),
+      'paths': _pathsSchema('Dart files, from the project root, or their '
+          'package: URIs.'),
       'depth': {
         'type': ['integer', 'string'],
         'description': 'How many steps to follow imports and importers: a '
@@ -3826,9 +3827,10 @@ final _tools = <String, _Tool>{
   ),
   'where': (
     description: 'Find the project file a package: URI names, with its '
-        'package, or the package: URI of a path. Given a path and "from", '
-        'the import line "from" needs to reach it, relative or package: as the '
-        'project writes them. Writes nothing.',
+        'package, or the package: URI of a path. Given "from", the import '
+        'line "from" needs to reach that file, whether the query is a path or '
+        'a package: URI, relative or package: as the project writes them. '
+        'Writes nothing.',
     properties: {
       'query': {
         'type': 'string',
@@ -3863,9 +3865,11 @@ final _tools = <String, _Tool>{
     description: 'The tests that reach the changed files through the import '
         'graph, each with the reason: the tests to run after a change. Give '
         'the changed paths, or "since" to read them from git. Writes nothing. '
-        '"paths" holds plain paths, not regular expressions.',
+        '"paths" holds plain paths or package: URIs, not regular '
+        'expressions.',
     properties: {
-      'paths': _pathsSchema('The changed files, from the project root.'),
+      'paths': _pathsSchema('The changed files, from the project root, or '
+          'their package: URIs.'),
       'since': {
         'type': 'string',
         'description': 'A git ref: the files changed since the commit it and '

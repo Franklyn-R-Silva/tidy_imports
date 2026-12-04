@@ -290,7 +290,7 @@ JSON document, so it reads the config and the files fresh on every call:
 
 `files` and `patterns` hold regular expressions on the path from the project
 root, as the command line's positional arguments do (a path is one too).
-`paths` holds plain paths, never read as a pattern.
+`paths` holds plain paths or `package:` URIs, never read as a pattern.
 
 A tool that writes is marked `destructiveHint`, and one that only reads
 `readOnlyHint`, so the client can ask before a write. Each input schema has
