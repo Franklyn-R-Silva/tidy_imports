@@ -79,7 +79,7 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    emojis: true,
+    options: SortOptions(emojis: true),
   );
 
   _demo(
@@ -91,8 +91,7 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    noComments: true,
-    noBlankLines: true,
+    options: SortOptions(noComments: true, noBlankLines: true),
   );
 
   _demo(
@@ -105,7 +104,7 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    flat: true,
+    options: SortOptions(flat: true),
     note: 'package:flutter/ is not singled out here. Doing that is precisely '
         'what makes the grouped output trip the lint.',
   );
@@ -119,7 +118,9 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    customTiers: const [CustomTier('Shared imports:', 'package:acme_shared')],
+    options: SortOptions(customTiers: const [
+      CustomTier('Shared imports:', 'package:acme_shared')
+    ]),
   );
 
   _demo(
@@ -132,14 +133,14 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    groupProjectByFolderDepth: 1,
+    options: SortOptions(groupProjectByFolderDepth: 1),
     note: 'Setting a depth switches the grouping on by itself — requiring both '
         'options would only create a way to set a depth and see nothing '
         'happen.',
   );
 
   _demo(
-    '--separate-relative-imports: the blank line `dart format` 3.13+ writes',
+    'separateRelativeImports: the blank line `dart format` 3.13+ writes',
     [
       "import 'package:my_app/home.dart';",
       "import 'widgets/button.dart';",
@@ -147,9 +148,9 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    separateRelativeImports: true,
-    note: 'This is the one option that ships ON. Without it the formatter adds '
-        'that line and the sorter takes it away, once per run, forever.',
+    note: 'The one option that ships ON, in the CLI and the library alike. '
+        'Without it the formatter adds that line and the sorter takes it '
+        'away, once per run, forever.',
   );
 
   _demo(
@@ -161,7 +162,7 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    sortExports: true,
+    options: SortOptions(sortExports: true),
   );
 
   _demo(
@@ -174,7 +175,7 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    removeDuplicates: true,
+    options: SortOptions(removeDuplicates: true),
   );
 
   _demo(
@@ -186,8 +187,8 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    testImports: true,
-    testImportPrefixes: const ['stub_'],
+    options:
+        SortOptions(testImports: true, testImportPrefixes: const ['stub_']),
     note: 'package:mockito keeps its place: a third-party package whose name '
         'starts with a prefix is not a file of yours.',
   );
@@ -200,7 +201,7 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    relativeImports: true,
+    options: SortOptions(relativeImports: true),
     libRelativePath: 'features/home/view.dart',
     note: 'Only inside lib/, and only your own package — `package:http` has no '
         'relative form from here. This is what `prefer_relative_imports` '
@@ -217,7 +218,7 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    packageImports: true,
+    options: SortOptions(packageImports: true),
     libRelativePath: 'features/home/view.dart',
     note: 'What `always_use_package_imports` wants. A relative URI that climbs '
         'out of lib/ has no package: form and is left as written.',
@@ -233,7 +234,7 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    attachComments: true,
+    options: SortOptions(attachComments: true),
     note: 'Without it the note stays put while the import moves, and ends up '
         'explaining whatever landed under it. The note above the FIRST '
         'directive is a file header either way, and is never attached.',
@@ -414,53 +415,17 @@ void _configuration() {
 
 /// Runs one demonstration and prints the lines before and after.
 ///
-/// Every parameter here is a flag on the command line and a key in the config
-/// file: this one signature is the whole surface.
+/// Every field of [SortOptions] is a flag on the command line and a key in the
+/// config file: that one class is the whole surface.
 void _demo(
   String title,
   List<String> lines, {
-  bool emojis = false,
-  bool noComments = false,
-  bool noBlankLines = false,
-  List<CustomTier> customTiers = const [],
-  bool groupProjectByFolder = false,
-  int groupProjectByFolderDepth = 0,
-  bool separateRelativeImports = false,
-  bool sortExports = false,
-  bool removeDuplicates = false,
-  bool testImports = false,
-  List<String> testImportPrefixes = TidyConfig.defaultTestImportPrefixes,
-  bool flat = false,
-  bool relativeImports = false,
-  bool packageImports = false,
+  SortOptions options = const SortOptions(),
   String? libRelativePath,
-  bool attachComments = false,
   String? note,
 }) {
-  final result = sortImports(
-    lines,
-    'my_app',
-    emojis,
-    // The fourth positional is `exitIfChanged`: deprecated, inert since 1.4.2,
-    // and gone in 3.0.0. Passed once, here, so the demos stay readable.
-    // ignore: deprecated_member_use_from_same_package
-    false,
-    noComments,
-    noBlankLines: noBlankLines,
-    customTiers: customTiers,
-    groupProjectByFolder: groupProjectByFolder,
-    groupProjectByFolderDepth: groupProjectByFolderDepth,
-    separateRelativeImports: separateRelativeImports,
-    sortExports: sortExports,
-    removeDuplicates: removeDuplicates,
-    testImports: testImports,
-    testImportPrefixes: testImportPrefixes,
-    flat: flat,
-    relativeImports: relativeImports,
-    packageImports: packageImports,
-    libRelativePath: libRelativePath,
-    attachComments: attachComments,
-  );
+  final result = sortImports(lines, 'my_app',
+      options: options, libRelativePath: libRelativePath);
 
   stdout.writeln('\n── $title');
   _block('before', lines);

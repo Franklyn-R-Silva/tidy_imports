@@ -10,24 +10,59 @@ code generator, or an editor extension.
 import 'package:tidy_imports/tidy_imports.dart';
 
 void main() {
-  final result = sortImports(
-    source.split('\n'),
-    'my_app', // your package name — what the Project group is decided from
-    false, // emojis
-    false, // deprecated and inert; removed in 3.0.0
-    false, // noComments
-    separateRelativeImports: true,
-  );
+  // One entry per line, without the empty one after the final newline.
+  final lines = source.split('\n');
+  if (lines.last.isEmpty) lines.removeLast();
+
+  // 'my_app' is your package name: what the Project group is decided from.
+  // The default options are the CLI's, so this writes what
+  // `dart run tidy_imports` writes with no configuration.
+  final result = sortImports(lines, 'my_app');
 
   if (result.updated) print(result.sortedFile);
 }
 ```
 
+Options go in a `SortOptions`. Its fields are the CLI's options, and its
+defaults are the CLI's defaults:
+
+```dart
+sortImports(lines, 'my_app',
+    options: const SortOptions(flat: true, removeDuplicates: true));
+
+// What a project's own configuration asks for:
+final config = TidyConfig.load(root, pubspecYaml);
+sortImports(lines, 'my_app', options: SortOptions.fromConfig(config));
+```
+
+## Migrating from 2.x
+
+3.0.0 changes the `sortImports` signature. Nothing changes on the command
+line.
+
+```dart
+// 2.x
+sortImports(source.split('\n'), 'my_app', false, false, false,
+    separateRelativeImports: true, sortExports: true);
+
+// 3.0.0
+sortImports(source.split('\n'), 'my_app',
+    options: const SortOptions(sortExports: true));
+```
+
+- The options are fields of `SortOptions`, passed as `options:`. That
+  includes `emojis` and `noComments`, which were positional.
+- `exitIfChanged` and `filePath` are gone. Both did nothing since 1.4.2.
+- `separateRelativeImports` is on by default, as it is in the CLI. Pass
+  `SortOptions(separateRelativeImports: false)` to keep the 2.x output.
+- `libRelativePath` is still a named parameter of `sortImports`.
+
 ## Sorting
 
 | Symbol | What it is |
 |---|---|
-| `sortImports(lines, packageName, emojis, _, noComments, {…})` | The sorter. Returns `ImportSortData(sortedFile, updated, duplicatesRemoved:, unterminatedAt:)`; `unterminatedAt` is the line of a directive that never ends, and the file then comes back as it was. Every option on the CLI is a named parameter; `relativeImports` and `packageImports` together throw an `ArgumentError` |
+| `sortImports(lines, packageName, {options, libRelativePath})` | The sorter. Returns `ImportSortData(sortedFile, updated, duplicatesRemoved:, unterminatedAt:)`; `unterminatedAt` is the line of a directive that never ends, and the file then comes back as it was. `libRelativePath` is the file's path under `lib/`, which `relativeImports` and `packageImports` resolve against |
+| `SortOptions({…})` | Every sort option on the CLI, as a field, with the CLI's default. `SortOptions.fromConfig(config)` reads them from a `TidyConfig`; `copyWith` changes some. `relativeImports` and `packageImports` together make `sortImports` throw an `ArgumentError` |
 | `sortPubspec(String, {onUnsortable})` | The dependency sort, string in and string out. A section where an alias would land above its anchor keeps its order, and `onUnsortable` gets its name |
 | `directiveUris(lines)` | Every `import`, `export` and `part` URI, an indented one included — skipping anything inside a string or a `/* */` block |
 | `rewriteForMove(lines, file:, from:, to:, packageName:, {packages})` | `--move`: the file's lines with every URI that resolves to `from` aimed at `to` in the form it was written in, and — when `file` is `from` — its other URIs aimed from `to`'s folder |
