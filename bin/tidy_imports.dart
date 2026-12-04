@@ -2063,7 +2063,7 @@ bool _applyFixes(
   } on FileSystemException catch (e) {
     stderr.writeln('Error: could not read $name: '
         '${e.osError?.message ?? e.message}');
-    return false;
+    exit(1);
   }
 
   final edited = setConfigKeys(original, fixes, standalone: standalone);

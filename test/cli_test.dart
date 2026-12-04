@@ -1283,6 +1283,26 @@ tidy_imports:
           File('${temp.path}/pubspec.yaml').readAsStringSync(), 'name: demo\n');
     });
 
+    test('--apply fails when it cannot read the file it edits (#194)', () {
+      lints(['directives_ordering']);
+      final locked = File('${temp.path}/tidy_imports.yaml')
+        ..writeAsStringSync('emojis: false\n');
+      Process.runSync('chmod', ['000', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['644', locked.path]));
+      try {
+        locked.readAsStringSync();
+        markTestSkipped('chmod 000 does not stop this user from reading');
+        return;
+      } on FileSystemException {
+        // Unreadable, as the test needs.
+      }
+
+      final result = run(['--doctor', '--apply']);
+
+      expect(result.exitCode, 1, reason: '${result.stderr}');
+      expect(result.stderr, contains('could not read tidy_imports.yaml'));
+    }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
+
     test('--apply with --dry-run writes nothing', () {
       lints(['directives_ordering']);
 
