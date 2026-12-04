@@ -52,6 +52,10 @@ comment off and leave it below the block, silently switching the lint
 suppression off. `// ignore_for_file:` applies to the whole file, so it stays
 at the top.
 
+**A `/* */` between imports** stays whole, below the block like any other
+comment there, even when a line in it reads like a doc comment or an
+`// ignore_for_file:`. Those lines are its text, so they do not go on top.
+
 **Classification by URI.** `import 'package:http/http.dart'; // uses dart:io`
 used to be filed under **Dart imports** because of the word in the comment. The
 URI decides, so it goes to **Package imports**.
@@ -78,6 +82,12 @@ is sorted to
 // Package imports:
 import 'package:http/http.dart';
 ```
+
+A directive on the line where a `/* */` over several lines closes
+(`*/ import 'dart:io';`) is read too, since 3.0.0. `--report` and `--move` see
+it where it is, and `--move` keeps the `*/` in front of it. The sort puts the
+directive on a line of its own, in its group. The comment, `*/` included,
+stays where a comment between imports goes.
 
 ## What is never moved
 

@@ -69,7 +69,7 @@ Run modes — these describe one invocation and have no config key:
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
 | `--apply` | With `--doctor`: write the keys it suggests |
 | `--report` | [Read the import graph](import-graph.md). Writes nothing |
-| `--format=<text\|mermaid\|dot\|json\|sarif\|github>` | With `--report`: the output format, `github` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request) |
+| `--format=<text\|mermaid\|dot\|json\|sarif\|github>` | With `--report`: the output format, `github` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request). With any other run but `--stdin`: `json` prints [one JSON document](ci.md#json-for-scripts-and-agents) instead of the text |
 | `--stdin=<path>` | Read the file at `<path>` from stdin, write it sorted to stdout, write nothing to disk — [for format on save](editors.md#format-on-save) |
 | `--move <from> <to>` | [Move a Dart file](getting-started.md#moving-a-file) and rewrite every import, export and part that points at it, then sort the files it touched. With `--dry-run` (and `--diff`), write nothing |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
@@ -127,7 +127,8 @@ from its root, [see above](#in-a-monorepo). A `tiers` entry with a blank
 `pattern` is skipped with a warning: every import contains it. So is an empty
 `test_import_prefixes` entry: every file name starts with it. So is an empty
 `ignored_files`, `include_files` or `report_roots` entry: as a regex it matches
-every file.
+every file. So is a `forbidden_imports` rule with an empty `from` or `to`, for
+the same reason.
 
 `include_files` **adds** to the
 [directories scanned](getting-started.md#directories-scanned); it never

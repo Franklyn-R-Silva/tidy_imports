@@ -1,6 +1,7 @@
 // Dart imports:
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' hide exit, stdout;
+import 'dart:io' as io show exit, stdout;
 import 'dart:math';
 
 // Package imports:
@@ -20,6 +21,7 @@ import 'package:tidy_imports/graph.dart';
 import 'package:tidy_imports/graph_export.dart';
 import 'package:tidy_imports/pubspec_sort.dart' as pubspec_sort;
 import 'package:tidy_imports/sort.dart' as sort;
+import 'package:tidy_imports/src/version.dart' as version;
 
 Future<void> main(List<String> args) async {
   // Every flag that mirrors a config key is negatable, so `--no-x` can switch
@@ -72,7 +74,7 @@ Future<void> main(List<String> args) async {
   try {
     argResults = parser.parse(args);
   } on FormatException catch (e) {
-    stderr.writeln('Error: ${e.message}');
+    _error(e.message);
     stderr.writeln('Run `tidy_imports --help` for the options.');
     exit(1);
   }
@@ -85,45 +87,80 @@ Future<void> main(List<String> args) async {
     local_args.outputVersion();
   }
 
+  // Under --format=json a run answers in one document on stdout (#135), set
+  // up before the first check so a refused command line answers in it too.
+  // --report writes its own document, and --stdin writes the file.
+  if (argResults['format'] == 'json' &&
+      argResults['report'] != true &&
+      argResults['stdin'] == null) {
+    final mode = switch (argResults) {
+      _ when argResults['doctor'] == true => 'doctor',
+      _ when argResults['move'] == true => 'move',
+      _ when argResults['exit-if-changed'] == true => 'check',
+      _ when argResults['dry-run'] == true => 'dry-run',
+      _ => 'sort',
+    };
+    _json = {
+      // Bumped only when a field changes meaning or goes away, as the
+      // report's is; a new field is not a new version.
+      'schemaVersion': 1,
+      'tool': version.packageName,
+      'version': version.packageVersion,
+      'mode': mode,
+      'ok': true,
+      if (mode == 'doctor') 'mismatches': [],
+      if (mode == 'move') 'moved': null,
+      'changed': [],
+      if (mode != 'doctor' && mode != 'move') ...{
+        'unchanged': 0,
+        'skipped': [],
+      },
+      'warnings': [],
+      'errors': [],
+    };
+  }
+
   final doctor = argResults['doctor'] == true;
   if (argResults['apply'] == true && !doctor) {
-    stderr.writeln(
-      'Error: --apply writes what --doctor suggests, so it only works with '
+    _error(
+      '--apply writes what --doctor suggests, so it only works with '
       '--doctor.',
     );
     exit(1);
   }
   if (doctor && argResults['report'] == true) {
-    stderr.writeln(
-      'Error: --doctor and --report are separate run modes. Pass one of them.',
+    _error(
+      '--doctor and --report are separate run modes. Pass one of them.',
     );
     exit(1);
   }
   if (doctor && argResults['ignore-config'] == true) {
-    stderr.writeln(
-      'Error: --doctor judges the configuration, and --ignore-config leaves '
+    _error(
+      '--doctor judges the configuration, and --ignore-config leaves '
       'it none to judge.',
     );
     exit(1);
   }
   final report = argResults['report'] == true;
   if (argResults.wasParsed('feature-depth') && !report) {
-    stderr.writeln(
-      'Error: --feature-depth shapes what --report prints, so it only works '
+    _error(
+      '--feature-depth shapes what --report prints, so it only works '
       'with --report.',
     );
     exit(1);
   }
   // Each format belongs to a mode, and one asked of another is an error, never
   // ignored: `github` marks the files the sort check finds unsorted, the rest
-  // render the report, `text` is the default of both. --doctor takes none.
+  // render the report, `text` is the default of both. `json` is every mode's
+  // (#135); --doctor takes no other.
   final format = argResults['format'] as String;
   final sortCheck =
       argResults['exit-if-changed'] == true || argResults['dry-run'] == true;
   final misplaced = switch (format) {
     _ when !argResults.wasParsed('format') => null,
-    _ when doctor => '--format shapes what --report and the sort check print, '
-        'so it does not work with --doctor.',
+    'json' => null,
+    _ when doctor => '--format=$format shapes what --report and the sort '
+        'check print, so it does not work with --doctor.',
     'github' when report => '--format=github marks the files the sort check '
         'finds unsorted, so it does not work with --report; --format=sarif '
         'takes the report to GitHub.',
@@ -136,7 +173,7 @@ Future<void> main(List<String> args) async {
             'with --report.',
   };
   if (misplaced != null) {
-    stderr.writeln('Error: $misplaced');
+    _error(misplaced);
     exit(1);
   }
   // `--diff` shows what a read-only sort would have written, so like the
@@ -145,15 +182,15 @@ Future<void> main(List<String> args) async {
   if (showDiff &&
       argResults['dry-run'] != true &&
       argResults['exit-if-changed'] != true) {
-    stderr.writeln(
-      'Error: --diff shows what --dry-run or --exit-if-changed would change, '
+    _error(
+      '--diff shows what --dry-run or --exit-if-changed would change, '
       'so it only works with one of them.',
     );
     exit(1);
   }
   if (showDiff && (doctor || argResults['report'] == true)) {
-    stderr.writeln(
-      'Error: --diff shows what the sort would change, and '
+    _error(
+      '--diff shows what the sort would change, and '
       '--${doctor ? 'doctor' : 'report'} does not sort.',
     );
     exit(1);
@@ -179,8 +216,8 @@ Future<void> main(List<String> args) async {
       if (argResults.wasParsed('format')) '--format',
     ];
     if (clash.isNotEmpty) {
-      stderr.writeln(
-        'Error: --stdin sorts one file from stdin to stdout, so it does not '
+      _error(
+        '--stdin sorts one file from stdin to stdout, so it does not '
         'take ${clash.first}.',
       );
       exit(1);
@@ -190,7 +227,8 @@ Future<void> main(List<String> args) async {
   // A move writes one file somewhere else and the files that point at it, and
   // sorts those. Its two paths are the positional arguments, so there is no
   // pattern; a mode that answers a question, a gate or a pass over the whole
-  // project is not part of it. --dry-run is, and --diff with it.
+  // project is not part of it. --dry-run is, and --diff with it, and
+  // --format=json.
   final move = argResults['move'] == true;
   if (move) {
     final clash = [
@@ -203,18 +241,18 @@ Future<void> main(List<String> args) async {
       ])
         if (argResults[flag] == true) '--$flag',
       if (stdinPath != null) '--stdin',
-      if (argResults.wasParsed('format')) '--format',
+      if (argResults.wasParsed('format') && format != 'json') '--format',
     ];
     if (clash.isNotEmpty) {
-      stderr.writeln(
-        'Error: --move moves one file and rewrites what points at it, so it '
+      _error(
+        '--move moves one file and rewrites what points at it, so it '
         'does not take ${clash.first}.',
       );
       exit(1);
     }
     if (argResults.rest.length != 2) {
-      stderr.writeln(
-        'Error: --move takes two paths, the file and where it goes: '
+      _error(
+        '--move takes two paths, the file and where it goes: '
         '--move lib/a.dart lib/b.dart.',
       );
       exit(1);
@@ -247,8 +285,8 @@ Future<void> main(List<String> args) async {
         if (argResults.wasParsed(flag)) '--$flag',
     ];
     if (clash.isNotEmpty) {
-      stderr.writeln(
-        'Error: --${doctor ? 'doctor' : 'report'} does not sort, so it does '
+      _error(
+        '--${doctor ? 'doctor' : 'report'} does not sort, so it does '
         'not take ${clash.first}.',
       );
       exit(1);
@@ -259,7 +297,7 @@ Future<void> main(List<String> args) async {
 
   final pubspecYamlFile = File('$currentPath/pubspec.yaml');
   if (!pubspecYamlFile.existsSync()) {
-    stderr.writeln('Error: pubspec.yaml not found in $currentPath');
+    _error('pubspec.yaml not found in $currentPath');
     stderr.writeln('Run tidy_imports from the root of your Dart project.');
     exit(1);
   }
@@ -270,12 +308,12 @@ Future<void> main(List<String> args) async {
   } on Object catch (e) {
     // A YamlException draws the offending snippet over four more lines; the
     // first one carries the position, which is the half worth printing.
-    stderr.writeln('Error: pubspec.yaml could not be read: '
+    _error('pubspec.yaml could not be read: '
         '${'$e'.split('\n').first}');
     exit(1);
   }
   if (parsedPubspec is! YamlMap) {
-    stderr.writeln('Error: pubspec.yaml is not a map of keys.');
+    _error('pubspec.yaml is not a map of keys.');
     exit(1);
   }
   final pubspecYaml = parsedPubspec;
@@ -285,7 +323,7 @@ Future<void> main(List<String> args) async {
   // `type 'Null' is not a subtype of type 'String' in type cast`.
   final declaredName = pubspecYaml['name'];
   if (declaredName is! String || declaredName.isEmpty) {
-    stderr.writeln('Error: pubspec.yaml declares no `name:`.');
+    _error('pubspec.yaml declares no `name:`.');
     stderr.writeln(
       'tidy_imports needs it to tell the imports of your own package from '
       'the ones that come from pub.',
@@ -331,7 +369,7 @@ Future<void> main(List<String> args) async {
     if (issues.isEmpty) return;
     final strictConfig = argResults['strict-config'] == true;
     for (final issue in issues) {
-      stderr.writeln('${strictConfig ? 'Error' : 'Warning'}: $issue');
+      (strictConfig ? _error : _warn)(issue);
     }
     if (strictConfig) {
       stderr.writeln(
@@ -352,7 +390,7 @@ Future<void> main(List<String> args) async {
       files.compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
     }
   } on FormatException catch (e) {
-    stderr.writeln('Error: ${e.message}');
+    _error(e.message);
     exit(1);
   }
 
@@ -394,8 +432,8 @@ Future<void> main(List<String> args) async {
       final typedRelative = argResults.wasParsed('relative-imports');
       final typedPackage = argResults.wasParsed('package-imports');
       if (typedRelative && typedPackage) {
-        stderr.writeln(
-          'Error: --relative-imports and --package-imports rewrite in '
+        _error(
+          '--relative-imports and --package-imports rewrite in '
           'opposite directions. Pass one of them.',
         );
         exit(1);
@@ -415,8 +453,8 @@ Future<void> main(List<String> args) async {
     if (depthArg != null) {
       final parsed = int.tryParse(depthArg);
       if (parsed == null || parsed < 0) {
-        stderr.writeln(
-          'Error: --group-by-folder-depth expects a non-negative integer, '
+        _error(
+          '--group-by-folder-depth expects a non-negative integer, '
           'got "$depthArg".',
         );
         exit(1);
@@ -488,10 +526,10 @@ Future<void> main(List<String> args) async {
       };
     }
   } on FormatException catch (e) {
-    stderr.writeln('Error: ${e.message}');
+    _error(e.message);
     exit(1);
   } on FileSystemException catch (e) {
-    stderr.writeln(_unlistable(currentPath, e));
+    _error(_unlistable(currentPath, e));
     exit(1);
   }
 
@@ -512,7 +550,7 @@ Future<void> main(List<String> args) async {
   try {
     ignoreMatchers = files.compilePatterns(ignoredFiles, 'ignored_files entry');
   } on FormatException catch (e) {
-    stderr.writeln('Error: ${e.message}');
+    _error(e.message);
     exit(1);
   }
 
@@ -538,8 +576,8 @@ Future<void> main(List<String> args) async {
     if (featureDepthArg != null) {
       final parsed = int.tryParse(featureDepthArg);
       if (parsed == null || parsed < 1) {
-        stderr.writeln(
-          'Error: --feature-depth expects a whole number of folders, 1 or '
+        _error(
+          '--feature-depth expects a whole number of folders, 1 or '
           'more, got "$featureDepthArg".',
         );
         exit(1);
@@ -589,7 +627,7 @@ Future<void> main(List<String> args) async {
       ownIgnored[root] =
           files.compilePatterns(own.ignoredFiles, 'ignored_files entry');
     } on FormatException catch (e) {
-      stderr.writeln('Error: $where: ${e.message}');
+      _error('$where: ${e.message}');
       exit(1);
     }
     sorters[root] = sorterFor(own);
@@ -660,15 +698,15 @@ Future<void> main(List<String> args) async {
       } on FormatException catch (e) {
         // What the sort loop does with a file it cannot read: it stays as it
         // is, and the run fails.
-        stderr.writeln('Error: could not read $stdinPath: ${e.message}');
-        stdout.add(input);
+        _error('could not read $stdinPath: ${e.message}');
+        io.stdout.add(input);
         exit(1);
       }
       final sorted = sortContent(filePath, rawContent);
       if (sorted?.result.unterminatedAt case final line?) {
-        stderr.writeln('Error: could not read $stdinPath: '
+        _error('could not read $stdinPath: '
             '${_unterminated(line)}');
-        stdout.add(input);
+        io.stdout.add(input);
         exit(1);
       }
       if (sorted != null && sorted.result.updated) {
@@ -676,7 +714,7 @@ Future<void> main(List<String> args) async {
         output = utf8.encode('${files.byteOrderMark(input)}${sorted.output}');
       }
     }
-    stdout.add(output);
+    io.stdout.add(output);
     exit(0);
   }
 
@@ -706,8 +744,10 @@ Future<void> main(List<String> args) async {
       argResults.rest
           .every((arg) => files.projectRelative(currentPath, arg) != null);
   if (exitOnChange && dartFiles.isEmpty && !onlyFiles) {
-    stderr.writeln('🚨 --exit-if-changed with no Dart file to check. Check the '
-        'patterns and ignored_files, and run from the project root.');
+    _error(
+        '--exit-if-changed with no Dart file to check. Check the patterns and '
+        'ignored_files, and run from the project root.',
+        label: '🚨 ');
     exit(1);
   }
 
@@ -723,9 +763,12 @@ Future<void> main(List<String> args) async {
     // project. Saying so beats quietly editing a file the patterns or
     // `ignored_files` were meant to keep out of the run.
     if (argResults.rest.isNotEmpty || ignoredFiles.isNotEmpty) {
-      stderr.writeln('Warning: --remove-unused runs `dart fix` over the whole '
+      _warn('--remove-unused runs `dart fix` over the whole '
           'project; file patterns and ignored_files do not narrow it.');
     }
+    // shortcut: a file `dart fix` edits and the sort then leaves alone is not
+    // in the JSON `changed`; read the paths from `dart fix`'s output if a
+    // caller needs them.
     final unused = _removeUnusedImports(currentPath, readOnly: readOnly);
     if (unused.exitCode != 0) exit(unused.exitCode);
     unusedFound = unused.proposed;
@@ -740,6 +783,7 @@ Future<void> main(List<String> args) async {
   var duplicatesRemoved = 0;
   var failed = 0;
   var checked = 0;
+  var unchanged = 0;
   var generated = 0;
   final success = '✔'.green();
   // Printed after the summary, so the tree above stays in one piece.
@@ -748,6 +792,7 @@ Future<void> main(List<String> args) async {
   for (final filePath in dartFiles.keys) {
     final file = dartFiles[filePath];
     if (file == null) continue;
+    final path = files.toPosix(filePath.replaceFirst(currentPath, ''));
 
     final String rawContent;
     try {
@@ -756,10 +801,9 @@ Future<void> main(List<String> args) async {
       // A Latin-1 file, or one we may not read. Skipping it is safe here —
       // it simply stays unsorted — but it is still an error, reported once.
       // The header line above is still open; close it before the first error.
-      stderr.writeln(
-        '${failed == 0 ? '\n' : ''}Error: could not read '
-        '${files.toPosix(filePath.replaceFirst(currentPath, ''))}: '
-        '${e.osError?.message ?? e.message}',
+      _error(
+        'could not read $path: ${e.osError?.message ?? e.message}',
+        label: failed == 0 ? '\nError: ' : 'Error: ',
       );
       failed++;
       continue;
@@ -767,27 +811,32 @@ Future<void> main(List<String> args) async {
     final sorted = sortContent(filePath, rawContent);
     if (sorted == null) {
       generated++;
+      _add('skipped', {'path': path.substring(1), 'reason': 'generated'});
       continue;
     }
     if (sorted.result.unterminatedAt case final line?) {
-      stderr.writeln(
-        '${failed == 0 ? '\n' : ''}Error: could not read '
-        '${files.toPosix(filePath.replaceFirst(currentPath, ''))}: '
-        '${_unterminated(line)}',
+      _error(
+        'could not read $path: ${_unterminated(line)}',
+        label: failed == 0 ? '\nError: ' : 'Error: ',
       );
       failed++;
       continue;
     }
     checked++;
     duplicatesRemoved += sorted.result.duplicatesRemoved;
-    if (!sorted.result.updated) continue;
+    if (!sorted.result.updated) {
+      unchanged++;
+      continue;
+    }
 
+    String? diff;
     if (showDiff) {
       // `rewrite` keeps the byte order mark, so the file has it on both sides
       // and a diff without it does not apply (#102).
       final mark = files.byteOrderMark(file.readAsBytesSync());
-      diffs.write(unifiedDiff('$mark$rawContent', '$mark${sorted.output}',
-          files.toPosix(filePath.replaceFirst(currentPath, '')).substring(1)));
+      diff = unifiedDiff(
+          '$mark$rawContent', '$mark${sorted.output}', path.substring(1));
+      diffs.write(diff);
     }
     if (!readOnly) {
       // A read-only file used to end the whole run in a stack trace, leaving
@@ -796,17 +845,21 @@ Future<void> main(List<String> args) async {
       try {
         files.rewrite(file, sorted.output);
       } on FileSystemException catch (e) {
-        stderr.writeln(
-          '${failed == 0 ? '\n' : ''}Error: could not write '
-          '${files.toPosix(filePath.replaceFirst(currentPath, ''))}: '
-          '${e.osError?.message ?? e.message}',
+        _error(
+          'could not write $path: ${e.osError?.message ?? e.message}',
+          label: failed == 0 ? '\nError: ' : 'Error: ',
         );
         failed++;
         continue;
       }
     }
     sortedFiles.add(filePath);
+    _add('changed', {
+      'path': path.substring(1),
+      if (diff != null) 'diff': diff,
+    });
   }
+  _json?['unchanged'] = unchanged;
 
   stopwatch.stop();
 
@@ -868,8 +921,8 @@ Future<void> main(List<String> args) async {
     final original = pubspecFile.readAsStringSync();
     final sorted = pubspec_sort.sortPubspec(
       original,
-      onUnsortable: (section) => stderr.writeln(
-        'Warning: $name: an alias in `$section` would sort above its '
+      onUnsortable: (section) => _warn(
+        '$name: an alias in `$section` would sort above its '
         'anchor, and the file would no longer load. That section was left in '
         'its order.',
       ),
@@ -879,22 +932,24 @@ Future<void> main(List<String> args) async {
       // dependency to another. It did, once, and wrote a pubspec that no
       // longer parsed. The result is read back first now: a sort that would
       // change what the file says is refused, never written.
-      stderr.writeln('Error: $name is laid out in a way --sort-pubspec '
+      _error('$name is laid out in a way --sort-pubspec '
           'cannot reorder without changing what it says. It was left as it '
           'is — please open an issue with the dependency section.');
       refused++;
     } else if (sorted != original) {
       pubspecsUnsorted++;
+      String? diff;
       if (showDiff) {
         final mark = files.byteOrderMark(pubspecFile.readAsBytesSync());
-        diffs.write(unifiedDiff('$mark$original', '$mark$sorted', name));
+        diff = unifiedDiff('$mark$original', '$mark$sorted', name);
+        diffs.write(diff);
       }
       var written = true;
       if (!readOnly) {
         try {
           files.rewrite(pubspecFile, sorted);
         } on FileSystemException catch (e) {
-          stderr.writeln('Error: could not write $name: '
+          _error('could not write $name: '
               '${e.osError?.message ?? e.message}');
           failed++;
           written = false;
@@ -904,6 +959,7 @@ Future<void> main(List<String> args) async {
           exitOnChange ? 'Needs sorting:' : (dryRun ? 'Would sort' : 'Sorted');
       if (written) {
         stdout.writeln('$success $pubspecVerb $name dependencies');
+        _add('changed', {'path': name, if (diff != null) 'diff': diff});
         if (github) {
           stdout.writeln(githubError(pubspecFile.path,
               'Dependencies are not sorted. Run dart run tidy_imports.'));
@@ -930,14 +986,55 @@ Future<void> main(List<String> args) async {
   // unused imports it lists have to be counted here or the gate passes on
   // a project the next real run would change.
   if (exitOnChange && unusedFound) {
-    stderr.writeln('\n🚨 Unused imports found. Run '
-        '`dart run tidy_imports --remove-unused` to remove them.');
+    _error(
+        'Unused imports found. Run `dart run tidy_imports --remove-unused` to '
+        'remove them.',
+        label: '\n🚨 ');
   }
   if (exitOnChange &&
       (sortedFiles.isNotEmpty || pubspecsUnsorted > 0 || unusedFound)) {
     exit(1);
   }
+  exit(0);
 }
+
+/// The document `--format=json` writes for this run, or null when it writes
+/// none (#135).
+Map<String, Object?>? _json;
+
+/// Where the text for a person goes: stdout, or nowhere under
+/// `--format=json`, whose document is the whole of stdout. It hides dart:io's,
+/// so no line written in this file can land next to the document.
+StringSink get stdout => _json == null ? io.stdout : StringBuffer();
+
+/// Ends the run with [code]. Under `--format=json` the document goes to stdout
+/// first, `ok` when [code] is 0; it hides dart:io's, so every way out writes
+/// it.
+Never exit(int code) {
+  final json = _json;
+  if (json != null) {
+    json['ok'] = code == 0;
+    io.stdout.writeln(const JsonEncoder.withIndent('  ').convert(json));
+  }
+  io.exit(code);
+}
+
+/// Says [message] on stderr after [label], as every run does, and puts it in
+/// the document's `errors`.
+void _error(String message, {String label = 'Error: '}) {
+  stderr.writeln('$label$message');
+  _add('errors', message);
+}
+
+/// Says [message] on stderr as a warning, and puts it in the document's
+/// `warnings`.
+void _warn(String message) {
+  stderr.writeln('Warning: $message');
+  _add('warnings', message);
+}
+
+/// Adds [entry] to the document's list under [key], when there is a document.
+void _add(String key, Object entry) => (_json?[key] as List?)?.add(entry);
 
 /// Whether [before] and [after] read as the same YAML document, mapping key
 /// order aside — all `--sort-pubspec` is allowed to change.
@@ -976,7 +1073,7 @@ String _unterminated(int line) =>
 /// used to be a `PathAccessException` under a stack trace — a folder owned by
 /// root inside `test/` was enough.
 String _unlistable(String currentPath, FileSystemException e) =>
-    'Error: could not list '
+    'could not list '
     '${files.toPosix((e.path ?? '').replaceFirst(currentPath, ''))}: '
     '${e.osError?.message ?? e.message}';
 
@@ -1012,7 +1109,7 @@ String _unlistable(String currentPath, FileSystemException e) =>
   try {
     result = Process.runSync(dart, args, workingDirectory: projectPath);
   } on ProcessException catch (e) {
-    stderr.writeln('Error: could not run `dart fix`: ${e.message}');
+    _error('could not run `dart fix`: ${e.message}');
     stderr.writeln('--remove-unused needs the Dart SDK on PATH.');
     return (exitCode: 1, proposed: false);
   }
@@ -1022,8 +1119,8 @@ String _unlistable(String currentPath, FileSystemException e) =>
 
   if (result.exitCode != 0) {
     stderr.writeln('${result.stderr}'.trim());
-    stderr.writeln(
-      'Error: `dart fix` failed. It needs a project that resolves — try '
+    _error(
+      '`dart fix` failed. It needs a project that resolves — try '
       '`dart pub get` first.',
     );
     return (exitCode: result.exitCode, proposed: false);
@@ -1150,7 +1247,7 @@ int _report(
   try {
     scanned = _importers(currentPath, includeFiles, members);
   } on FileSystemException catch (e) {
-    stderr.writeln(_unlistable(currentPath, e));
+    _error(_unlistable(currentPath, e));
     return 1;
   }
 
@@ -1238,7 +1335,7 @@ int _report(
 
   if (unreadable.isNotEmpty) {
     for (final failure in unreadable) {
-      stderr.writeln('Error: could not read $failure');
+      _error('could not read $failure');
     }
     stderr.writeln('🚨 ${unreadable.length} file(s) could not be read; a graph '
         'with a node missing would report every file it imports as dead.');
@@ -1355,7 +1452,7 @@ int _report(
     case 'mermaid':
       final edges = drawnEdges(graph, drawn);
       if (edges > mermaidEdgeLimit) {
-        stderr.writeln('Warning: $edges edges is past the $mermaidEdgeLimit '
+        _warn('$edges edges is past the $mermaidEdgeLimit '
             'Mermaid draws by default — GitHub shows an error box instead of '
             'the diagram. Narrow it with a pattern (e.g. "lib/features/auth/"), '
             'or use --format=dot.');
@@ -1732,7 +1829,7 @@ int _move(
   required bool showDiff,
 }) {
   Never fail(String why) {
-    stderr.writeln('Error: $why');
+    _error(why);
     exit(1);
   }
 
@@ -1766,7 +1863,7 @@ int _move(
   try {
     scanned = _importers(currentPath, includeFiles, members);
   } on FileSystemException catch (e) {
-    stderr.writeln(_unlistable(currentPath, e));
+    _error(_unlistable(currentPath, e));
     return 1;
   }
   String relative(String absolute) => files
@@ -1862,18 +1959,30 @@ int _move(
     to,
   ]) {
     final change = changes[at]!;
-    if (showDiff) {
-      diffs.write(unifiedDiff('${change.mark}${change.before}',
-          '${change.mark}${change.after}', change.path,
-          renamedTo: at));
+    final diff = showDiff
+        ? unifiedDiff('${change.mark}${change.before}',
+            '${change.mark}${change.after}', change.path,
+            renamedTo: at)
+        : null;
+    if (diff != null) diffs.write(diff);
+    // Before the rewrite: when that fails, the file has still moved.
+    if (at == to) {
+      _json?['moved'] = {
+        'from': from,
+        'to': to,
+        if (diff != null) 'diff': diff,
+      };
     }
     try {
       if (!dryRun && change.after != change.before) {
         files.rewrite(File('$currentPath/$at'), change.after);
       }
-      if (at != to) rewritten.add(at);
+      if (at != to) {
+        rewritten.add(at);
+        _add('changed', {'path': at, if (diff != null) 'diff': diff});
+      }
     } on FileSystemException catch (e) {
-      stderr.writeln('Error: could not write $at: '
+      _error('could not write $at: '
           '${e.osError?.message ?? e.message}');
       failed++;
     }
@@ -1968,8 +2077,19 @@ int _doctor(
   }
   for (final problem in lints.problems) {
     _say('${'!'.yellow()} $problem');
+    _add('warnings', problem);
   }
 
+  // What the configuration reads as now, for each key a fix sets.
+  Object? found(String key) => switch (key) {
+        'flat' => config.flat,
+        'sort_exports' => config.sortExports,
+        'relative_imports' => config.relativeImports,
+        'package_imports' => config.packageImports,
+        'blank_lines' => !config.noBlankLines,
+        'separate_relative_imports' => config.separateRelativeImports,
+        _ => null,
+      };
   for (final finding in findings) {
     final mark = switch (finding.kind) {
       FindingKind.conflict || FindingKind.fight => '✖'.red(),
@@ -1979,6 +2099,32 @@ int _doctor(
     _say('$mark ${finding.message}');
     if (finding.fix.isNotEmpty) {
       stdout.writeln('┃      → ${_describe(finding.fix)}');
+    }
+
+    // In the document: a note is a warning, a conflict a mismatch with no key
+    // of ours to settle it, and a fix one mismatch per key it changes.
+    final kind = finding.kind.name;
+    if (finding.kind == FindingKind.note) _add('warnings', finding.message);
+    if (finding.kind == FindingKind.conflict) {
+      _add('mismatches', {
+        'key': null,
+        'found': null,
+        'want': null,
+        'fixable': false,
+        'kind': kind,
+        'message': finding.message,
+      });
+    }
+    for (final MapEntry(:key, :value) in finding.fix.entries) {
+      if (found(key) == value) continue;
+      _add('mismatches', {
+        'key': key,
+        'found': found(key),
+        'want': value,
+        'fixable': true,
+        'kind': kind,
+        'message': finding.message,
+      });
     }
   }
 
@@ -2042,9 +2188,9 @@ bool _applyFixes(
   try {
     original = target.readAsStringSync();
   } on FileSystemException catch (e) {
-    stderr.writeln('Error: could not read $name: '
+    _error('could not read $name: '
         '${e.osError?.message ?? e.message}');
-    return false;
+    exit(1);
   }
 
   final edited = setConfigKeys(original, fixes, standalone: standalone);
@@ -2052,22 +2198,28 @@ bool _applyFixes(
     stdout.writeln('\n${'!'.yellow()} $name is laid out in a way --apply '
         'will not edit by guesswork. Add this by hand:\n');
     stdout.writeln(_snippet(fixes, wrapped: !standalone));
+    _add(
+        'warnings',
+        '$name is laid out in a way --apply will not edit by '
+            'guesswork. Add ${_describe(fixes)} by hand.');
     return false;
   }
 
   if (readOnly) {
     stdout.writeln('\n• Would write ${_describe(fixes)} to $name '
         '(read-only run — nothing written)');
+    _add('changed', {'path': name});
     return false;
   }
   try {
     files.rewrite(target, edited);
   } on FileSystemException catch (e) {
-    stderr.writeln('Error: could not write $name: '
+    _error('could not write $name: '
         '${e.osError?.message ?? e.message}');
     exit(1);
   }
   stdout.writeln('\n${'✔'.green()} Wrote ${_describe(fixes)} to $name');
+  _add('changed', {'path': name});
   return true;
 }
 
