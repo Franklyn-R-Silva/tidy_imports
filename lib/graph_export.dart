@@ -145,6 +145,7 @@ Map<String, Object?> reportJson(
   int top = 10,
   Map<String, Object?>? dependencies,
   Iterable<(String, String)> forbidden = const [],
+  List<Map<String, Object?>> misplaced = const [],
 }) {
   final scope = files.toSet();
   final fanIn = graph.fanIn();
@@ -186,6 +187,7 @@ Map<String, Object?> reportJson(
     'forbidden': [
       for (final (from, to) in forbidden) {'from': from, 'to': to},
     ],
+    'misplaced': misplaced,
     'metrics': {
       'mostImported': top10(fanIn),
       'mostImporting': top10(fanOut),
@@ -225,7 +227,8 @@ Map<String, Object?> reportJson(
 /// subfolder of the repository is placed right, where a project-relative path
 /// would be read from the repository root. Unused and test-only dependencies
 /// are warnings, so they are left out here as they are left out of the exit
-/// code.
+/// code. A file in another feature's folder is a warning too, but one with a
+/// place in the code: [misplaced], path -> who uses it, is one `note` each.
 Map<String, Object?> reportSarif(
   ImportGraph graph, {
   required String root,
@@ -233,6 +236,7 @@ Map<String, Object?> reportSarif(
   required Iterable<String> unreachable,
   Iterable<(String, String)> forbidden = const [],
   Map<String, List<String>> devOnly = const {},
+  Map<String, String> misplaced = const {},
 }) {
   Map<String, Object?> result(String rule, String file, String message) => {
         'ruleId': rule,
@@ -298,6 +302,12 @@ Map<String, Object?> reportSarif(
                     'dev_dependencies, so nobody who depends on this package '
                     'can build it. Move it to dependencies.',
               ),
+          for (final entry in misplaced.entries)
+            result(
+              'misplaced-file',
+              entry.key,
+              "This file lives in another feature's code: ${entry.value}.",
+            ),
         ],
       },
     ],
@@ -307,7 +317,7 @@ Map<String, Object?> reportSarif(
 const _findings =
     'https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#findings';
 
-/// The three kinds of [reportSarif] result. Code scanning requires each
+/// The kinds of [reportSarif] result. Code scanning requires each
 /// rule's descriptions and help.
 const _sarifRules = [
   {
@@ -375,7 +385,25 @@ const _sarifRules = [
         'https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#checking-imports-against-pubspecyaml',
     'defaultConfiguration': {'level': 'error'},
   },
+  {
+    'id': 'misplaced-file',
+    'name': 'MisplacedFile',
+    'shortDescription': {'text': "A file in another feature's folder"},
+    'fullDescription': {
+      'text': 'Only one other feature imports this file, and its own does '
+          'not; or two or more other features import it.',
+    },
+    'help': {
+      'text': 'Move it where it is used, or to shared_folder, with the '
+          '--move command the text report prints.',
+    },
+    'helpUri': _misplacedHelp,
+    'defaultConfiguration': {'level': 'note'},
+  },
 ];
+
+const _misplacedHelp =
+    'https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#files-in-another-features-folder';
 
 /// [message] as a GitHub Actions `::error` workflow command on line 1 of
 /// [file], so GitHub marks the file in the pull request.

@@ -99,6 +99,8 @@ Run modes
                                  dependencies nothing imports, dev-only
                                  packages imported from lib/, bin/ or hook/,
                                  dependencies only tests and tools import,
+                                 files that live in another feature's
+                                 folder (with the --move that fixes each),
                                  the most imported files and how the
                                  features couple. Sorts nothing, writes
                                  nothing.
@@ -160,6 +162,15 @@ Run modes
                                  git instead, everything since the commit
                                  <git-ref> and HEAD share, the working tree
                                  and new files included.
+      --map                      Print a short Markdown map of the project:
+                                 packages, entry points, features, the most
+                                 imported files, forbidden_imports rules and
+                                 the count of --report's findings. For people
+                                 and AI agents new to the code.
+      --write <file>             With --map: put the map between its marker
+                                 lines in <file>, or at its end. With
+                                 --exit-if-changed, exit 1 instead when that
+                                 block is out of date.
       --dry-run                  Report what would change; write nothing.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format
@@ -212,6 +223,7 @@ Examples
   dart run tidy_imports --move lib/features/auth lib/features/account
   dart run tidy_imports --moves moves.txt --dry-run --diff
   dart run tidy_imports --affected --since=origin/main  # tests to run
+  dart run tidy_imports --map --write AGENTS.md  # a map for agents
 
 More
   Docs:   https://github.com/Franklyn-R-Silva/tidy_imports/tree/main/docs

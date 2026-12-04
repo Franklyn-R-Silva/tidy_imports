@@ -54,8 +54,10 @@ is a dependency swap.
   `always_use_package_imports`.
 - **A picture of your architecture** — [`--report`](#see-your-architecture)
   finds import cycles, dead files and coupling between features, checks the
-  boundaries you set in `forbidden_imports`, and draws it all as Mermaid, DOT
-  or JSON, or hands the findings to GitHub code scanning as SARIF.
+  boundaries you set in `forbidden_imports`, names the files that live in
+  another feature's folder with the `--move` that fixes each, and draws it all
+  as Mermaid, DOT or JSON, or hands the findings to GitHub code scanning as
+  SARIF.
 - **One file's neighbours** — [`--deps`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#one-file---deps)
   lists what a file imports, what imports it and the tests that reach it,
   from the resolved graph rather than a grep.
@@ -63,6 +65,10 @@ is a dependency swap.
   names the tests that reach the files you changed, or the files changed
   since a git ref, each with the reason, so CI and agents run those instead of
   the whole suite.
+- **A map for whoever reads the code next** — [`--map`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#a-map-of-the-project---map)
+  writes a short Markdown outline of the project (packages, entry points,
+  features, the files to start from) into `AGENTS.md` or `CLAUDE.md`, and
+  `--exit-if-changed` keeps it current in CI.
 - **Move a file, keep its imports** — [`--move`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file)
   moves a Dart file or a folder and rewrites every import, export and part
   that points at it, as your editor does on rename, for a `git mv`, a script
@@ -339,6 +345,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--move <from> <to>` · `--moves <file>` | Move a Dart file or a folder and rewrite every import, export and part that points at it · many moves in one run, one pair a line |
 | `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
 | `--affected <path>...` · `--since=<git-ref>` | The tests that reach the changed files · the files changed since a git ref (`--format=paths` for `xargs`) |
+| `--map` · `--write <file>` | A short Markdown map of the project · kept between two marker lines in a file |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 
@@ -348,7 +355,7 @@ The lists, with no flag:
 |---|---|
 | `include_files` · `ignored_files` | Regexes on the path from the project root: files outside the scanned folders to sort too · files never sorted nor reported |
 | `tiers` · `test_import_prefixes` | Groups of your own, between Package and Project imports · the file-name prefixes `--test-imports` looks for |
-| `report_roots` · `forbidden_imports` · `ignored_dependencies` | For `--report`: extra entry points · imports that are a finding · dependencies it never flags |
+| `report_roots` · `forbidden_imports` · `ignored_dependencies` · `shared_folder` | For `--report`: extra entry points · imports that are a finding · dependencies it never flags · where code several features import goes |
 
 → [Every flag and config key](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/configuration.md)
 
@@ -375,7 +382,7 @@ Every check reads the whole project and names **every** problem before exiting
 never a stack trace. Add `--format=github` to the sort check and GitHub marks
 each unsorted file in the pull request; `--report --format=sarif` sends the
 findings to code scanning. A script or an AI agent adds `--format=json` to a
-sort, a check, `--move`, `--doctor`, `--deps`, `--where` or `--affected`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
+sort, a check, `--move`, `--doctor`, `--deps`, `--where`, `--affected` or `--map`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
 instead of the text.
 
 ```yaml
@@ -405,9 +412,10 @@ The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 | [Tricky imports](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/tricky-imports.md) | Multi-line, conditional and commented directives |
 | [CI](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md) | GitHub Actions, exit codes, JSON for scripts and agents, pull request annotations, pre-commit |
 | [Editors, git hooks and melos](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/editors.md) | VS Code, format on save, Android Studio / IntelliJ, lefthook, melos |
+| [Using it from an AI agent](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md) | A block for `AGENTS.md` / `CLAUDE.md`, a Claude Code hook, what each command tells the agent |
 | [Using it as a library](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/library-api.md) | The pure functions behind the CLI |
 
-**With an AI assistant:** these docs are indexed on [Context7](https://context7.com/franklyn-r-silva/tidy_imports) as `/franklyn-r-silva/tidy_imports`, so an agent with the Context7 MCP (Claude Code, Cursor, VS Code) answers from the current docs instead of guessing flags. Without it, point the agent at [`llms.txt`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/llms.txt).
+**With an AI assistant:** these docs are indexed on [Context7](https://context7.com/franklyn-r-silva/tidy_imports) as `/franklyn-r-silva/tidy_imports`, so an agent with the Context7 MCP (Claude Code, Cursor, VS Code) answers from the current docs instead of guessing flags. Without it, point the agent at [`llms.txt`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/llms.txt). To have the agent *use* tidy_imports while it works, see [using it from an AI agent](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md).
 
 ## Coming from import_sorter
 
