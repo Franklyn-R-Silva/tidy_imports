@@ -3322,6 +3322,10 @@ tidy_imports:
         (['tool/t.dart', 'lib/c.dart'], 'tool/t.dart is not one'),
         (['lib/gone.dart', 'lib/c.dart'], 'lib/gone.dart does not exist'),
         (['lib/a.dart', 'lib/c.txt'], 'lib/c.txt does not end in .dart'),
+        (
+          ['lib/a.dart', 'tool/a.dart'],
+          'lib/b.dart would import tool/a.dart, which is outside every lib/',
+        ),
         (['lib/a.dart'], 'takes two paths'),
         (['lib/a.dart', 'lib/c.dart', '--report'], 'does not take --report'),
         (['lib/a.dart', 'lib/c.dart', '--stdin=lib/a.dart'], 'does not take'),
@@ -3581,6 +3585,21 @@ tidy_imports:
           'package:demo/core/user.dart  (demo)\n');
       expect(run(['--where', 'test/user_test.dart']).stdout,
           contains('has no package: URI'));
+    });
+
+    test('from lib/, a file outside every lib/ is an error (#278)', () {
+      write('tool/t.dart', 'void main() {}\n');
+
+      final result =
+          run(['--where', 'tool/t.dart', '--from', 'lib/core/user.dart']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr,
+          startsWith('Error: tool/t.dart is outside every lib/, so no import'));
+      expect(
+          run(['--where', 'tool/t.dart', '--from', 'test/user_test.dart'])
+              .stdout,
+          "import '../tool/t.dart';\n");
     });
 
     test('a path and --from give the directive to paste', () {

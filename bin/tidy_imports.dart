@@ -2420,6 +2420,11 @@ int _where(
         packageName: packageName,
         packages: packages,
         package: package ?? (here != 0 ? here : lean((_, __) => true)) > 0);
+    if (written == null) {
+      _error('$path is outside every lib/, so no import in $from, under '
+          'lib/, reaches it: a relative one climbs out of its package.');
+      return 1;
+    }
     directive = "import '$written';";
   }
 
@@ -3137,7 +3142,16 @@ int _move(
   String key(Iterable<String> group) => (group.toList()..sort()).join('\n');
   final cycles = {for (final group in before.cycles()) key(group)};
   final forbidden = {for (final (a, b) in before.forbidden(rules)) '$a\n$b'};
+  String moved(String path) => dartMoves[path] ?? path;
   final added = [
+    // No URI under lib/ reaches a file outside every lib/ (#278).
+    for (final MapEntry(key: a, value: targets) in before.edges.entries)
+      for (final b in targets)
+        if ((moved(a) != a || moved(b) != b) &&
+            after.libraryRoot(moved(a)) != null &&
+            after.libraryRoot(moved(b)) == null)
+          'after the move, ${moved(a)} would import ${moved(b)}, which is '
+              'outside every lib/, and no import under lib/ reaches it.',
     for (final group in after.cycles())
       if (!cycles.contains(key(group.map(old))))
         'after the move, ${[

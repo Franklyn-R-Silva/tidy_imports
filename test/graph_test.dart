@@ -140,6 +140,19 @@ void main() {
               'test/fixtures/app/lib/util.dart'),
           'package:app/util.dart');
     });
+
+    test('importUri gives no URI from lib/ to a file outside every lib/ (#278)',
+        () {
+      String? uri(String file, String target) => importUri(file, target,
+          packageName: 'app', packages: const {'packages/core': 'core'});
+
+      // Resolved against package:app/billing/pay.dart, ../../tool/ climbs out.
+      expect(uri('lib/billing/pay.dart', 'tool/token.dart'), isNull);
+      expect(uri('packages/core/lib/a.dart', 'packages/core/tool/t.dart'),
+          isNull);
+      expect(uri('test/a_test.dart', 'tool/token.dart'), '../tool/token.dart');
+      expect(uri('bin/main.dart', 'tool/token.dart'), '../tool/token.dart');
+    });
   });
 
   group('resolveUri edge cases', () {

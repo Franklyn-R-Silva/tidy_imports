@@ -177,7 +177,10 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   `package:` stays `package:`. A file in a `lib/` is reached with `package:`
   from anywhere outside that `lib/` (another package, or `test/` and `bin/`
   of its own), never with `../lib/`. A file outside every `lib/` is reached
-  with a relative path.
+  with a relative path from outside every `lib/`. From a file under `lib/`
+  nothing reaches it: a relative path there climbs out of the package. So a
+  move that would leave a file under `lib/` importing one outside every
+  `lib/` is refused.
 - The moved file's own relative URIs are rewritten so they still reach the
   same files from its new folder, `part` and `part of` included.
 - The files it changed are then sorted with your usual options, unless the
@@ -262,7 +265,9 @@ dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.
   Effective Dart prefers. From outside that `lib/` (`test/`, another package)
   the file is reached with `package:`, and a file outside every `lib/` with a
   relative path. So is a file whose `package:` URI names another package's
-  file from there, when two packages share a name (a test fixture).
+  file from there, when two packages share a name (a test fixture). From a
+  file under `lib/`, no import reaches a file outside every `lib/`, and it is
+  an `Error:` line.
 - A file outside every `lib/` has no `package:` URI, and it says so.
 - A URI or path that names no Dart file is one `Error:` line naming the
   closest file, and exit 1. A package that is not part of the project

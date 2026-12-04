@@ -871,7 +871,8 @@ bool onlyExports(List<String> lines) {
 /// is not in — another package's, or its own from `test/` — is reached by
 /// `package:`: a relative path into it is a second name for the same library.
 /// One outside every `lib/` has no `package:` form, so it is reached by a
-/// relative path.
+/// relative path, and from a file under `lib/` by none: that URI is left as
+/// written, and `--move` refuses such a move (#278).
 List<String> rewriteForMove(
   List<String> lines, {
   required String file,
@@ -939,16 +940,19 @@ List<String> rewriteForMoves(
 
 /// The URI [file] writes to reach the project file [target], both
 /// project-relative paths as [resolveUri] reads them; null for an empty
-/// [target].
+/// [target], or for one no URI in [file] reaches.
 ///
 /// A [target] in the `lib/` [file] is in is reached by a relative path, or by
 /// `package:` when [package] asks for it. One in a `lib/` the file is not in —
 /// another package's, or its own from `test/` — is reached by `package:`: a
 /// relative path into it is a second name for the same library, and what
 /// `avoid_relative_lib_imports` reports (#145). One outside every `lib/` has
-/// no `package:` form, so it is reached by a relative path, and so is one
-/// whose `package:` URI names another package's file from [file], when two
-/// packages share a name (#250).
+/// no `package:` form, so it is reached by a relative path from a file
+/// outside every `lib/` too, and by nothing from one under `lib/`: a relative
+/// path there resolves against the file's `package:` URI and climbs out of
+/// the package (#278). One whose `package:` URI names another package's file
+/// from [file], when two packages share a name, is reached by a relative path
+/// (#250).
 String? importUri(
   String file,
   String target, {
@@ -958,6 +962,7 @@ String? importUri(
 }) {
   final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
   final lib = graph.libraryRoot(target);
+  if (lib == null && graph.libraryRoot(file) != null) return null;
   if (lib != null) {
     final dir = lib == 'lib/' ? '' : lib.substring(0, lib.length - 5);
     // The package directory [file] belongs to; the root's is ''.
