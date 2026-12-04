@@ -3881,19 +3881,21 @@ Directory? _scratch;
 /// each, in a new temporary folder that [_callTool] deletes.
 String _movesFile(Object? moves) {
   if (moves is! List ||
+      moves.isEmpty ||
       moves.any(
           (m) => m is! List || m.length != 2 || m.any((p) => p is! String))) {
     throw const FormatException(
-        '"moves" must be a list of [from, to] pairs of strings.');
+        '"moves" must be a list of one [from, to] pair of strings or more.');
   }
   final lines = StringBuffer();
   for (final move in moves.cast<List<Object?>>()) {
     for (final path in move.cast<String>()) {
       // A --moves line is split at blanks, and # starts a comment there.
-      if (_noNul('moves', path).contains(RegExp(r'\s')) ||
+      if (_noNul('moves', path).isEmpty ||
+          path.contains(RegExp(r'\s')) ||
           path.startsWith('#')) {
         throw FormatException('"moves" holds "$path", which a --moves line '
-            'cannot: it has a blank or starts with #.');
+            'cannot: it is empty, has a blank or starts with #.');
       }
     }
     lines.writeln(move.join(' '));
