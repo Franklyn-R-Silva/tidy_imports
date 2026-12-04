@@ -285,7 +285,8 @@ fresh on every call:
 A tool that writes is marked `destructiveHint`, and one that only reads
 `readOnlyHint`, so the client can ask before a write. Each input schema has
 `additionalProperties: false`, and an argument a tool does not take is an
-error that names it, never dropped. `isError` is true when
+error that names it, never dropped. So is a string that holds a NUL
+character, which the system would cut short. `isError` is true when
 the mode exits non-zero (an error, or a check that found an unsorted file),
 when an argument has the wrong type, and when the program cannot be started
 again. The server speaks JSON-RPC 2.0, one message per line, with the

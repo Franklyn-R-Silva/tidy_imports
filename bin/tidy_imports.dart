@@ -3848,8 +3848,9 @@ Map<String, Object> _pathsSchema(String description) => {
 List<String> _strings(Map<Object?, Object?> arguments, String key) =>
     switch (arguments[key]) {
       null => const [],
-      final List<Object?> list when list.every((e) => e is String) =>
-        list.cast<String>(),
+      final List<Object?> list when list.every((e) => e is String) => [
+          for (final value in list.cast<String>()) _noNul(key, value),
+        ],
       _ => throw FormatException('"$key" must be a list of strings.'),
     };
 
@@ -3858,10 +3859,18 @@ List<String> _strings(Map<Object?, Object?> arguments, String key) =>
 String? _string(Map<Object?, Object?> arguments, String key,
         {bool required = false}) =>
     switch (arguments[key]) {
-      final String value => value,
+      final String value => _noNul(key, value),
       null when !required => null,
       _ => throw FormatException('"$key" must be a string.'),
     };
+
+/// [value], an argument for the program a tool runs. The system cuts an
+/// argument at a NUL, so one that holds a NUL is refused: the pattern
+/// "a\u0000b" ran as "a" and matched every file.
+String _noNul(String key, String value) => value.contains('\u0000')
+    ? throw FormatException('"$key" holds a NUL character, which no program '
+        'argument can hold.')
+    : value;
 
 /// `--mcp`: an MCP server on stdin and stdout, JSON-RPC 2.0 with one message
 /// per line (#142). It answers `initialize`, `ping`, `tools/list` and

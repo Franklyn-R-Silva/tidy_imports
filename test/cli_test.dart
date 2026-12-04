@@ -2872,6 +2872,11 @@ ignored_files:
         call(4, 'sort_imports', {
           'files': ['--remove-unused']
         }),
+        // The system cuts an argument at a NUL: this one ran as "a", and
+        // sorted every file.
+        call(14, 'sort_imports', {
+          'files': ['a\u0000b']
+        }),
         // Each of these three stopped the server.
         [0xff, 0x0a],
         '{"jsonrpc":"2.0","id":$deep,"method":"ping"}',
@@ -2908,13 +2913,13 @@ ignored_files:
       expect([
         for (final a in answers) (a['error'] as Map?)?['code']
       ], [
-        -32700, -32601, -32602, null, null, -32700, -32600, -32602, //
+        -32700, -32601, -32602, null, null, null, -32700, -32600, -32602, //
         -32600, -32600, -32600, -32600, null, null, null,
       ]);
       expect([
         for (final a in answers) a['id']
       ], [
-        null, 1, 2, 3, 4, null, null, 6, //
+        null, 1, 2, 3, 4, 14, null, null, 6, //
         7, 8, null, null, 9, 10, 5,
       ]);
       // A bad argument is the model's to fix: a result it reads.
@@ -2925,9 +2930,19 @@ ignored_files:
         'isError': true,
       });
       expect(document(answers[4])['changed'], isEmpty);
+      expect(answers[5]['result'], {
+        'content': [
+          {
+            'type': 'text',
+            'text': '"files" holds a NUL character, which no program argument '
+                'can hold.',
+          }
+        ],
+        'isError': true,
+      });
       expect(libFile('main.dart').readAsStringSync(), unsorted);
-      expect((answers[12]['result'] as Map)['protocolVersion'], '2025-11-25');
-      final failed = answers[13]['result'] as Map;
+      expect((answers[13]['result'] as Map)['protocolVersion'], '2025-11-25');
+      final failed = answers[14]['result'] as Map;
       expect(failed['isError'], true);
       expect(failed['content'][0]['text'], startsWith('could not run'));
       expect(answers.last['result'], isEmpty);
