@@ -83,7 +83,9 @@ A directive on the line where a `/* */` over several lines closes
 (`*/ import 'dart:io';`) is read too, since 3.0.0. `--report` and `--move` see
 it where it is, and `--move` keeps the `*/` in front of it. The sort puts the
 directive on a line of its own, in its group. The comment, `*/` included,
-stays where a comment between imports goes.
+stays where a comment between imports goes. An annotation or an `// ignore:`
+on that line (`*/ @Deprecated('x')`) goes on a line of its own the same way
+when a directive follows it, and stays with that directive.
 
 ## What is never moved
 

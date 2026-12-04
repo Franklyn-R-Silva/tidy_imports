@@ -3745,4 +3745,39 @@ void main() {}
         false);
     expect(open.unterminatedAt, 2);
   });
+
+  test('an annotation or // ignore: where a /* */ closes stays on (#212)', () {
+    for (final note in [
+      "@Deprecated('use b')",
+      '// ignore: depend_on_referenced_packages',
+    ]) {
+      final result = sortImports([
+        "import 'package:b/b.dart';",
+        '/* legacy',
+        '*/ $note',
+        "import 'dart:io';",
+        '',
+        'void main() {}',
+      ], 'demo', false, false, false);
+
+      expect(
+        result.sortedFile,
+        "// Dart imports:\n$note\nimport 'dart:io';\n\n"
+        "// Package imports:\nimport 'package:b/b.dart';\n\n"
+        '/* legacy\n*/\n\nvoid main() {}\n',
+        reason: note,
+      );
+      final again = sortImports(const LineSplitter().convert(result.sortedFile),
+          'demo', false, false, false);
+      expect(again.updated, isFalse, reason: note);
+    }
+
+    // With no directive below it, the line is left as it is.
+    final lines = ['/* legacy', '*/ @override', 'void main() {}'];
+    expect(
+        sortImports(
+                ["import 'dart:io';", ...lines], 'demo', false, false, false)
+            .sortedFile,
+        "// Dart imports:\nimport 'dart:io';\n\n${lines.join('\n')}\n");
+  });
 }
