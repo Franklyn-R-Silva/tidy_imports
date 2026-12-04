@@ -1816,8 +1816,8 @@ Set<String> _roots(
 /// A file `--report` finds in another feature's folder (#139): [rule] is
 /// `elsewhere` or `shared`, [features] the last folder of each feature whose
 /// files import it, and [suggestedPath] where `--move` should take it, null
-/// for a shared file when no `shared_folder` is set and when the path is
-/// taken.
+/// for a shared file when no `shared_folder` is set, when the path is taken
+/// and when it is outside the file's own `lib/`.
 typedef _Misplaced = ({
   String path,
   String rule,
@@ -1830,9 +1830,11 @@ typedef _Misplaced = ({
 /// that no file of its own feature imports and files of exactly one other
 /// feature do (`elsewhere`: the same path under that feature), and one that
 /// files of two or more other features import (`shared`: the same path under
-/// [sharedFolder], when it is set). Left out: [roots], files out of
-/// [inScope], files outside every feature, generated files, a barrel that
-/// only exports, a move one of [rules] would newly forbid, and a file in one
+/// [sharedFolder], when it is set). Only importers in the file's own `lib/`
+/// count, and the rule has to hold with and without those that import two or
+/// more other features. Left out: [roots], files out of [inScope], files outside
+/// every feature, generated files, a barrel that only exports, a file that
+/// owns a part, a move one of [rules] would newly forbid, and a file in one
 /// of [cycles] with files of the folder it would move into. A part is left
 /// out too: its owner imports it from its own feature.
 List<_Misplaced> _misplaced(
@@ -1854,6 +1856,18 @@ List<_Misplaced> _misplaced(
   bool forbids(String from, String to) =>
       rules.any((r) => r.$1.hasMatch('/$from') && r.$2.hasMatch('/$to'));
 
+  // A file that imports two or more other features, such as a router or a DI
+  // file, wires them together: it says nothing about where they belong. The
+  // shared folder and another package's files are not features to wire.
+  final composing = <String, bool>{};
+  bool composes(String file) => composing[file] ??= {
+        for (final target in graph.edges[file]!)
+          if (graph.libraryRoot(target) == graph.libraryRoot(file) &&
+              (sharedFolder == null || !target.startsWith('$sharedFolder/')))
+            featureOf(target),
+      }.difference({null, featureOf(file)}).length >
+      1;
+
   final importers = <String, Set<String>>{};
   graph.edges.forEach((from, targets) {
     for (final to in targets) {
@@ -1872,19 +1886,27 @@ List<_Misplaced> _misplaced(
     final own = featureOf(path);
     if (own == null || roots.contains(path) || !inScope(path)) continue;
     if (sharedFolder != null && path.startsWith('$sharedFolder/')) continue;
-    // Tests and files outside a feature use a file wherever it is.
+    final root = graph.libraryRoot(path);
+    // Tests and files outside a feature use a file wherever it is, and
+    // another package uses its public API (#286).
     final users = [
       for (final file in importers[path] ?? const <String>{})
-        if (featureOf(file) != null) file,
+        if (featureOf(file) != null && graph.libraryRoot(file) == root) file,
     ]..sort();
     final features = {for (final file in users) featureOf(file)!};
     final others = features.difference({own});
+    // The finding has to hold without the files that compose features, or a
+    // router sent every page into its own folder (#287).
+    final placed = {
+      for (final file in users)
+        if (!composes(file)) featureOf(file)!,
+    }.difference({own});
     final String rule;
     final String? into;
-    if (others.length == 1 && !features.contains(own)) {
+    if (others.length == 1 && !features.contains(own) && placed.length == 1) {
       rule = 'elsewhere';
       into = others.single;
-    } else if (others.length > 1) {
+    } else if (others.length > 1 && placed.length > 1) {
       rule = 'shared';
       into = sharedFolder;
     } else {
@@ -1897,7 +1919,9 @@ List<_Misplaced> _misplaced(
         (cycleOf[path] ?? const []).any((file) => file.startsWith('$into/'))) {
       continue;
     }
-    final to = into == null ? null : '$into${path.substring(own.length)}';
+    final at = into == null ? null : '$into${path.substring(own.length)}';
+    // A --move out of the file's own lib/ breaks its package (#286).
+    final to = at != null && graph.libraryRoot(at) == root ? at : null;
     // The suggestion must not add a finding.
     bool breaksRule(String to) =>
         users.any((file) => forbids(file, to) && !forbids(file, path)) ||
@@ -1907,7 +1931,11 @@ List<_Misplaced> _misplaced(
     final lines = const LineSplitter().convert(utf8.decode(
         File('$currentPath/$path').readAsBytesSync(),
         allowMalformed: true));
-    if (sort.isGenerated(lines) || sort.onlyExports(lines)) continue;
+    if (sort.isGenerated(lines) ||
+        sort.onlyExports(lines) ||
+        sort.ownsParts(lines)) {
+      continue;
+    }
     // --move never writes over a file, so a target already there, or taken
     // by an earlier suggestion, gets no command (#246).
     final free = to != null &&

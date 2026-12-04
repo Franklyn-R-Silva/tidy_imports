@@ -56,7 +56,7 @@ you type still win over both.
 | — | `ignored_files` | `[]` | Regexes on the project-relative path: files never sorted nor reported |
 | — | `report_roots` | `[]` | [Extra entry points](import-graph.md#what-counts-as-an-entry-point) for `--report` |
 | `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report` |
-| — | `shared_folder` | none | Where `--report` suggests moving [a file several features import](import-graph.md#files-in-another-features-folder), such as `lib/core`: a path from the project root, a `/` at either end dropped |
+| — | `shared_folder` | none | Where `--report` suggests moving [a file several features import](import-graph.md#files-in-another-features-folder), such as `lib/core`: a folder inside a `lib/`, from the project root. `\` reads as `/`, and `.` and empty segments are dropped, so `./lib/core/` is `lib/core` |
 | — | `forbidden_imports` | `[]` | [Imports `--report` treats as findings](import-graph.md#imports-a-rule-forbids): `from` and `to` regexes on the project-relative path |
 | — | `ignored_dependencies` | `[]` | [Dependencies `--report` never flags](import-graph.md#checking-imports-against-pubspecyaml) |
 
@@ -140,8 +140,10 @@ from its root, [see above](#in-a-monorepo). A `tiers` entry with a blank
 `test_import_prefixes` entry: every file name starts with it. So is an empty
 `ignored_files`, `include_files` or `report_roots` entry: as a regex it matches
 every file. So is a `forbidden_imports` rule with an empty `from` or `to`, for
-the same reason. A `shared_folder` with nothing but slashes names no folder,
-and is ignored with a warning too.
+the same reason. A `shared_folder` with nothing but slashes and dots names no
+folder. One outside every package's `lib/` (or under a `test/`) holds files
+that `lib/` cannot import, and a `lib/` itself holds every feature, so
+nothing would be named: each is ignored with a warning too.
 
 `include_files` **adds** to the
 [directories scanned](getting-started.md#directories-scanned); it never
