@@ -3555,7 +3555,7 @@ void main() {}
         "import 'dart:io';",
         '',
         'void main() {}',
-      ], 'demo', false, false, false);
+      ], 'demo');
 
       expect(
         result.sortedFile,
@@ -3564,17 +3564,14 @@ void main() {}
         '/* legacy\n*/\n\nvoid main() {}\n',
         reason: note,
       );
-      final again = sortImports(const LineSplitter().convert(result.sortedFile),
-          'demo', false, false, false);
+      final again =
+          sortImports(const LineSplitter().convert(result.sortedFile), 'demo');
       expect(again.updated, isFalse, reason: note);
     }
 
     // With no directive below it, the line is left as it is.
     final lines = ['/* legacy', '*/ @override', 'void main() {}'];
-    expect(
-        sortImports(
-                ["import 'dart:io';", ...lines], 'demo', false, false, false)
-            .sortedFile,
+    expect(sortImports(["import 'dart:io';", ...lines], 'demo').sortedFile,
         "// Dart imports:\nimport 'dart:io';\n\n${lines.join('\n')}\n");
   });
 }
