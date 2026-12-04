@@ -687,7 +687,8 @@ Future<void> main(List<String> args) async {
   final reached = dartFiles.keys.toList();
   // A file named on the command line or through --stdin that the walk left
   // out may be one a package's include_files take. Each package it sits in is
-  // read when a root run reads it: the whole walk reaches a file of its (#326).
+  // read when a root run reads it: when a walk, the whole one or a package's
+  // include_files, reaches a file of its (#326).
   final named = [
     for (final arg in stdinPath != null
         ? [stdinPath]
@@ -698,6 +699,13 @@ Future<void> main(List<String> args) async {
           case final relative?)
         '$currentPath/$relative',
   ];
+  // Whether the package [path] belongs to holds a named file.
+  bool holdsNamed(String path) {
+    final root = files.toPosix(
+        _owningPackage(currentPath, path, packageName, packageNames).root);
+    return named.any((file) => files.toPosix(file).startsWith('$root/'));
+  }
+
   final taken = dartFiles.keys.map(files.toPosix).toSet();
   if (argResults['ignore-config'] != true &&
       named.any((path) => !taken.contains(files.toPosix(path)))) {
@@ -706,10 +714,8 @@ Future<void> main(List<String> args) async {
           .dartFiles(currentPath, const [],
               includeFiles: config.includeFiles, members: members)
           .keys) {
-        final root = files.toPosix(
-            _owningPackage(currentPath, path, packageName, packageNames).root);
         final relative = files.toPosix(path.replaceFirst(currentPath, ''));
-        if (named.any((file) => files.toPosix(file).startsWith('$root/')) &&
+        if (holdsNamed(path) &&
             !ignoreMatchers.any((m) => m.hasMatch(relative))) {
           reached.add(path);
         }
@@ -741,26 +747,33 @@ Future<void> main(List<String> args) async {
     if (own.includeFiles.isEmpty) continue;
     final under = '${files.toPosix(root)}/';
     try {
-      // An editor's buffer may not be saved yet: --stdin decides from the
-      // path, as it does for the root's include_files.
-      (stdinPath == null
-              ? files.dartFiles(root, const [], includeFiles: own.includeFiles)
-              : {
-                  for (final path in named)
-                    if (files.toPosix(path).startsWith(under) &&
-                        files.walks(
-                            root, files.toPosix(path).substring(under.length),
-                            includeFiles: own.includeFiles))
-                      path: File(path),
-                })
+      files
+          .dartFiles(root, const [], includeFiles: own.includeFiles)
           .forEach((path, file) {
         final relative = files.toPosix(path.replaceFirst(currentPath, ''));
-        if ((narrow.isEmpty || narrow.any((m) => m.hasMatch(relative))) &&
-            !ignoreMatchers.any((m) => m.hasMatch(relative))) {
+        if (ignoreMatchers.any((m) => m.hasMatch(relative))) return;
+        if (stdinPath == null &&
+            (narrow.isEmpty || narrow.any((m) => m.hasMatch(relative)))) {
           if (!dartFiles.containsKey(path)) reached.add(path);
           included[path] = file;
+        } else if (holdsNamed(path)) {
+          // Not in the run, but its package, nested here, is read for the
+          // named file, as the root run reads it.
+          reached.add(path);
         }
       });
+      // An editor's buffer may not be saved yet: --stdin decides from the
+      // path, as it does for the root's include_files.
+      for (final path in stdinPath == null ? const <String>[] : named) {
+        if (files.toPosix(path).startsWith(under) &&
+            files.walks(root, files.toPosix(path).substring(under.length),
+                includeFiles: own.includeFiles) &&
+            !ignoreMatchers.any((m) => m
+                .hasMatch(files.toPosix(path.replaceFirst(currentPath, ''))))) {
+          if (!dartFiles.containsKey(path)) reached.add(path);
+          included[path] = File(path);
+        }
+      }
     } on FormatException catch (e) {
       _error('$where: ${e.message}');
       exit(1);

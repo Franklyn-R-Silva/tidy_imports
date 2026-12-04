@@ -2725,6 +2725,24 @@ ignored_files:
       expect(run(['--sort-pubspec', 'packages/core/web/y.dart']).exitCode, 0);
       expect(corePubspec.readAsStringSync(), pubspec);
     });
+
+    test('so does one in a package only a parent include_files reach (#326)',
+        () {
+      at('packages/core/tidy_imports.yaml',
+          'include_files:\n  - ^/example/lib/\n');
+      at('packages/core/lib/a.dart', grouped);
+      at('packages/core/example/pubspec.yaml', 'name: core_example\n');
+      at('packages/core/example/tidy_imports.yaml',
+          'include_files:\n  - ^/tool/\n');
+      at('packages/core/example/lib/b.dart', grouped);
+      at('packages/core/example/tool/y.dart');
+
+      final check =
+          run(['--exit-if-changed', 'packages/core/example/tool/y.dart']);
+      expect(check.exitCode, 1, reason: '${check.stdout}${check.stderr}');
+      expect(check.stdout,
+          contains('Needs sorting: /packages/core/example/tool/y.dart'));
+    });
   });
 
   test('a file that cannot be written is one error line, and the run goes on',
@@ -3282,11 +3300,7 @@ ignored_files:
       at('packages/core/tidy_imports.yaml', 'include_files:\n  - ^/tool/\n');
       at('packages/core/lib/a.dart');
 
-      final result =
-          await filter('packages/core/tool/x.dart', utf8.encode(unsorted));
-
-      expect(result.exitCode, 0, reason: result.stderr);
-      expect(utf8.decode(result.stdout), '''
+      const grouped = '''
 // Dart imports:
 import 'dart:io';
 
@@ -3294,7 +3308,27 @@ import 'dart:io';
 import 'package:demo/z.dart';
 
 void main() {}
-''');
+''';
+
+      final result =
+          await filter('packages/core/tool/x.dart', utf8.encode(unsorted));
+
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(utf8.decode(result.stdout), grouped);
+
+      // A package below that only core's include_files reach (#326).
+      at('packages/core/tidy_imports.yaml',
+          'include_files:\n  - ^/tool/\n  - ^/example/lib/\n');
+      at('packages/core/example/pubspec.yaml', 'name: core_example\n');
+      at('packages/core/example/tidy_imports.yaml',
+          'include_files:\n  - ^/tool/\n');
+      at('packages/core/example/lib/b.dart', grouped);
+
+      final nested = await filter(
+          'packages/core/example/tool/y.dart', utf8.encode(unsorted));
+
+      expect(nested.exitCode, 0, reason: nested.stderr);
+      expect(utf8.decode(nested.stdout), grouped);
     });
 
     test('a directive that never ends is an error, the buffer echoed (#160)',
