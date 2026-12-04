@@ -50,6 +50,7 @@ export 'sort.dart'
         ImportSortData,
         declaresMain,
         directiveUris,
+        importUri,
         isGenerated,
         rewriteForMove,
         sortImports;

@@ -4,6 +4,9 @@ import 'dart:io';
 // Package imports:
 import 'package:yaml/yaml.dart';
 
+// Project imports:
+import 'package:tidy_imports/src/edit_distance.dart';
+
 /// Every key the reader below understands.
 ///
 /// Anything else in a config file is a typo, or an option from a version the
@@ -48,40 +51,13 @@ String? _closestKey(String name, [Set<String> keys = _knownKeys]) {
   String? closest;
   var best = 3;
   for (final key in keys) {
-    final distance = _editDistance(name, key);
+    final distance = editDistance(name, key);
     if (distance < best) {
       best = distance;
       closest = key;
     }
   }
   return closest;
-}
-
-/// Levenshtein distance, two rows at a time.
-int _editDistance(String a, String b) {
-  if (a == b) return 0;
-  if (a.isEmpty) return b.length;
-  if (b.isEmpty) return a.length;
-
-  var previous = List<int>.generate(b.length + 1, (final i) => i);
-  var current = List<int>.filled(b.length + 1, 0);
-
-  for (var i = 0; i < a.length; i++) {
-    current[0] = i + 1;
-    for (var j = 0; j < b.length; j++) {
-      final substitution = previous[j] + (a[i] == b[j] ? 0 : 1);
-      final insertion = current[j] + 1;
-      final deletion = previous[j + 1] + 1;
-      current[j + 1] = substitution < insertion
-          ? (substitution < deletion ? substitution : deletion)
-          : (insertion < deletion ? insertion : deletion);
-    }
-    final swap = previous;
-    previous = current;
-    current = swap;
-  }
-
-  return previous[b.length];
 }
 
 /// A user-defined import tier that sits between generic `package:` imports
