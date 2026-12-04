@@ -2824,8 +2824,10 @@ ignored_files:
       expect(tools.values.map((t) => t['inputSchema']['additionalProperties']),
           everyElement(false));
 
-      // Unsorted: the check fails, with the file and its diff.
-      expect((check['result'] as Map)['isError'], true);
+      // Unsorted: the check fails, with the file and its diff. The tool did
+      // not: isError is for a tool that failed.
+      expect((check['result'] as Map)['isError'], false);
+      expect(document(check)['ok'], false);
       final changed = document(check)['changed'] as List;
       final main = changed.firstWhere((c) => c['path'] == 'lib/main.dart');
       expect(main['diff'], contains('+// Dart imports:'));

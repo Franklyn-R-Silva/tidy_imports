@@ -3699,7 +3699,7 @@ final _tools = <String, _Tool>{
     description: 'Check that the imports of the given Dart files, or of the '
         'whole project, are sorted, and write nothing. Returns the JSON '
         'document of --exit-if-changed --diff: each file that needs sorting, '
-        'with its diff. isError is true when one does. "files" holds regular '
+        'with its diff. "ok" is false when one does. "files" holds regular '
         'expressions on the path, as in sort_imports.',
     properties: {
       'files': _pathsSchema('Dart files or regular expressions, from the '
@@ -3991,7 +3991,7 @@ Future<void> _mcp() async {
 
 /// Runs the tool [params] names with its arguments: this program again, in
 /// the folder the server started in, with `--format=json`. The result is the
-/// document it printed, and `isError` says it exited non-zero.
+/// document it printed, and `isError` says its `errors` are not empty.
 Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
   final name = params['name'];
   final tool = _tools[name];
@@ -4056,6 +4056,15 @@ Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
   }
   stderr.write(result.stderr);
   final out = '${result.stdout}'.trim();
+  // isError says the tool failed. A check that finds unsorted files did its
+  // job: its document says ok: false, with no error.
+  Object? document;
+  try {
+    document = jsonDecode(out);
+  } on FormatException {
+    document = null;
+  }
+  final errors = document is Map ? document['errors'] : null;
   return answer(out.isEmpty ? '${result.stderr}'.trim() : out,
-      isError: result.exitCode != 0);
+      isError: errors is List ? errors.isNotEmpty : result.exitCode != 0);
 }
