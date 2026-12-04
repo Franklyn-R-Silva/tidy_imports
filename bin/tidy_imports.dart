@@ -2246,7 +2246,12 @@ int _deps(
 
   final ownPackages = graph.packages.values.toSet();
   final testFolders = _testFolders(graph);
-  final cycles = graph.cycles();
+  // Each file of a cycle with its group, built once: a search of the groups
+  // per file, and of the group per line printed, was quadratic (#260).
+  final cycleOf = {
+    for (final group in graph.cycles())
+      for (final file in group) file: group,
+  };
 
   for (final (index, path) in targets.indexed) {
     final imports = walk(path, (file) => graph.edges[file], depth);
@@ -2271,8 +2276,7 @@ int _deps(
         .map((name) => 'package:$name')
         .toList()
       ..sort();
-    final cycle =
-        cycles.firstWhere((group) => group.contains(path), orElse: () => []);
+    final cycle = cycleOf[path];
 
     _add('deps', {
       'path': path,
@@ -2280,7 +2284,7 @@ int _deps(
       'packages': packages,
       'importedBy': importedBy,
       'tests': tests,
-      'cycle': cycle.isEmpty ? null : cycle,
+      'cycle': cycle,
     });
 
     if (index > 0) stdout.writeln();
@@ -2289,7 +2293,7 @@ int _deps(
       stdout.writeln('  $title (${entries.length})');
       final width = entries.fold(0, (w, entry) => max(w, entry.length));
       for (final entry in entries) {
-        stdout.writeln(cycle.contains(entry)
+        stdout.writeln(cycle != null && identical(cycleOf[entry], cycle)
             ? '    ${entry.padRight(width)}  ↺ cycle'
             : '    $entry');
       }
