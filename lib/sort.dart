@@ -535,7 +535,7 @@ ImportSortData sortImports(
       }
 
       if (start < lines.length && startsDirective(lines[start])) {
-        final span = _scanDirective(lines, start);
+        final (span, end) = _scanDirective(lines, start);
         // A directive that never ends is a syntax error. The file is left as
         // it is, as `dart format` leaves it: read on, the code below it was
         // sorted into the imports (#160). Only at column 0: an indented
@@ -544,6 +544,25 @@ ImportSortData sortImports(
           return ImportSortData('${input.join('\n')}\n', false,
               unterminatedAt:
                   start + 1 - splits.where((at) => at < start).length);
+        }
+        // Code after its `;` gets a line of its own: moved with the
+        // directive, `void main() {}` landed among the imports (#256).
+        final last = start + span - 1;
+        if (span > 0 && _leadingCode(lines[last].substring(end)).isNotEmpty) {
+          // An `// ignore:` right above covered that code too, so it goes
+          // along: kept with the directive alone, a second import on the
+          // line lost it.
+          final pragmas = [
+            if (span == 1)
+              for (var p = start;
+                  p > index && _isIgnorePragma(lines[p - 1]);
+                  p--)
+                lines[p - 1],
+          ].reversed;
+          final moved = [...pragmas, lines[last].substring(end).trimLeft()];
+          lines.insertAll(last + 1, moved);
+          lines[last] = lines[last].substring(0, end).trimRight();
+          splits.addAll([for (final _ in moved) last]);
         }
         final body = lines.sublist(start, start + span);
         // The first URI anywhere in the body, not on the first line only:
@@ -837,15 +856,17 @@ bool onlyExports(List<String> lines) {
       directives.any((d) => !_leadingCode(d.$2.first).startsWith('export'))) {
     return false;
   }
-  final inDirective = {
+  // Where the code past the directives begins on each of their lines: a body
+  // ends at its `;`, and `void main() {}` after it is code (#256).
+  final pastDirectives = {
     for (final (start, body) in directives)
-      for (var i = start; i < start + body.length; i++) i,
+      for (final (i, line) in body.indexed) start + i: line.length,
   };
   final scanner = _SourceScanner();
   for (final (index, line) in lines.indexed) {
     final at = scanner.codeStart(line);
-    if (at != null && !inDirective.contains(index)) {
-      final code = _leadingCode(line.substring(at));
+    if (at != null) {
+      final code = _leadingCode(line.substring(pastDirectives[index] ?? at));
       if (code.isNotEmpty && !code.startsWith(RegExp(r'library\b'))) {
         return false;
       }
@@ -854,6 +875,12 @@ bool onlyExports(List<String> lines) {
   }
   return true;
 }
+
+/// Whether [lines] own a part: a `part` directive that is not `part of`, as a
+/// freezed or json_serializable model has. build_runner writes a part next to
+/// its owner, so `--report` never suggests moving one (#288).
+bool ownsParts(List<String> lines) => _fileDirectives(lines).any(
+    (d) => _leadingCode(d.$2.first).startsWith('part') && !_isPartOf(d.$2));
 
 /// [lines], the source of the project file [file], with its directive URIs
 /// rewritten for `--move`: the file at [from] now sits at [to]. All three are
@@ -925,14 +952,19 @@ List<String> rewriteForMoves(
   }
 
   final out = [...lines];
-  for (final (start, body) in _fileDirectives(lines)) {
+  // Last first: a rewrite then never shifts a directive still to come on its
+  // line (#256).
+  for (final (start, body) in _fileDirectives(lines).toList().reversed) {
     final rewritten = _rewriteLines(body, retarget);
     if (rewritten == null) continue;
-    // The end of a `/* */` masked out of the first line goes back (#197).
+    final last = start + body.length - 1;
+    // What the body masks or cuts out goes back: the end of a `/* */` on the
+    // first line (#197), and whatever follows the `;` on the last (#256).
     final head = body.first.length - body.first.trimLeft().length;
     rewritten.first =
-        lines[start].substring(0, head) + rewritten.first.substring(head);
-    out.setRange(start, start + body.length, rewritten);
+        out[start].substring(0, head) + rewritten.first.substring(head);
+    rewritten.last += out[last].substring(body.last.length);
+    out.setRange(start, last + 1, rewritten);
   }
   return out;
 }
@@ -995,20 +1027,33 @@ Iterable<(int, List<String>)> _fileDirectives(List<String> lines) sync* {
   while (index < view.length) {
     final code = scanner.codeStart(lines[index]);
     if (code != null) {
-      if (code > 0) view[index] = ' ' * code + lines[index].substring(code);
+      if (code > 0) view[index] = ' ' * code + view[index].substring(code);
       var start = index;
       while (start < view.length && _isIgnorePragma(view[start])) {
         start++;
       }
       if (start < view.length &&
           _fileDirective.hasMatch(_leadingCode(view[start]))) {
-        final span = _scanDirective(view, start);
+        final (span, end) = _scanDirective(view, start);
         if (span > 0) {
-          yield (start, view.sublist(start, start + span));
-          for (var i = index; i < start + span; i++) {
+          // Cut at its `;`: a string in the code after it is no URI (#256).
+          final last = start + span - 1;
+          yield (
+            start,
+            [...view.sublist(start, last), view[last].substring(0, end)]
+          );
+          for (var i = index; i < last; i++) {
             scanner.consume(lines[i]);
           }
-          index = start + span;
+          index = last;
+          // That code is read on, its line masked up to it: it may be
+          // another directive.
+          if (_leadingCode(view[last].substring(end)).isNotEmpty) {
+            view[last] = ' ' * end + view[last].substring(end);
+            continue;
+          }
+          scanner.consume(lines[last]);
+          index++;
           continue;
         }
       }
@@ -1154,41 +1199,61 @@ bool _isIgnorePragma(String line) {
   return trimmed.startsWith('// ignore:') || trimmed.startsWith('//ignore:');
 }
 
-/// How many lines the directive starting at [start] spans, or 0 when it never
-/// terminates — the caller then treats the line as ordinary source, which is
-/// what happened to every multi-line directive before this scanner existed.
+/// How many lines the directive starting at [start] spans, and the column of
+/// its last line right after its `;`: (0, 0) when it never terminates — the
+/// caller then treats the line as ordinary source, which is what happened to
+/// every multi-line directive before this scanner existed.
 ///
 /// The `;` is looked for in the directive's code, with every comment masked
 /// out: `import 'a.dart'; /* why */` used to end in `/`, never terminated, and
 /// slid out of the sorted block. A block comment still open at that `;` keeps
 /// the directive going until it closes, or the comment's tail would be left
-/// behind as code.
-int _scanDirective(List<String> lines, int start) {
+/// behind as code; the column is then where the code after the comment's end
+/// begins, or the end of that line.
+(int, int) _scanDirective(List<String> lines, int start) {
   final limit = start + _maxDirectiveLines;
   final mask = _CommentMask();
   final code = <String>[];
-  var terminated = false;
   for (var i = start; i < lines.length && i < limit; i++) {
     // A directive never contains the start of another one. Meeting one means
     // the first never terminated, and it is better to give that one up than
     // to swallow the second into it.
     if (i > start && !mask.inComment && _startsDirectiveKeyword(lines[i])) {
-      return 0;
+      return (0, 0);
     }
-    code.add(mask.mask(lines[i]).trimRight());
-    terminated = terminated || code.last.endsWith(';');
-    if (terminated && !mask.inComment) {
-      // The `;` of a line of code below, `print('hi');`, is not this one's:
-      // taken for it, the code in between was sorted into the imports (#160).
-      return _isDirectiveCode(code
-              .join(' ')
-              .replaceAll(_stringLiteral, '')
-              .replaceAll(_condition, ''))
-          ? i - start + 1
-          : 0;
+    final masked = mask.mask(lines[i]);
+    // Strings blanked, not cut, so a column of the code is one of the line.
+    code.add(
+        masked.replaceAllMapped(_stringLiteral, (m) => ' ' * m[0]!.length));
+    final joined = code.join('\n');
+    final end = joined.indexOf(';') + 1;
+    if (end == 0) continue;
+    final lastLine = joined.lastIndexOf('\n') + 1;
+    final after = end > lastLine ? end - lastLine : 0;
+    // The code past the `;`, or past the end of the comment that kept the
+    // directive going, is not its own, comment open or not: kept in the
+    // body, it was sorted into the imports.
+    final next = masked.indexOf(RegExp(r'\S'), after);
+    if (mask.inComment && next < 0) continue;
+    // The directive is its code up to its first `;`. The code after it on
+    // the line, `void main() => c();`, is not its own: read with it, the
+    // directive never ended (#256). Nor is the `;` of a line of code below,
+    // `print('hi');`: taken for it, the code in between was sorted into the
+    // imports (#160).
+    if (!_isDirectiveCode(
+        joined.substring(0, end).replaceAll(_condition, ''))) {
+      return (0, 0);
     }
+    return (
+      i - start + 1,
+      after > 0
+          ? after
+          : next < 0
+              ? lines[i].length
+              : next,
+    );
   }
-  return 0;
+  return (0, 0);
 }
 
 /// Whether [code], a directive with its strings and `if (…)` conditions

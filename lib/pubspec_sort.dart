@@ -119,19 +119,25 @@ String _sortLines(
 /// Whether every alias in [blocks] comes after its anchor, when the anchor is
 /// one of theirs. An anchor elsewhere in the file is not this section's to
 /// break.
+///
+/// Walked line by line: an alias under its anchor in the same entry stays
+/// under it, and read entry by entry, it made the section unsortable (#258).
 bool _aliasesResolve(List<_Entry> blocks) {
-  Iterable<String> names(_Entry block, RegExp pattern) => [
-        for (final line in block.lines)
-          if (!_isBlankOrComment(line))
-            for (final match in pattern.allMatches(line)) match.group(1)!,
-      ];
-  final anchors = {for (final block in blocks) ...names(block, _anchor)};
+  final lines = [
+    for (final block in blocks)
+      for (final line in block.lines)
+        if (!_isBlankOrComment(line)) line,
+  ];
+  Iterable<String> names(String line, RegExp pattern) =>
+      [for (final match in pattern.allMatches(line)) match.group(1)!];
+  final anchors = {for (final line in lines) ...names(line, _anchor)};
   final seen = <String>{};
-  for (final block in blocks) {
-    for (final alias in names(block, _alias)) {
-      if (anchors.contains(alias) && !seen.contains(alias)) return false;
+  for (final line in lines) {
+    seen.addAll(names(line, _anchor));
+    if (names(line, _alias)
+        .any((alias) => anchors.contains(alias) && !seen.contains(alias))) {
+      return false;
     }
-    seen.addAll(names(block, _anchor));
   }
   return true;
 }

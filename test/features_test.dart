@@ -564,6 +564,32 @@ dependencies:
       expect(loadYaml(result), isA<YamlMap>());
     });
 
+    test('an alias under its anchor in the same entry sorts (#258)', () {
+      const input = 'name: demo\n'
+          'dependencies:\n'
+          '  zeta: ^1.0.0\n'
+          '  alpha:\n'
+          '    git:\n'
+          '      url: &repo https://example.com/r.git\n'
+          '      path: *repo\n';
+      final unsortable = <String>[];
+
+      final result = sortPubspec(input, onUnsortable: unsortable.add);
+
+      expect(unsortable, isEmpty);
+      expect(
+        result,
+        'name: demo\n'
+        'dependencies:\n'
+        '  alpha:\n'
+        '    git:\n'
+        '      url: &repo https://example.com/r.git\n'
+        '      path: *repo\n'
+        '  zeta: ^1.0.0\n',
+      );
+      expect(loadYaml(result), isA<YamlMap>());
+    });
+
     test('a comment after the section header does not hide the section', () {
       const input = 'name: demo\n'
           'dependencies: # runtime\n'
@@ -887,9 +913,47 @@ include_files:
       expect(read("''"), isNull);
     });
 
+    test('shared_folder is read the way a path is written (#289)', () {
+      for (final value in ['./lib/core', r'lib\core', 'lib/./core//']) {
+        final config = TidyConfig.fromYaml(loadYaml('shared_folder: $value'));
+        expect(config.sharedFolder, 'lib/core', reason: value);
+        expect(config.issues, isEmpty, reason: value);
+      }
+      expect(
+        TidyConfig.fromYaml(loadYaml('shared_folder: packages/ui/lib/shared'))
+            .sharedFolder,
+        'packages/ui/lib/shared',
+      );
+
+      // Out of every lib/, a --move there broke the imports of what it moved.
+      // A test fixture's lib/ is no package of the project either.
+      for (final (value, folder) in [
+        ('common', 'common'),
+        ('./shared/', 'shared'),
+        ('lib/../common', 'lib/../common'),
+        ('test/lib/shared', 'test/lib/shared'),
+      ]) {
+        final config = TidyConfig.fromYaml(loadYaml('shared_folder: $value'));
+        expect(config.sharedFolder, isNull, reason: value);
+        expect(config.issues, [
+          'option `shared_folder` is `$folder`, which is not a folder under a '
+              "package's lib/, and lib/ cannot import a file outside it. "
+              'Ignoring it.',
+        ]);
+      }
+
+      // lib/ itself holds every feature: no file would ever be named.
+      for (final value in ['lib', './lib/', 'packages/ui/lib']) {
+        final config = TidyConfig.fromYaml(loadYaml('shared_folder: $value'));
+        expect(config.sharedFolder, isNull, reason: value);
+        expect(config.issues.single, contains('which holds every feature'),
+            reason: value);
+      }
+    });
+
     test('a blank shared_folder is reported, not dropped in silence (#239)',
         () {
-      for (final value in ["''", '/']) {
+      for (final value in ["''", '/', '.', './']) {
         final config = TidyConfig.fromYaml(loadYaml('shared_folder: $value'));
         expect(config.sharedFolder, isNull, reason: value);
         expect(config.issues, [
@@ -905,8 +969,25 @@ include_files:
       ) as Map<String, dynamic>)['properties']
           as Map<String, dynamic>)['shared_folder'] as Map<String, dynamic>;
       final pattern = RegExp(property['pattern'] as String);
-      expect(['', '/', '//'].where(pattern.hasMatch), isEmpty);
-      expect(pattern.hasMatch('lib/core'), isTrue);
+      expect(
+        [
+          '',
+          '/',
+          '//',
+          '.',
+          'common',
+          'lib',
+          'lib/',
+          'lib/../common',
+          'mylib/x'
+        ].where(pattern.hasMatch),
+        isEmpty,
+      );
+      expect(
+        ['lib/core', './lib/core', r'lib\core', 'packages/ui/lib/shared']
+            .where((value) => !pattern.hasMatch(value)),
+        isEmpty,
+      );
     });
 
     test('a negative group_project_by_folder_depth is reported, not obeyed',
