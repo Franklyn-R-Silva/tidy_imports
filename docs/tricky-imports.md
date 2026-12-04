@@ -79,6 +79,12 @@ is sorted to
 import 'package:http/http.dart';
 ```
 
+A directive on the line where a `/* */` over several lines closes
+(`*/ import 'dart:io';`) is read too, since 3.0.0. `--report` and `--move` see
+it where it is, and `--move` keeps the `*/` in front of it. The sort puts the
+directive on a line of its own, in its group. The comment, `*/` included,
+stays where a comment between imports goes.
+
 ## What is never moved
 
 Text that only *looks* like a directive stays where it is. A commented-out

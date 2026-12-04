@@ -127,7 +127,8 @@ from its root, [see above](#in-a-monorepo). A `tiers` entry with a blank
 `pattern` is skipped with a warning: every import contains it. So is an empty
 `test_import_prefixes` entry: every file name starts with it. So is an empty
 `ignored_files`, `include_files` or `report_roots` entry: as a regex it matches
-every file.
+every file. So is a `forbidden_imports` rule with an empty `from` or `to`, for
+the same reason.
 
 `include_files` **adds** to the
 [directories scanned](getting-started.md#directories-scanned); it never
