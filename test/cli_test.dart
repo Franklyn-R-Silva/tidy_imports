@@ -76,6 +76,25 @@ void main() {}
     expect(file.readAsStringSync(), sorted);
   });
 
+  test('sortImports with default options writes what the CLI writes (#143)',
+      () {
+    const source = "export 'src/b.dart';\n"
+        "import 'src/a.dart';\n"
+        "import 'package:http/http.dart';\n"
+        "import 'package:demo/z.dart';\n"
+        "import 'dart:io';\n"
+        "import 'package:demo/z.dart';\n"
+        '\n'
+        'void main() {}\n';
+    final file = libFile('main.dart')..writeAsStringSync(source);
+
+    expect(run().exitCode, 0);
+    expect(
+      file.readAsStringSync(),
+      tidy.sortImports(const LineSplitter().convert(source), 'demo').sortedFile,
+    );
+  });
+
   test('runs without a pubspec.lock (pub workspace)', () {
     libFile('main.dart').writeAsStringSync(unsorted);
 
@@ -1283,6 +1302,26 @@ tidy_imports:
           File('${temp.path}/pubspec.yaml').readAsStringSync(), 'name: demo\n');
     });
 
+    test('--apply fails when it cannot read the file it edits (#194)', () {
+      lints(['directives_ordering']);
+      final locked = File('${temp.path}/tidy_imports.yaml')
+        ..writeAsStringSync('emojis: false\n');
+      Process.runSync('chmod', ['000', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['644', locked.path]));
+      try {
+        locked.readAsStringSync();
+        markTestSkipped('chmod 000 does not stop this user from reading');
+        return;
+      } on FileSystemException {
+        // Unreadable, as the test needs.
+      }
+
+      final result = run(['--doctor', '--apply']);
+
+      expect(result.exitCode, 1, reason: '${result.stderr}');
+      expect(result.stderr, contains('could not read tidy_imports.yaml'));
+    }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
+
     test('--apply with --dry-run writes nothing', () {
       lints(['directives_ordering']);
 
@@ -1438,6 +1477,15 @@ tidy_imports:
       libFile('main.dart').writeAsStringSync('void main() {}\n');
       at('lib/src/tool.dart')
           .writeAsStringSync("import 'a.dart';\n\n  void main() {}\n");
+      at('lib/src/a.dart').writeAsStringSync('class A {}\n');
+
+      expect(out(['--report']), contains('0 findings'));
+    });
+
+    test('a main where a /* */ closes is an entry point (#201)', () {
+      libFile('main.dart').writeAsStringSync('void main() {}\n');
+      at('lib/src/tool.dart').writeAsStringSync(
+          "import 'a.dart';\n\n/*\n * Entry point.\n */ void main() {}\n");
       at('lib/src/a.dart').writeAsStringSync('class A {}\n');
 
       expect(out(['--report']), contains('0 findings'));

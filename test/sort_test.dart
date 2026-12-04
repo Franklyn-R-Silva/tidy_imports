@@ -20,7 +20,9 @@ const packageImports = '''import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 ''';
 
+// The blank line is the default `separateRelativeImports`, as the CLI writes.
 const projectImports = '''import 'package:tidy_imports_test/another_file.dart';
+
 import 'another_file.dart' as af;
 ''';
 
@@ -40,20 +42,18 @@ void runSuite(bool emojis, bool noComments) {
 
   test('empty input', () {
     expect(
-      sortImports([], packageName, emojis, false, noComments).sortedFile,
+      sortImports([], packageName,
+              options: SortOptions(emojis: emojis, noComments: noComments))
+          .sortedFile,
       '\n',
     );
   });
 
   test('single code line, no imports', () {
     expect(
-      sortImports(
-        ['enum Event { a, b, c }', ''],
-        packageName,
-        emojis,
-        false,
-        noComments,
-      ).sortedFile,
+      sortImports(['enum Event { a, b, c }', ''], packageName,
+              options: SortOptions(emojis: emojis, noComments: noComments))
+          .sortedFile,
       'enum Event { a, b, c }\n',
     );
   });
@@ -61,13 +61,11 @@ void runSuite(bool emojis, bool noComments) {
   test('no code, only imports', () {
     expect(
       sortImports(
-        '$projectImports\n$packageImports\n$dartImports\n$flutterImports\n'
-            .split('\n'),
-        packageName,
-        emojis,
-        false,
-        noComments,
-      ).sortedFile,
+              '$projectImports\n$packageImports\n$dartImports\n$flutterImports\n'
+                  .split('\n'),
+              packageName,
+              options: SortOptions(emojis: emojis, noComments: noComments))
+          .sortedFile,
       '$dartComment$dartImports\n'
       '$flutterComment$flutterImports\n'
       '$packageComment$packageImports\n'
@@ -77,65 +75,45 @@ void runSuite(bool emojis, bool noComments) {
 
   test('no imports, code only', () {
     expect(
-      sortImports(
-        sampleCode.split('\n'),
-        packageName,
-        emojis,
-        false,
-        noComments,
-      ).sortedFile,
+      sortImports(sampleCode.split('\n'), packageName,
+              options: SortOptions(emojis: emojis, noComments: noComments))
+          .sortedFile,
       '$sampleCode\n',
     );
   });
 
   test('dart imports only', () {
     expect(
-      sortImports(
-        '$dartImports\n$sampleCode'.split('\n'),
-        packageName,
-        emojis,
-        false,
-        noComments,
-      ).sortedFile,
+      sortImports('$dartImports\n$sampleCode'.split('\n'), packageName,
+              options: SortOptions(emojis: emojis, noComments: noComments))
+          .sortedFile,
       '$dartComment$dartImports\n$sampleCode\n',
     );
   });
 
   test('flutter imports only', () {
     expect(
-      sortImports(
-        '$flutterImports\n$sampleCode'.split('\n'),
-        packageName,
-        emojis,
-        false,
-        noComments,
-      ).sortedFile,
+      sortImports('$flutterImports\n$sampleCode'.split('\n'), packageName,
+              options: SortOptions(emojis: emojis, noComments: noComments))
+          .sortedFile,
       '$flutterComment$flutterImports\n$sampleCode\n',
     );
   });
 
   test('package imports only', () {
     expect(
-      sortImports(
-        '$packageImports\n$sampleCode'.split('\n'),
-        packageName,
-        emojis,
-        false,
-        noComments,
-      ).sortedFile,
+      sortImports('$packageImports\n$sampleCode'.split('\n'), packageName,
+              options: SortOptions(emojis: emojis, noComments: noComments))
+          .sortedFile,
       '$packageComment$packageImports\n$sampleCode\n',
     );
   });
 
   test('project imports only', () {
     expect(
-      sortImports(
-        '$projectImports\n$sampleCode'.split('\n'),
-        packageName,
-        emojis,
-        false,
-        noComments,
-      ).sortedFile,
+      sortImports('$projectImports\n$sampleCode'.split('\n'), packageName,
+              options: SortOptions(emojis: emojis, noComments: noComments))
+          .sortedFile,
       '$projectComment$projectImports\n$sampleCode\n',
     );
   });
@@ -143,13 +121,11 @@ void runSuite(bool emojis, bool noComments) {
   test('all import groups mixed order', () {
     expect(
       sortImports(
-        '$projectImports\n$packageImports\n$dartImports\n$flutterImports\n$sampleCode'
-            .split('\n'),
-        packageName,
-        emojis,
-        false,
-        noComments,
-      ).sortedFile,
+              '$projectImports\n$packageImports\n$dartImports\n$flutterImports\n$sampleCode'
+                  .split('\n'),
+              packageName,
+              options: SortOptions(emojis: emojis, noComments: noComments))
+          .sortedFile,
       '$dartComment$dartImports\n'
       '$flutterComment$flutterImports\n'
       '$packageComment$packageImports\n'
@@ -161,13 +137,11 @@ void runSuite(bool emojis, bool noComments) {
   test('library declaration before imports', () {
     expect(
       sortImports(
-        'library my_lib;\n$projectImports\n$dartImports\n$sampleCode'
-            .split('\n'),
-        packageName,
-        emojis,
-        false,
-        noComments,
-      ).sortedFile,
+              'library my_lib;\n$projectImports\n$dartImports\n$sampleCode'
+                  .split('\n'),
+              packageName,
+              options: SortOptions(emojis: emojis, noComments: noComments))
+          .sortedFile,
       'library my_lib;\n\n'
       '$dartComment$dartImports\n'
       '$projectComment$projectImports\n'
@@ -177,13 +151,8 @@ void runSuite(bool emojis, bool noComments) {
 
   test('already sorted file has updated=false', () {
     final alreadySorted = '$dartComment$dartImports\n$sampleCode\n';
-    final result = sortImports(
-      alreadySorted.split('\n'),
-      packageName,
-      emojis,
-      false,
-      noComments,
-    );
+    final result = sortImports(alreadySorted.split('\n'), packageName,
+        options: SortOptions(emojis: emojis, noComments: noComments));
     expect(result.updated, false);
   });
 
@@ -196,25 +165,15 @@ void main() {
   print(sql);
 }
 """;
-    final result = sortImports(
-      fileWithMultilineString.split('\n'),
-      packageName,
-      emojis,
-      false,
-      noComments,
-    );
+    final result = sortImports(fileWithMultilineString.split('\n'), packageName,
+        options: SortOptions(emojis: emojis, noComments: noComments));
     expect(result.updated, false);
   });
 
   test('part of before imports', () {
     const input = "part of 'my_lib.dart';\nimport 'dart:io';\n";
-    final result = sortImports(
-      input.split('\n'),
-      packageName,
-      emojis,
-      false,
-      noComments,
-    );
+    final result = sortImports(input.split('\n'), packageName,
+        options: SortOptions(emojis: emojis, noComments: noComments));
     expect(result.sortedFile, contains("import 'dart:io';"));
   });
 }
