@@ -3735,6 +3735,35 @@ lib/core/session.dart
       expect(main['importedBy'], isEmpty);
     });
 
+    test("an example/ app's own package: imports resolve (#236)", () {
+      write('example/pubspec.yaml', 'name: demo_example\n');
+      write(
+          'example/lib/main.dart',
+          "import 'package:demo/main.dart';\n"
+              "import 'package:demo_example/widgets.dart';\n");
+      write('example/lib/widgets.dart', 'class Widgets {}\n');
+      write('example/test/widgets_test.dart',
+          "import 'package:demo_example/widgets.dart';\n");
+
+      final json = jsonDecode(run([
+        '--deps',
+        'example/lib/main.dart',
+        'example/lib/widgets.dart',
+        '--format=json',
+      ]).stdout as String) as Map;
+      final [main, widgets] = json['deps'] as List;
+      expect(main['imports'], ['example/lib/widgets.dart', 'lib/main.dart']);
+      expect(main['packages'], isEmpty);
+      expect(widgets['importedBy'],
+          ['example/lib/main.dart', 'example/test/widgets_test.dart']);
+      expect(widgets['tests'], ['example/test/widgets_test.dart']);
+
+      expect(run(['--where', 'package:demo_example/widgets.dart']).stdout,
+          'example/lib/widgets.dart  (demo_example, member example)\n');
+      expect(run(['--where', 'example/lib/widgets.dart']).stdout,
+          'package:demo_example/widgets.dart  (demo_example, member example)\n');
+    });
+
     test('a path the graph does not know is one error, exit 1', () {
       final result = run(['--deps', 'lib/core/nope.dart']);
 
