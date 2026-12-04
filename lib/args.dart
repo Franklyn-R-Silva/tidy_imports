@@ -104,7 +104,7 @@ Run modes
                                  nothing.
                                  Patterns and ignored_files narrow what is
                                  printed, never what is read.
-      --format=<text|mermaid|dot|json|sarif|github>
+      --format=<text|mermaid|dot|json|sarif|github|paths>
                                  With --report: print a Mermaid diagram (GitHub
                                  draws it in a README or a pull request),
                                  Graphviz DOT, JSON, or SARIF for GitHub code
@@ -114,6 +114,8 @@ Run modes
                                  adds a GitHub Actions annotation for each file
                                  that needs sorting, so the pull request marks
                                  it.
+                                 With --affected: paths prints one test per
+                                 line, for xargs.
                                  Any other run but --stdin takes json: one
                                  JSON document instead of the text — what
                                  changed or would change, the warnings and the
@@ -142,6 +144,16 @@ Run modes
                                  project root. Sorts nothing, writes nothing.
       --depth=<n|all>            With --deps: how many steps it follows the
                                  imports both ways. Default 1.
+      --affected <path>...       The tests that reach the changed files, paths
+                                 from the project root, through the import
+                                 graph, each with the reason. A file that is
+                                 not Dart, or a helper under test/ that
+                                 nothing imports, selects every test of its
+                                 package. Writes nothing.
+      --since=<git-ref>          With --affected: read the changed files from
+                                 git instead, everything since the commit
+                                 <git-ref> and HEAD share, the working tree
+                                 and new files included.
       --dry-run                  Report what would change; write nothing.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format
@@ -191,6 +203,7 @@ Examples
   dart run tidy_imports --no-emojis
   dart run tidy_imports --stdin=lib/main.dart < lib/main.dart
   dart run tidy_imports --move lib/auth/user.dart lib/core/user.dart
+  dart run tidy_imports --affected --since=origin/main  # tests to run
 
 More
   Docs:   https://github.com/Franklyn-R-Silva/tidy_imports/tree/main/docs

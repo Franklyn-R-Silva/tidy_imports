@@ -59,9 +59,17 @@ Future<void> main(List<String> args) async {
     ..addFlag('report', negatable: false)
     ..addOption(
       'format',
-      allowed: const ['text', 'mermaid', 'dot', 'json', 'sarif', 'github'],
+      allowed: const [
+        'text',
+        'mermaid',
+        'dot',
+        'json',
+        'sarif',
+        'github',
+        'paths',
+      ],
       defaultsTo: 'text',
-      valueHelp: 'text|mermaid|dot|json|sarif|github',
+      valueHelp: 'text|mermaid|dot|json|sarif|github|paths',
     )
     ..addOption('feature-depth', valueHelp: 'n')
     ..addFlag('doctor', negatable: false)
@@ -70,7 +78,9 @@ Future<void> main(List<String> args) async {
     ..addFlag('deps', negatable: false)
     ..addOption('depth', valueHelp: 'n|all')
     ..addOption('where', valueHelp: 'uri-or-path')
-    ..addOption('from', valueHelp: 'file');
+    ..addOption('from', valueHelp: 'file')
+    ..addFlag('affected', negatable: false)
+    ..addOption('since', valueHelp: 'git-ref');
 
   // A typo in a flag is the same kind of mistake as a typo in a file pattern,
   // and used to be the one that printed a stack trace: `ArgParserException`
@@ -103,6 +113,7 @@ Future<void> main(List<String> args) async {
       _ when argResults['move'] == true => 'move',
       _ when argResults['deps'] == true => 'deps',
       _ when argResults['where'] != null => 'where',
+      _ when argResults['affected'] == true => 'affected',
       _ when argResults['exit-if-changed'] == true => 'check',
       _ when argResults['dry-run'] == true => 'dry-run',
       _ => 'sort',
@@ -119,11 +130,10 @@ Future<void> main(List<String> args) async {
       if (mode == 'move') 'moved': null,
       if (mode == 'deps') 'deps': [],
       if (mode == 'where') 'where': null,
+      if (mode == 'affected') 'affected': [],
       'changed': [],
-      if (mode != 'doctor' &&
-          mode != 'move' &&
-          mode != 'deps' &&
-          mode != 'where') ...{
+      if (!const ['doctor', 'move', 'deps', 'where', 'affected']
+          .contains(mode)) ...{
         'unchanged': 0,
         'skipped': [],
       },
@@ -163,8 +173,8 @@ Future<void> main(List<String> args) async {
   }
   // Each format belongs to a mode, and one asked of another is an error, never
   // ignored: `github` marks the files the sort check finds unsorted, the rest
-  // render the report, `text` is the default of both. `json` is every mode's
-  // (#135); --doctor takes no other.
+  // render the report, `text` is the default of both, `paths` lists the tests
+  // --affected selects. `json` is every mode's (#135); --doctor takes no other.
   final format = argResults['format'] as String;
   final sortCheck =
       argResults['exit-if-changed'] == true || argResults['dry-run'] == true;
@@ -176,9 +186,11 @@ Future<void> main(List<String> args) async {
     'github' when report => '--format=github marks the files the sort check '
         'finds unsorted, so it does not work with --report; --format=sarif '
         'takes the report to GitHub.',
+    'paths' when argResults['affected'] != true => '--format=paths lists the '
+        'tests --affected selects, so it only works with --affected.',
     'github' when !sortCheck => '--format=github marks the files that need '
         'sorting, so it only works with --exit-if-changed or --dry-run.',
-    'text' || 'github' => null,
+    'text' || 'github' || 'paths' => null,
     _ => report
         ? null
         : '--format=$format shapes what --report prints, so it only works '
@@ -335,11 +347,54 @@ Future<void> main(List<String> args) async {
     }
   }
 
-  // --report, --doctor, --deps and --where do not sort, so an option that
-  // shapes the sort, or a file for --doctor to judge, did nothing there and
-  // said nothing (#157). --report reads its positional patterns as its scope.
-  // --where reads the two that choose the form of the directive it writes.
-  if (doctor || report || deps || where != null) {
+  // --affected answers which tests a change reaches and writes nothing, as
+  // --deps does. Its files are the positional paths, or git's under --since.
+  final affected = argResults['affected'] == true;
+  final since = argResults['since'] as String?;
+  if (since != null && !affected) {
+    _error('--since says which changes --affected looks at, so it only works '
+        'with --affected.');
+    exit(1);
+  }
+  if (affected) {
+    final clash = [
+      for (final flag in const [
+        'doctor',
+        'report',
+        'move',
+        'deps',
+        'exit-if-changed',
+        'dry-run',
+        'sort-pubspec',
+        'remove-unused',
+      ])
+        if (argResults[flag] == true) '--$flag',
+      if (where != null) '--where',
+      if (stdinPath != null) '--stdin',
+    ];
+    if (clash.isNotEmpty) {
+      _error('--affected lists the tests a change reaches, so it does not '
+          'take ${clash.first}.');
+      exit(1);
+    }
+    if (since != null && argResults.rest.isNotEmpty) {
+      _error('--since reads the changed files from git, so --affected takes '
+          'no file with it.');
+      exit(1);
+    }
+    if (since == null && argResults.rest.isEmpty) {
+      _error('--affected takes the changed files, --affected lib/main.dart, or '
+          'reads them from git with --since=<git-ref>.');
+      exit(1);
+    }
+  }
+
+  // --report, --doctor, --deps, --where and --affected do not sort, so an
+  // option that shapes the sort, or a file for --doctor to judge, did nothing
+  // there and said nothing (#157). --report reads its positional patterns as
+  // its scope. --where reads the two that choose the form of the directive it
+  // writes.
+  if (doctor || report || deps || where != null || affected) {
     final clash = [
       if (doctor && argResults.rest.isNotEmpty) 'a file argument',
       for (final flag in const [
@@ -365,10 +420,16 @@ Future<void> main(List<String> args) async {
           '--$flag',
     ];
     if (clash.isNotEmpty) {
-      _error(
-        '--${doctor ? 'doctor' : report ? 'report' : deps ? 'deps' : 'where'} '
-        'does not sort, so it does not take ${clash.first}.',
-      );
+      final mode = doctor
+          ? 'doctor'
+          : report
+              ? 'report'
+              : deps
+                  ? 'deps'
+                  : where != null
+                      ? 'where'
+                      : 'affected';
+      _error('--$mode does not sort, so it does not take ${clash.first}.');
       exit(1);
     }
   }
@@ -588,8 +649,8 @@ Future<void> main(List<String> args) async {
     if (stdinPath == null) {
       dartFiles = files.dartFiles(
         currentPath,
-        // Under --move and --deps they are paths, not patterns.
-        move || deps ? const [] : argResults.rest,
+        // Under --move, --deps and --affected they are paths, not patterns.
+        move || deps || affected ? const [] : argResults.rest,
         includeFiles: config.includeFiles,
         members: members,
       );
@@ -718,6 +779,18 @@ Future<void> main(List<String> args) async {
           : packageImports
               ? true
               : (relativeImports ? false : null),
+    ));
+  }
+
+  if (affected) {
+    exit(_affected(
+      currentPath,
+      packageName,
+      argResults.rest,
+      since,
+      includeFiles: config.includeFiles,
+      members: members,
+      format: format,
     ));
   }
 
@@ -1890,11 +1963,7 @@ int _deps(
   }
 
   final ownPackages = graph.packages.values.toSet();
-  final testFolders = [
-    for (final dir in graph.packages.keys)
-      for (final folder in const ['test', 'integration_test'])
-        dir.isEmpty ? '$folder/' : '$dir/$folder/',
-  ];
+  final testFolders = _testFolders(graph);
   final cycles = graph.cycles();
 
   for (final (index, path) in targets.indexed) {
@@ -2075,6 +2144,202 @@ int _where(
     _ => '${uri ?? '$path has no package: URI, being outside lib/'}  $about',
   });
   return 0;
+}
+
+/// The `test/` and `integration_test/` folders of every package in [graph],
+/// with a trailing `/`: where the tests `dart test` runs live.
+List<String> _testFolders(ImportGraph graph) => [
+      for (final dir in graph.packages.keys)
+        for (final folder in const ['test', 'integration_test'])
+          dir.isEmpty ? '$folder/' : '$dir/$folder/',
+    ];
+
+/// `--affected`: the tests a change reaches (#141). The changed files are
+/// [paths], from the project root, or with [since] what git says changed
+/// since that ref. A Dart file selects every test that reaches it in the graph
+/// `--deps` walks. What imports cannot trace selects every test under its
+/// package. Prints them as [format] says: `text` with the reason for each,
+/// `paths` one per line, or `json`. Returns the exit code.
+int _affected(
+  String currentPath,
+  String packageName,
+  List<String> paths,
+  String? since, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required String format,
+}) {
+  final changed = <String>{};
+  if (since != null) {
+    final fromGit = _changedSince(currentPath, since);
+    if (fromGit == null) return 1;
+    changed.addAll(fromGit);
+  }
+  for (final arg in paths) {
+    final path = files.projectRelative(currentPath, arg);
+    if (path == null) {
+      _error('$arg is not a file in the project. --affected takes paths from '
+          'the project root, such as lib/main.dart; a deleted file comes from '
+          'git, with --since.');
+      return 1;
+    }
+    changed.add(path);
+  }
+
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  final read = _readGraph(currentPath, packageName, scanned, members);
+  if (read == null) return 1;
+
+  // A changed Dart file the walk did not read, a deleted one above all, is
+  // still what its importers name: as a node, their directives resolve to it.
+  // So git's text of the importers at the base ref is not needed: an importer
+  // that changed since is a changed file itself.
+  final dart = changed.where((path) => path.endsWith('.dart')).toList()..sort();
+  final graph = dart.every(read.directives.containsKey)
+      ? read.graph
+      : ImportGraph.build(
+          {for (final path in dart) path: const [], ...read.directives},
+          packageName,
+          packages: read.packages,
+        );
+  final testFolders = _testFolders(graph);
+  bool isTest(String file) =>
+      file.endsWith('_test.dart') && testFolders.any(file.startsWith);
+  final tests = read.directives.keys.where(isTest).toList()..sort();
+
+  final importers = <String, Set<String>>{};
+  graph.edges.forEach((from, targets) {
+    for (final to in targets) {
+      (importers[to] ??= {}).add(from);
+    }
+  });
+
+  // Breadth-first from every changed Dart file at once, along the importers,
+  // so each file reached keeps the next one on its shortest way to a change.
+  final toward = <String, String?>{for (final path in dart) path: null};
+  final queue = [...toward.keys];
+  for (var i = 0; i < queue.length; i++) {
+    for (final importer in [...?importers[queue[i]]]..sort()) {
+      if (toward.containsKey(importer)) continue;
+      toward[importer] = queue[i];
+      queue.add(importer);
+    }
+  }
+
+  // Each test with the file that selects it, and the files between when
+  // imports lead there; null when they do not.
+  final selected = <String, ({String because, List<String>? through})>{};
+  for (final test in tests) {
+    if (!toward.containsKey(test)) continue;
+    final chain = [test];
+    for (var next = toward[test]; next != null; next = toward[next]) {
+      chain.add(next);
+    }
+    selected[test] = (
+      because: chain.last,
+      through: chain.sublist(1, max(1, chain.length - 1)),
+    );
+  }
+  // What imports cannot trace selects every test it may reach. A changed file
+  // that is not Dart (pubspec.yaml, an asset): those under its package, a
+  // nested package's too. A file under a test folder that is not a test and
+  // that nothing imports, which a test loads some other way
+  // (flutter_test_config.dart) or nothing does: those in that folder. A
+  // package inside a test folder is a fixture, data for the tests around it,
+  // so the outermost test folder decides: a fixture's own scope ran none.
+  String longest(Iterable<String> prefixes) =>
+      prefixes.fold('', (a, b) => b.length > a.length ? b : a);
+  final untraced = {
+    for (final path in changed.toList()..sort())
+      if (!path.endsWith('.dart'))
+        path: longest(graph.packages.keys.map((dir) => '$dir/').where(
+            (dir) => path.startsWith(dir) && !testFolders.any(dir.startsWith))),
+    for (final file in toward.keys)
+      if (!isTest(file) &&
+          !importers.containsKey(file) &&
+          testFolders.any(file.startsWith))
+        file: testFolders
+            .where(file.startsWith)
+            .reduce((a, b) => b.length < a.length ? b : a),
+  };
+  untraced.forEach((file, scope) {
+    for (final test in tests) {
+      if (test.startsWith(scope)) {
+        selected.putIfAbsent(test, () => (because: file, through: null));
+      }
+    }
+  });
+
+  final affected = selected.keys.toList()..sort();
+  for (final test in affected) {
+    final (:because, :through) = selected[test]!;
+    _add('affected', {'path': test, 'because': because, 'through': through});
+  }
+  if (format == 'paths') {
+    affected.forEach(stdout.writeln);
+    return 0;
+  }
+  if (affected.isEmpty) return 0;
+  stdout.writeln('${_plural(changed.length, 'changed file')} → '
+      '${affected.length} of ${_plural(tests.length, 'test')}');
+  final width = affected.fold(0, (w, test) => max(w, test.length));
+  for (final test in affected) {
+    final (:because, :through) = selected[test]!;
+    final why = switch (through) {
+      null when because.endsWith('.dart') =>
+        'nothing imports $because: every test in its folder',
+      null => '$because is not Dart: every test of its package',
+      _ when because == test => 'changed',
+      [] => 'imports $because',
+      final via => '→ ${[...via, because].join(' → ')}',
+    };
+    stdout.writeln('  ${test.padRight(width)}  $why');
+  }
+  return 0;
+}
+
+/// The files changed since [ref], as paths from [currentPath], which git
+/// lists relative to it: what differs between the working tree and the commit
+/// [ref] and HEAD share, committed or not, with a deleted file and both sides
+/// of a rename, and the files git does not track yet. The one place that runs
+/// git. Null, once the error is said, when git cannot answer.
+List<String>? _changedSince(String currentPath, String ref) {
+  String? git(List<String> args) {
+    final ProcessResult result;
+    try {
+      result = Process.runSync('git', args,
+          workingDirectory: currentPath,
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8);
+    } on ProcessException catch (e) {
+      _error('--since reads the changed files from git, which could not run: '
+          '${e.message}');
+      return null;
+    }
+    if (result.exitCode == 0) return '${result.stdout}';
+    final said = '${result.stderr}'.trim().split('\n').first;
+    _error('--since reads the changed files from git, and '
+        '`git ${args.join(' ')}` failed${said.isEmpty ? '.' : ': $said'}');
+    return null;
+  }
+
+  final base = git(['merge-base', ref, 'HEAD'])?.trim();
+  if (base == null) return null;
+  final diff =
+      git(['diff', '--name-only', '--no-renames', '--relative', '-z', base]);
+  if (diff == null) return null;
+  final untracked = git(['ls-files', '--others', '--exclude-standard', '-z']);
+  if (untracked == null) return null;
+  return [
+    for (final path in '$diff$untracked'.split('\x00'))
+      if (path.isNotEmpty) path,
+  ];
 }
 
 /// Every sub-package under `packages/`, as directory -> name, read from each

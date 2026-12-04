@@ -437,6 +437,85 @@ per path:
 
 `cycle` is the whole group of files that import each other, or `null`.
 
+## The tests a change reaches: `--affected`
+
+After a change, `--affected` names the tests to run: those that reach a changed
+file through `import`, `export` or `part`, at any depth, in the graph `--deps`
+reads. It sorts nothing and writes nothing.
+
+```sh
+dart run tidy_imports --affected --since=origin/main
+```
+
+```
+3 changed files → 3 of 212 tests
+  test/core/session_test.dart          imports lib/core/session.dart
+  test/features/auth/login_test.dart   → lib/features/auth/login.dart → lib/core/session.dart
+  test/main_test.dart                  changed
+```
+
+- **The changed files.** `--affected <path>...` takes them as paths from the
+  project root. `--affected --since=<git-ref>` reads them from git instead:
+  what changed since the commit `<git-ref>` and `HEAD` share, committed or
+  not, and the files git does not track yet. It is the only command that runs
+  git. Without a repository, or with a ref git does not know, it is one
+  `Error:` line and exit 1.
+- **The reason.** `changed` for a test that changed itself, `imports` for one
+  that imports a changed file, and otherwise the shortest chain of imports
+  from the test to a change.
+- **Deleted and renamed files.** A rename is a delete and an add. A deleted
+  file selects the tests that still reach it through files that did not
+  change; an importer that changed is a changed file itself. So every test
+  that reached the file at the base ref is found.
+- **What imports cannot trace.** A changed file that is not Dart
+  (`pubspec.yaml`, `pubspec.lock`, `analysis_options.yaml`, `build.yaml`, an
+  asset) selects every test of its package. At the project root that is every
+  test, a sub-package's included: a workspace member resolves with the root's
+  `pubspec.lock`. A file under `test/` or `integration_test/` that is not a
+  test and that nothing imports selects every test in that folder, since a
+  test loads it some other way (`flutter test` loads
+  `flutter_test_config.dart`) or reads it as a fixture. That holds too when
+  such a file imports a changed one. A package inside a test folder is a
+  fixture, so its files count as files of the test folder around it. The
+  reason names the file.
+- **Run it from the root.** Inside a workspace member it sees only that
+  member: a change to the root's `pubspec.lock` or to another member selects
+  none of its tests.
+- A test is a `_test.dart` file under the `test/` or `integration_test/` of
+  the root or of any package in the graph, as for `--deps`. A deleted test is
+  not run.
+
+`--format=paths` prints the tests alone, one per line, for `xargs`:
+
+```sh
+dart run tidy_imports --affected --since=origin/main --format=paths | xargs -r flutter test
+```
+
+No affected test is empty output and exit 0, in the text and in `paths`, so
+`xargs -r` runs nothing. [CI](ci.md#only-the-tests-a-pull-request-reaches) has
+a workflow that runs the affected tests on a pull request and every test on
+`main`.
+
+Under `--format=json` the answer is in
+[the JSON document](ci.md#json-for-scripts-and-agents), mode `affected`, one
+entry per test:
+
+```json
+{
+  "path": "test/features/auth/login_test.dart",
+  "because": "lib/core/session.dart",
+  "through": ["lib/features/auth/login.dart"]
+}
+```
+
+`because` is the changed file the test reaches, and `through` the files
+between, from the test's side. When imports cannot trace it, `because` is the
+file that selected every test, one that is not Dart or a test helper nothing
+imports, and `through` is `null`.
+
+It looks at files, not declarations: a test that uses one function of a
+changed file runs, whichever function changed.
+
 ## What it cannot see
 
 The graph is built from directives, nothing else. Code reached by
