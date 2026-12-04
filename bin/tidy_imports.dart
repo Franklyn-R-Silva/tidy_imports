@@ -820,13 +820,25 @@ Future<void> main(List<String> args) async {
     // The directive's form: the typed flag, else the config, else (null) what
     // the project already writes. A config with both gets neither, and two
     // typed flags have been refused by now, so both on means one was typed.
-    final relativeImports = resolve('relative-imports', config.relativeImports);
-    final packageImports = resolve('package-imports', config.packageImports);
+    // The config is that of the package --from is in, as the sort reads it
+    // for that file (#63): the root's gave a line the next run rewrote (#232).
+    final fromArg = argResults['from'] as String?;
+    final fromPath = fromArg == null
+        ? null
+        : files.projectRelative(currentPath, fromArg, mustExist: false);
+    final fromRoot = fromPath == null || argResults['ignore-config'] == true
+        ? currentPath
+        : _owningPackage(currentPath, '$currentPath/$fromPath', packageName, {})
+            .root;
+    final form =
+        (fromRoot == currentPath ? null : _ownConfig(fromRoot)) ?? config;
+    final relativeImports = resolve('relative-imports', form.relativeImports);
+    final packageImports = resolve('package-imports', form.packageImports);
     exit(_where(
       currentPath,
       packageName,
       where,
-      argResults['from'] as String?,
+      fromArg,
       includeFiles: config.includeFiles,
       members: members,
       package: relativeImports && packageImports

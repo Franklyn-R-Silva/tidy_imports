@@ -3317,6 +3317,27 @@ tidy_imports:
           "import 'package:shop_core/src/cart/cart.dart';\n");
     });
 
+    test('the config of the package --from is in decides the form (#232)', () {
+      write('packages/core/pubspec.yaml',
+          'name: shop_core\ntidy_imports:\n  package_imports: true\n');
+      write('packages/core/lib/src/user.dart', 'class User {}\n');
+      List<String> where([List<String> more = const []]) => [
+            '--where',
+            'packages/core/lib/src/user.dart',
+            '--from',
+            'packages/core/lib/src/cart/cart.dart',
+            ...more,
+          ];
+
+      // The sort writes package: in that file, though the root leans relative.
+      expect(
+          run(where()).stdout, "import 'package:shop_core/src/user.dart';\n");
+      expect(run(where(['--relative-imports'])).stdout,
+          "import '../user.dart';\n");
+      expect(
+          run(where(['--ignore-config'])).stdout, "import '../user.dart';\n");
+    });
+
     test('with no import between the two folders, the project decides', () {
       write('lib/core/session.dart', "import 'package:demo/core/user.dart';\n");
       write('lib/features/auth/login.dart',
