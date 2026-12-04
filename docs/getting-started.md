@@ -180,12 +180,47 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   run would leave them alone (generated, ignored, outside the folders it
   sorts). No other file is touched.
 - `--dry-run` lists the files it would change and writes nothing; add
-  `--diff` to see each change. The moved file comes last, as a git rename,
-  so `git apply` moves it too.
+  `--diff` to see each change. The moved files come last, as git renames,
+  so `git apply` moves them too.
+- A move that would add an import cycle, or an import a
+  [`forbidden_imports`](import-graph.md#imports-a-rule-forbids) rule
+  forbids, is refused: one `Error:` line for each, exit 1, nothing written.
+  A cycle or a broken rule that was there before the move does not stop it.
 
-It moves one Dart file: no folder, no glob, and no path inside YAML or other
-files. It does not check whether the move creates an import cycle; run
-`--report` afterwards for that.
+### A folder
+
+```sh
+dart run tidy_imports --move lib/features/auth lib/features/account
+```
+
+Every file in the folder moves, its subfolders, assets and generated files
+too, and every Dart file in it is rewritten as one moved file is. `<to>` must
+not exist and cannot be inside `<from>`. A folder that holds a `pubspec.yaml`
+is a package and is not moved, nor is one that holds no Dart file the run
+walks. Under `--diff` every file in the folder shows up as a git rename.
+
+### Several moves at once: `--moves`
+
+```text
+# moves.txt
+lib/features/cart/promo_banner.dart   lib/features/checkout/promo_banner.dart
+lib/features/home/price_text.dart     lib/core/price_text.dart
+```
+
+```sh
+dart run tidy_imports --moves moves.txt    # or --moves - to read stdin
+```
+
+One `<from> <to>` pair a line, split on spaces, so a path cannot hold one.
+Blank lines and `#` comments are skipped. A pair is a file or a folder, as for
+`--move`. The run reads the project once and plans every move before it
+writes. Two moved files that import each other are rewritten once, straight
+to their new paths. Every check above covers the whole batch: one refused pair
+means nothing is written. No path may appear twice, or sit inside another path
+of the batch.
+
+It moves no glob, and rewrites no path inside YAML or other files: a
+`flutter: assets:` entry in `pubspec.yaml` keeps its old path.
 
 ## What is on by default
 

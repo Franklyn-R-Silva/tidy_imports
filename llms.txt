@@ -9,11 +9,12 @@ Install with `dart pub add dev:tidy_imports` (or `flutter pub add dev:tidy_impor
 - `dart run tidy_imports --flat --sort-exports`: the order the `directives_ordering` lint wants
 - `dart run tidy_imports --doctor` (`--apply`): check the configuration against `analysis_options.yaml` (and write the fixes)
 - `dart run tidy_imports --report`: import cycles, dead files, unused or dev-only dependencies, coupling; `--format=mermaid|dot|json|sarif`
-- `dart run tidy_imports --move lib/a.dart lib/b/a.dart`: move a Dart file and rewrite every import, export and part that points at it (`--dry-run --diff` to preview)
+- `dart run tidy_imports --move lib/a.dart lib/b/a.dart`: move a Dart file, or a folder with all it holds, and rewrite every import, export and part that points at it (`--dry-run --diff` to preview). A move that would add an import cycle or break a `forbidden_imports` rule is refused
+- `dart run tidy_imports --moves moves.txt`: many moves in one all-or-nothing run, one `<from> <to>` pair a line, `#` comments, `-` for stdin; each file is rewritten once
 - `dart run tidy_imports --deps lib/core/session.dart`: what the file imports (project files and packages), what imports it, the tests that reach it at any depth, and its cycle; `--depth=<n|all>` to go further, `--format=json` for a script or an agent
 - `dart run tidy_imports --exit-if-changed --format=github`: in GitHub Actions, also mark each unsorted file in the pull request
 - `dart run tidy_imports --stdin=lib/main.dart < lib/main.dart`: sort one buffer from stdin to stdout, writing nothing, for an editor's format on save
-- `dart run tidy_imports --exit-if-changed --format=json`: any run but `--stdin` (a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--deps`) prints one JSON document instead of the text: `mode`, `ok`, the `changed` files (with a `diff` under `--diff`), `skipped`, `moved`, `mismatches`, `deps`, `warnings` and `errors`. The exit code stays
+- `dart run tidy_imports --exit-if-changed --format=json`: any run but `--stdin` (a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--deps`) prints one JSON document instead of the text: `mode`, `ok`, the `changed` files (with a `diff` under `--diff`), `skipped`, `moved` (each file moved, `{from, to}`), `mismatches`, `deps`, `warnings` and `errors`. The exit code stays
 
 Every option is also a key in a `tidy_imports:` block of `pubspec.yaml` or in a standalone `tidy_imports.yaml`. Deleting anything (duplicate or unused imports) and sorting `pubspec.yaml` are opt-in.
 

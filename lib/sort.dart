@@ -850,9 +850,25 @@ List<String> rewriteForMove(
   required String to,
   required String packageName,
   Map<String, String> packages = const {},
+}) =>
+    rewriteForMoves(lines,
+        file: file,
+        moves: {from: to},
+        packageName: packageName,
+        packages: packages);
+
+/// [rewriteForMove] for files that move together (`--moves`, a folder):
+/// [moves] maps each one's path to its new one, so a URI between two of them
+/// is written once, from [file]'s new folder to its target's new path.
+List<String> rewriteForMoves(
+  List<String> lines, {
+  required String file,
+  required Map<String, String> moves,
+  required String packageName,
+  Map<String, String> packages = const {},
 }) {
   final graph = ImportGraph(const {}, packages: {'': packageName, ...packages});
-  final at = file == from ? to : file;
+  final at = moves[file] ?? file;
   // The package directory [path] belongs to; the root's is ''.
   String packageOf(String path) => packages.keys.fold(
         '',
@@ -865,9 +881,9 @@ List<String> rewriteForMove(
     if (!uri.endsWith('.dart')) return null;
     final was = resolveUri(uri,
             from: file, packageName: packageName, packages: packages) ??
-        (file == from ? _climbing(file, uri) : null);
+        (at != file ? _climbing(file, uri) : null);
     if (was == null) return null;
-    final target = was == from ? to : was;
+    final target = moves[was] ?? was;
     if (target == was && at == file) return null;
 
     final lib = graph.libraryRoot(target);
