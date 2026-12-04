@@ -306,9 +306,8 @@ dart run tidy_imports --no-emojis     # the config says emojis: true, not this t
 dart run tidy_imports --comments      # the config says comments: false, put them back
 ```
 
-`--dry-run`, `--exit-if-changed`, `--diff`, `--report`, `--doctor`, `--apply`,
-`--move`, `--ignore-config`, `--strict-config`, `--version` and `--help`
-describe a single invocation rather than a preference, so there is nothing to
-negate.
+The [run modes](configuration.md#every-option) — `--dry-run`, `--report`,
+`--move`, `--deps`, `--affected` and the rest of that table — describe a
+single invocation rather than a preference, so there is nothing to negate.
 
 Next: [Configuration](configuration.md) for the full option list.
