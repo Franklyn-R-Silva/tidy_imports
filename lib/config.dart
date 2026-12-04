@@ -4,6 +4,9 @@ import 'dart:io';
 // Package imports:
 import 'package:yaml/yaml.dart';
 
+// Project imports:
+import 'package:tidy_imports/src/edit_distance.dart';
+
 /// Every key the reader below understands.
 ///
 /// Anything else in a config file is a typo, or an option from a version the
@@ -48,40 +51,13 @@ String? _closestKey(String name, [Set<String> keys = _knownKeys]) {
   String? closest;
   var best = 3;
   for (final key in keys) {
-    final distance = _editDistance(name, key);
+    final distance = editDistance(name, key);
     if (distance < best) {
       best = distance;
       closest = key;
     }
   }
   return closest;
-}
-
-/// Levenshtein distance, two rows at a time.
-int _editDistance(String a, String b) {
-  if (a == b) return 0;
-  if (a.isEmpty) return b.length;
-  if (b.isEmpty) return a.length;
-
-  var previous = List<int>.generate(b.length + 1, (final i) => i);
-  var current = List<int>.filled(b.length + 1, 0);
-
-  for (var i = 0; i < a.length; i++) {
-    current[0] = i + 1;
-    for (var j = 0; j < b.length; j++) {
-      final substitution = previous[j] + (a[i] == b[j] ? 0 : 1);
-      final insertion = current[j] + 1;
-      final deletion = previous[j + 1] + 1;
-      current[j + 1] = substitution < insertion
-          ? (substitution < deletion ? substitution : deletion)
-          : (insertion < deletion ? insertion : deletion);
-    }
-    final swap = previous;
-    previous = current;
-    current = swap;
-  }
-
-  return previous[b.length];
 }
 
 /// A user-defined import tier that sits between generic `package:` imports
@@ -261,7 +237,7 @@ class TidyConfig {
         return TidyConfig.fromYaml(null, [
           'tidy_imports.yaml '
               '${error is FileSystemException ? 'could not be read' : 'is not valid YAML'}'
-              ' — ${_briefly(error)}. Using the defaults.',
+              ' — ${_briefly(error)} Using the defaults.',
         ]);
       }
       return TidyConfig.fromStandalone(parsed);
@@ -419,18 +395,20 @@ class TidyConfig {
   }
 }
 
-/// [error] as one line.
+/// [error] as one line, which ends a sentence.
 ///
 /// `YamlException.toString()` opens with the line and column and then draws
 /// the offending snippet over four more lines, which is a lot of shape for
 /// something printed as a single sentence — but the position is the useful
 /// half, so the first line is kept whole rather than reduced to `.message`.
-String _briefly(Object error) {
-  if (error is FileSystemException) {
-    return error.osError?.message ?? error.message;
-  }
-  return '$error'.split('\n').first.replaceFirst(RegExp('^Error on '), '');
-}
+String _briefly(Object error) => _sentence(error is FileSystemException
+    ? error.osError?.message ?? error.message
+    : '$error'.split('\n').first.replaceFirst(RegExp('^Error on '), ''));
+
+/// [text] with a `.` at the end, unless it already ends a sentence: the YAML
+/// parser ends most of its messages with one, and some with a `?` (#213).
+String _sentence(String text) =>
+    RegExp(r'[.?!]$').hasMatch(text) ? text : '$text.';
 
 /// Reads [key] as a [T], recording an issue instead of throwing when the value
 /// is something else.

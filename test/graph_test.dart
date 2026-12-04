@@ -306,6 +306,17 @@ void main() {
       expect(declaresMain(['int get x => 1;', '  main() {}']), isTrue);
       expect(declaresMain(["@pragma('vm:entry-point')", 'main() {}']), isTrue);
     });
+
+    test('reads a main on the line a /* */ closes on (#201)', () {
+      expect(declaresMain(['/*', ' * Entry point.', ' */ void main() => a();']),
+          isTrue);
+      expect(declaresMain(['/* a /* nested */', '*/ main() {}']), isTrue);
+      expect(declaresMain(['/* a', '  void main() {}', '*/']), isFalse);
+      expect(declaresMain(['class A {', '/* a', '*/ void main() {}', '}']),
+          isFalse);
+      expect(declaresMain(["final s = '''", '*/ void main() {}', "''';"]),
+          isFalse);
+    });
   });
 
   group('cycles', () {

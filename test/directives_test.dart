@@ -20,7 +20,7 @@ void main() {
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(result.updated, isTrue);
       expect(
@@ -52,7 +52,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -81,7 +81,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -107,7 +107,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -142,8 +142,7 @@ import 'package:collection/collection.dart'
 void main() {}
 ''';
 
-      final result =
-          sortImports(sorted.split('\n'), 'demo', false, false, false);
+      final result = sortImports(sorted.split('\n'), 'demo');
 
       expect(result.updated, isFalse);
     });
@@ -161,7 +160,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(result.updated, isTrue);
       expect(
@@ -172,6 +171,7 @@ import 'dart:io';
 
 // Project imports:
 import 'package:demo/app.dart';
+
 import 'stub.dart'
     if (dart.library.io) 'io_impl.dart'
     if (dart.library.html) 'html_impl.dart';
@@ -191,7 +191,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -216,7 +216,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -240,6 +240,7 @@ import 'dart:io';
 
 // Project imports:
 import 'package:demo/app.dart';
+
 import 'stub.dart'
     if (dart.library.io) 'io_impl.dart'
     if (dart.library.html) 'html_impl.dart';
@@ -247,8 +248,7 @@ import 'stub.dart'
 void main() {}
 ''';
 
-      final result =
-          sortImports(sorted.split('\n'), 'demo', false, false, false);
+      final result = sortImports(sorted.split('\n'), 'demo');
 
       expect(result.updated, isFalse);
     });
@@ -263,7 +263,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(result.updated, isTrue);
       expect(
@@ -288,7 +288,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -312,7 +312,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -337,8 +337,7 @@ import 'package:demo/x.dart'; // motivo
 void main() {}
 ''';
 
-      final result =
-          sortImports(sorted.split('\n'), 'demo', false, false, false);
+      final result = sortImports(sorted.split('\n'), 'demo');
 
       expect(result.updated, isFalse);
     });
@@ -348,18 +347,12 @@ void main() {}
     test('a block comment after the semicolon keeps it a directive', () {
       // The terminator test looked at the last character of the line, which
       // here is `/`: the import never ended, and slid out of the block.
-      final result = sortImports(
-        [
-          "import 'package:demo/z.dart'; /* why z */",
-          "import 'dart:io';",
-          '',
-          'void main() {}',
-        ],
-        'demo',
-        false,
-        false,
-        false,
-      );
+      final result = sortImports([
+        "import 'package:demo/z.dart'; /* why z */",
+        "import 'dart:io';",
+        '',
+        'void main() {}',
+      ], 'demo');
 
       expect(
         result.sortedFile,
@@ -376,19 +369,13 @@ void main() {}
     });
 
     test('a block comment still open at the semicolon travels whole', () {
-      final result = sortImports(
-        [
-          "import 'package:demo/z.dart'; /* a note",
-          '   that goes on */',
-          "import 'dart:io';",
-          '',
-          'void main() {}',
-        ],
-        'demo',
-        false,
-        false,
-        false,
-      );
+      final result = sortImports([
+        "import 'package:demo/z.dart'; /* a note",
+        '   that goes on */',
+        "import 'dart:io';",
+        '',
+        'void main() {}',
+      ], 'demo');
 
       expect(
         result.sortedFile,
@@ -409,14 +396,10 @@ void main() {}
 
     test('a path quoted in a block comment is not rewritten', () {
       final result = sortImports(
-        ["import 'b.dart' /* was 'gone.dart' */;", '', 'void main() {}'],
-        'demo',
-        false,
-        false,
-        true,
-        packageImports: true,
-        libRelativePath: 'a.dart',
-      );
+          ["import 'b.dart' /* was 'gone.dart' */;", '', 'void main() {}'],
+          'demo',
+          options: SortOptions(noComments: true, packageImports: true),
+          libRelativePath: 'a.dart');
 
       expect(
         result.sortedFile,
@@ -438,13 +421,12 @@ void main() {}
     test('an apostrophe inside a double-quoted uri is part of it', () {
       expect(directiveUris(['import "it\'s.dart";']), ["it's.dart"]);
 
-      final result = sortImports(
-        ['import "it\'s.dart";', "import 'b.dart';", '', 'void main() {}'],
-        'demo',
-        false,
-        false,
-        true,
-      );
+      final result = sortImports([
+        'import "it\'s.dart";',
+        "import 'b.dart';",
+        '',
+        'void main() {}'
+      ], 'demo', options: SortOptions(noComments: true));
       expect(
         result.sortedFile,
         startsWith('import \'b.dart\';\nimport "it\'s.dart";\n'),
@@ -464,7 +446,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(result.updated, isTrue);
       expect(
@@ -494,7 +476,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -521,7 +503,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -550,7 +532,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -577,8 +559,8 @@ void main() {}
       ];
       final watch = Stopwatch()..start();
 
-      final result =
-          sortImports(lines, 'demo', false, false, false, attachComments: true);
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(attachComments: true));
 
       // About 60 ms; the quadratic walk took 19 s on the same machine.
       expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
@@ -598,8 +580,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result =
-          sortImports(lines, 'demo', false, false, false, attachComments: true);
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(attachComments: true));
 
       expect(
         result.sortedFile,
@@ -626,8 +608,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result =
-          sortImports(lines, 'demo', false, false, false, attachComments: true);
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(attachComments: true));
 
       expect(result.sortedFile, startsWith('// Copyright 2026.\n\n// Dart'));
     });
@@ -646,8 +628,8 @@ void main() {}
           'void main() {}',
         ];
 
-        final result = sortImports(lines, 'demo', false, false, false,
-            attachComments: true);
+        final result = sortImports(lines, 'demo',
+            options: SortOptions(attachComments: true));
 
         expect(
           result.sortedFile,
@@ -669,8 +651,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result =
-          sortImports(lines, 'demo', false, false, false, attachComments: true);
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(attachComments: true));
 
       expect(
         result.sortedFile,
@@ -703,9 +685,8 @@ import 'package:http/http.dart';
 void main() {}
 ''';
 
-      final result = sortImports(
-          sorted.split('\n'), 'demo', false, false, false,
-          attachComments: true);
+      final result = sortImports(sorted.split('\n'), 'demo',
+          options: SortOptions(attachComments: true));
 
       expect(result.updated, isFalse);
     });
@@ -723,7 +704,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(attached, 'demo', false, false, false);
+      final result = sortImports(attached, 'demo');
 
       expect(
         result.sortedFile,
@@ -762,9 +743,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final once = sortImports(attached, 'demo', false, false, false);
-      final twice = sortImports(const LineSplitter().convert(once.sortedFile),
-          'demo', false, false, false);
+      final once = sortImports(attached, 'demo');
+      final twice =
+          sortImports(const LineSplitter().convert(once.sortedFile), 'demo');
 
       expect(
         twice.updated,
@@ -789,8 +770,7 @@ import 'package:demo/app.dart';
 void main() {}
 ''';
 
-      final result =
-          sortImports(sorted.split('\n'), 'demo', false, false, false);
+      final result = sortImports(sorted.split('\n'), 'demo');
 
       expect(result.updated, isFalse);
     });
@@ -808,7 +788,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -837,7 +817,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -858,7 +838,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(result.sortedFile, contains('/*\n// Project imports:\n'));
     });
@@ -879,7 +859,7 @@ void main() {}
         '}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -914,7 +894,7 @@ void main() {}
         ...template,
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(result.sortedFile, endsWith('\n${template.join('\n')}\n'));
       expect(result.sortedFile, isNot(contains(r"// Project imports:")));
@@ -923,22 +903,16 @@ void main() {}
 
     test('blank lines between imports do not pile up under a comment (#165)',
         () {
-      final result = sortImports(
-        [
-          "import 'package:b/b.dart';",
-          '// TODO: drop b',
-          '',
-          "import 'dart:io';",
-          '',
-          "import 'a.dart';",
-          '',
-          'void main() {}',
-        ],
-        'demo',
-        false,
-        false,
-        false,
-      );
+      final result = sortImports([
+        "import 'package:b/b.dart';",
+        '// TODO: drop b',
+        '',
+        "import 'dart:io';",
+        '',
+        "import 'a.dart';",
+        '',
+        'void main() {}',
+      ], 'demo');
 
       expect(
           result.sortedFile,
@@ -961,8 +935,8 @@ void main() {}
           '',
           'class Api {}',
         ];
-        final result = sortImports(lines, 'demo', false, false, false,
-            attachComments: attach);
+        final result = sortImports(lines, 'demo',
+            options: SortOptions(attachComments: attach));
 
         expect(
           result.sortedFile,
@@ -974,8 +948,7 @@ void main() {}
         );
         expect(
           sortImports(result.sortedFile.split('\n')..removeLast(), 'demo',
-                  false, false, false,
-                  attachComments: attach)
+                  options: SortOptions(attachComments: attach))
               .updated,
           isFalse,
           reason: 'settles in one run',
@@ -987,7 +960,7 @@ void main() {}
         '/// Documents f.',
         'void f() {} /* why */',
         "import 'dart:io';",
-      ], 'demo', false, false, false);
+      ], 'demo');
       expect(code.sortedFile,
           endsWith('/// Documents f.\nvoid f() {} /* why */\n'));
     });
@@ -1004,7 +977,7 @@ void main() {}
           "import 'dart:io';",
           '',
           'class Api {}',
-        ], 'demo', false, false, false);
+        ], 'demo');
 
         expect(
           result.sortedFile,
@@ -1017,6 +990,50 @@ void main() {}
       }
     });
 
+    test('a /* */ between imports is never cut at a doc-like line (#208)', () {
+      for (final comment in [
+        ['/* Back when we used x:', '// ignore_for_file: y */'],
+        ['/*', "import 'package:old/old.dart';", '/// Old docs.', '*/'],
+        ['/* a', '/** b */', '*/'],
+      ]) {
+        final result = sortImports([
+          "import 'package:b/b.dart';",
+          ...comment,
+          "import 'dart:io';",
+          '',
+          'void main() {}',
+        ], 'demo');
+
+        expect(
+          result.sortedFile,
+          "// Dart imports:\nimport 'dart:io';\n\n"
+          "// Package imports:\nimport 'package:b/b.dart';\n\n"
+          '${comment.join('\n')}\n\nvoid main() {}\n',
+          reason: '$comment',
+        );
+      }
+    });
+
+    test('a /** */ doc between imports goes above whole (#208)', () {
+      final result = sortImports([
+        "import 'package:b/b.dart';",
+        '/**',
+        '  Not every line starts with a star.',
+        ' */',
+        "import 'dart:io';",
+        '',
+        'void main() {}',
+      ], 'demo');
+
+      expect(
+        result.sortedFile,
+        '/**\n  Not every line starts with a star.\n */\n\n'
+        "// Dart imports:\nimport 'dart:io';\n\n"
+        "// Package imports:\nimport 'package:b/b.dart';\n\n"
+        'void main() {}\n',
+      );
+    });
+
     test('a // comment never opens a block comment', () {
       final lines = [
         '// mind the /* in this sentence',
@@ -1026,7 +1043,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -1054,7 +1071,7 @@ void main() {}
         '}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -1072,7 +1089,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(
         result.sortedFile,
@@ -1104,7 +1121,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(result.updated, isFalse);
       expect(
@@ -1130,14 +1147,8 @@ void main() {}
         "export 'helpers.dart';",
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        sortExports: true,
-      );
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(sortExports: true));
 
       expect(result.updated, isTrue);
       expect(
@@ -1154,6 +1165,7 @@ export 'package:http/http.dart';
 
 // Project exports:
 export 'package:demo/app.dart';
+
 export 'helpers.dart';
 ''',
       );
@@ -1169,14 +1181,8 @@ export 'helpers.dart';
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        sortExports: true,
-      );
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(sortExports: true));
 
       expect(
         result.sortedFile,
@@ -1205,14 +1211,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        sortExports: true,
-      );
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(sortExports: true));
 
       expect(
         result.sortedFile,
@@ -1233,14 +1233,8 @@ void main() {}
         "export 'dart:async';",
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        true,
-        false,
-        false,
-        sortExports: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(emojis: true, sortExports: true));
 
       expect(
         result.sortedFile,
@@ -1262,14 +1256,8 @@ export 'package:demo/a.dart';
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        sortExports: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(noComments: true, sortExports: true));
 
       expect(
         result.sortedFile,
@@ -1298,14 +1286,8 @@ export 'package:demo/z.dart';
 void main() {}
 ''';
 
-      final result = sortImports(
-        sorted.split('\n'),
-        'demo',
-        false,
-        false,
-        false,
-        sortExports: true,
-      );
+      final result = sortImports(sorted.split('\n'), 'demo',
+          options: SortOptions(sortExports: true));
 
       expect(result.updated, isFalse);
     });
@@ -1313,14 +1295,8 @@ void main() {}
     test('leaves no blank line below the last export (issue #6)', () {
       final lines = ["export 'a.dart';"];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        sortExports: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(noComments: true, sortExports: true));
 
       expect(result.sortedFile, "export 'a.dart';\n");
     });
@@ -1332,14 +1308,8 @@ void main() {}
         '',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        sortExports: true,
-      );
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(sortExports: true));
 
       expect(
         result.sortedFile,
@@ -1357,17 +1327,12 @@ export 'a.dart';
         '',
         '// Project exports:',
         "export 'package:demo/app.dart';",
+        '',
         "export 'helpers.dart';",
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        sortExports: true,
-      );
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(sortExports: true));
 
       expect(result.updated, isFalse);
       expect(result.sortedFile, '${lines.join('\n')}\n');
@@ -1383,7 +1348,7 @@ export 'a.dart';
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false);
+      final result = sortImports(lines, 'demo');
 
       expect(result.duplicatesRemoved, 0);
       expect(
@@ -1408,14 +1373,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        removeDuplicates: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(removeDuplicates: true));
 
       expect(result.duplicatesRemoved, 2);
       expect(
@@ -1441,14 +1400,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        removeDuplicates: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(removeDuplicates: true));
 
       expect(result.duplicatesRemoved, 1);
     });
@@ -1461,14 +1414,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        removeDuplicates: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(removeDuplicates: true));
 
       expect(result.duplicatesRemoved, 0);
       expect(result.sortedFile, contains("as a;"));
@@ -1483,14 +1430,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        removeDuplicates: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(removeDuplicates: true));
 
       expect(result.duplicatesRemoved, 0);
     });
@@ -1503,14 +1444,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        removeDuplicates: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(removeDuplicates: true));
 
       expect(
         result.duplicatesRemoved,
@@ -1531,14 +1466,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        removeDuplicates: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(removeDuplicates: true));
 
       expect(result.duplicatesRemoved, 0);
       expect(result.sortedFile, contains("/*\nimport 'dart:math';\n*/"));
@@ -1550,15 +1479,9 @@ void main() {}
         "export 'package:demo/a.dart';",
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        sortExports: true,
-        removeDuplicates: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(
+              noComments: true, sortExports: true, removeDuplicates: true));
 
       expect(result.duplicatesRemoved, 1);
       expect(result.sortedFile, "export 'package:demo/a.dart';\n");
@@ -1577,14 +1500,14 @@ void main() {}
     ];
 
     test('is off by default', () {
-      final result = sortImports(mixed, 'demo', false, false, false);
+      final result = sortImports(mixed, 'demo');
 
       expect(result.sortedFile, contains('// Flutter imports:'));
     });
 
     test('emits dart, then package, then relative — alphabetical', () {
       final result =
-          sortImports(mixed, 'demo', false, false, false, flat: true);
+          sortImports(mixed, 'demo', options: SortOptions(flat: true));
 
       expect(
         result.sortedFile,
@@ -1604,7 +1527,7 @@ void main() {}
 
     test('writes a blank line where the section changes, like dart format', () {
       final result =
-          sortImports(mixed, 'demo', false, false, false, flat: true);
+          sortImports(mixed, 'demo', options: SortOptions(flat: true));
       final blanks = result.sortedFile
           .trimRight()
           .split('\n')
@@ -1630,15 +1553,8 @@ void main() {}
     });
 
     test('--no-blank-lines gives the tight run back', () {
-      final result = sortImports(
-        mixed,
-        'demo',
-        false,
-        false,
-        false,
-        flat: true,
-        noBlankLines: true,
-      );
+      final result = sortImports(mixed, 'demo',
+          options: SortOptions(flat: true, noBlankLines: true));
 
       expect(
         result.sortedFile,
@@ -1658,7 +1574,7 @@ void main() {}
 
     test('does not single out flutter, which is what breaks the lint', () {
       final result =
-          sortImports(mixed, 'demo', false, false, false, flat: true);
+          sortImports(mixed, 'demo', options: SortOptions(flat: true));
       final body = result.sortedFile;
 
       expect(
@@ -1669,14 +1585,8 @@ void main() {}
     });
 
     test('writes no group comments at all', () {
-      final result = sortImports(
-        mixed,
-        'demo',
-        true, // emojis, which would otherwise show up in the headers
-        false,
-        false,
-        flat: true,
-      );
+      final result = sortImports(mixed, 'demo',
+          options: SortOptions(emojis: true, flat: true));
 
       expect(result.sortedFile, isNot(contains('//')));
     });
@@ -1690,15 +1600,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        flat: true,
-        sortExports: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(flat: true, sortExports: true));
 
       expect(
         result.sortedFile,
@@ -1724,35 +1627,21 @@ import 'helper.dart';
 void main() {}
 ''';
 
-      final result = sortImports(
-        sorted.split('\n'),
-        'demo',
-        false,
-        false,
-        false,
-        flat: true,
-      );
+      final result = sortImports(sorted.split('\n'), 'demo',
+          options: SortOptions(flat: true));
 
       expect(result.updated, isFalse);
     });
 
     test('grouping options are ignored rather than half-applied', () {
-      final result = sortImports(
-        mixed,
-        'demo',
-        false,
-        false,
-        false,
-        flat: true,
-        groupProjectByFolder: true,
-        testImports: true,
-        separateRelativeImports: true,
-      );
+      final result = sortImports(mixed, 'demo',
+          options: SortOptions(
+              flat: true, groupProjectByFolder: true, testImports: true));
 
       expect(result.sortedFile, isNot(contains('//')));
       expect(
         result.sortedFile,
-        sortImports(mixed, 'demo', false, false, false, flat: true).sortedFile,
+        sortImports(mixed, 'demo', options: SortOptions(flat: true)).sortedFile,
         reason: 'grouping options shape groups, and flat has none — switching '
             'them on has to change nothing at all, rather than half of it',
       );
@@ -1767,8 +1656,7 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(lines, 'demo', false, false, false,
-          libRelativePath: 'a.dart');
+      final result = sortImports(lines, 'demo', libRelativePath: 'a.dart');
 
       expect(
           result.sortedFile, contains("import 'package:demo/src/foo.dart';"));
@@ -1781,15 +1669,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        relativeImports: true,
-        libRelativePath: 'a.dart',
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(noComments: true, relativeImports: true),
+          libRelativePath: 'a.dart');
 
       expect(result.sortedFile, startsWith("import 'src/foo.dart';"));
     });
@@ -1802,15 +1684,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        relativeImports: true,
-        libRelativePath: 'src/p2/bar.dart',
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(noComments: true, relativeImports: true),
+          libRelativePath: 'src/p2/bar.dart');
 
       expect(result.sortedFile, contains("import '../foo.dart';"));
       expect(result.sortedFile, contains("import 'foo.dart';"));
@@ -1823,15 +1699,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        relativeImports: true,
-        libRelativePath: 'a.dart',
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(noComments: true, relativeImports: true),
+          libRelativePath: 'a.dart');
 
       expect(result.sortedFile, contains("import 'package:http/http.dart';"));
     });
@@ -1843,14 +1713,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        relativeImports: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(noComments: true, relativeImports: true));
 
       expect(
           result.sortedFile, contains("import 'package:demo/src/foo.dart';"));
@@ -1863,15 +1727,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        relativeImports: true,
-        libRelativePath: 'a.dart',
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(noComments: true, relativeImports: true),
+          libRelativePath: 'a.dart');
 
       expect(
         result.sortedFile,
@@ -1887,16 +1745,10 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        relativeImports: true,
-        removeDuplicates: true,
-        libRelativePath: 'a.dart',
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(
+              noComments: true, relativeImports: true, removeDuplicates: true),
+          libRelativePath: 'a.dart');
 
       expect(result.duplicatesRemoved, 1);
     });
@@ -1912,15 +1764,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        relativeImports: true,
-        libRelativePath: 'a.dart',
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(noComments: true, relativeImports: true),
+          libRelativePath: 'a.dart');
 
       expect(
         result.sortedFile,
@@ -1942,15 +1788,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        relativeImports: true,
-        libRelativePath: 'a.dart',
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(noComments: true, relativeImports: true),
+          libRelativePath: 'a.dart');
 
       expect(
         result.sortedFile,
@@ -1964,16 +1804,10 @@ void main() {}
 
     test('refuses to run beside --package-imports', () {
       expect(
-        () => sortImports(
-          ["import 'a.dart';"],
-          'demo',
-          false,
-          false,
-          true,
-          relativeImports: true,
-          packageImports: true,
-          libRelativePath: 'b.dart',
-        ),
+        () => sortImports(["import 'a.dart';"], 'demo',
+            options: SortOptions(
+                noComments: true, relativeImports: true, packageImports: true),
+            libRelativePath: 'b.dart'),
         throwsArgumentError,
       );
     });
@@ -1985,15 +1819,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        true,
-        relativeImports: true,
-        libRelativePath: 'a.dart',
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(noComments: true, relativeImports: true),
+          libRelativePath: 'a.dart');
 
       expect(
         result.sortedFile,
@@ -2003,25 +1831,16 @@ void main() {}
   });
 
   group('package imports (--package-imports)', () {
-    String sortPackaged(List<String> lines, String from) => sortImports(
-          [...lines, '', 'void main() {}'],
-          'demo',
-          false,
-          false,
-          true,
-          packageImports: true,
-          libRelativePath: from,
-        ).sortedFile;
+    String sortPackaged(List<String> lines, String from) =>
+        sortImports([...lines, '', 'void main() {}'], 'demo',
+                options: SortOptions(noComments: true, packageImports: true),
+                libRelativePath: from)
+            .sortedFile;
 
     test('is off by default', () {
       final result = sortImports(
-        ["import 'src/foo.dart';", '', 'void main() {}'],
-        'demo',
-        false,
-        false,
-        true,
-        libRelativePath: 'a.dart',
-      );
+          ["import 'src/foo.dart';", '', 'void main() {}'], 'demo',
+          options: SortOptions(noComments: true), libRelativePath: 'a.dart');
 
       expect(result.sortedFile, startsWith("import 'src/foo.dart';"));
     });
@@ -2071,13 +1890,8 @@ void main() {}
 
     test('does nothing outside lib/', () {
       final result = sortImports(
-        ["import 'helpers.dart';", '', 'void main() {}'],
-        'demo',
-        false,
-        false,
-        true,
-        packageImports: true,
-      );
+          ["import 'helpers.dart';", '', 'void main() {}'], 'demo',
+          options: SortOptions(noComments: true, packageImports: true));
 
       expect(result.sortedFile, startsWith("import 'helpers.dart';"));
     });
@@ -2121,21 +1935,15 @@ void main() {}
     });
 
     test('a rewritten uri can then be seen as a duplicate', () {
-      final result = sortImports(
-        [
-          "import 'package:demo/src/foo.dart';",
-          "import 'src/foo.dart';",
-          '',
-          'void main() {}',
-        ],
-        'demo',
-        false,
-        false,
-        true,
-        packageImports: true,
-        removeDuplicates: true,
-        libRelativePath: 'a.dart',
-      );
+      final result = sortImports([
+        "import 'package:demo/src/foo.dart';",
+        "import 'src/foo.dart';",
+        '',
+        'void main() {}',
+      ], 'demo',
+          options: SortOptions(
+              noComments: true, packageImports: true, removeDuplicates: true),
+          libRelativePath: 'a.dart');
 
       expect(result.duplicatesRemoved, 1);
     });
@@ -2145,15 +1953,9 @@ void main() {}
         ["import '../foo.dart';", "import 'package:http/http.dart';"],
         'src/a.dart',
       );
-      final twice = sortImports(
-        const LineSplitter().convert(once),
-        'demo',
-        false,
-        false,
-        true,
-        packageImports: true,
-        libRelativePath: 'src/a.dart',
-      );
+      final twice = sortImports(const LineSplitter().convert(once), 'demo',
+          options: SortOptions(noComments: true, packageImports: true),
+          libRelativePath: 'src/a.dart');
 
       expect(twice.updated, isFalse);
     });
@@ -2161,20 +1963,13 @@ void main() {}
 
   group('group_project_by_folder_depth', () {
     test('a sub-folder named like a file does not split its folder (#165)', () {
-      final result = sortImports(
-        [
-          "import 'package:demo/a/models.dart';",
-          "import 'package:demo/a/widgets.dart';",
-          "import 'package:demo/a/models/user.dart';",
-          "import '../up.dart';",
-          "import 'here.dart';",
-        ],
-        'demo',
-        false,
-        false,
-        false,
-        groupProjectByFolder: true,
-      );
+      final result = sortImports([
+        "import 'package:demo/a/models.dart';",
+        "import 'package:demo/a/widgets.dart';",
+        "import 'package:demo/a/models/user.dart';",
+        "import '../up.dart';",
+        "import 'here.dart';",
+      ], 'demo', options: SortOptions(groupProjectByFolder: true));
 
       expect(
         result.sortedFile,
@@ -2199,14 +1994,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        groupProjectByFolder: true,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(groupProjectByFolder: true));
 
       expect(
         result.sortedFile,
@@ -2232,15 +2021,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        groupProjectByFolder: true,
-        groupProjectByFolderDepth: 1,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(
+              groupProjectByFolder: true, groupProjectByFolderDepth: 1));
 
       expect(
         result.sortedFile,
@@ -2265,15 +2048,9 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        groupProjectByFolder: true,
-        groupProjectByFolderDepth: 2,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(
+              groupProjectByFolder: true, groupProjectByFolderDepth: 2));
 
       expect(
         result.sortedFile,
@@ -2299,14 +2076,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        groupProjectByFolderDepth: 1,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(groupProjectByFolderDepth: 1));
 
       expect(
         result.sortedFile,
@@ -2330,14 +2101,8 @@ void main() {}
         'void main() {}',
       ];
 
-      final result = sortImports(
-        lines,
-        'demo',
-        false,
-        false,
-        false,
-        groupProjectByFolderDepth: 1,
-      );
+      final result = sortImports(lines, 'demo',
+          options: SortOptions(groupProjectByFolderDepth: 1));
 
       expect(
         result.sortedFile,
@@ -2363,15 +2128,9 @@ import 'package:demo/features/pedidos/presentation/a.dart';
 void main() {}
 ''';
 
-      final result = sortImports(
-        sorted.split('\n'),
-        'demo',
-        false,
-        false,
-        false,
-        groupProjectByFolder: true,
-        groupProjectByFolderDepth: 1,
-      );
+      final result = sortImports(sorted.split('\n'), 'demo',
+          options: SortOptions(
+              groupProjectByFolder: true, groupProjectByFolderDepth: 1));
 
       expect(result.updated, isFalse);
     });
@@ -2384,26 +2143,19 @@ void main() {}
         ("@Deprecated('use c')", false),
         ('// why b', true),
       ]) {
-        final exported = sortImports(
-          [
-            "import 'dart:async';",
-            '',
-            note,
-            "export 'package:b/b.dart';",
-            "export 'src/a.dart';",
-          ],
-          'demo',
-          false,
-          false,
-          false,
-          sortExports: true,
-          attachComments: attach,
-        ).sortedFile;
+        final exported = sortImports([
+          "import 'dart:async';",
+          '',
+          note,
+          "export 'package:b/b.dart';",
+          "export 'src/a.dart';",
+        ], 'demo',
+                options: SortOptions(sortExports: true, attachComments: attach))
+            .sortedFile;
         expect(exported, contains('// Package exports:\n$note\n'));
 
-        final plain = sortImports(
-            exported.split('\n')..removeLast(), 'demo', false, false, false,
-            attachComments: attach);
+        final plain = sortImports(exported.split('\n')..removeLast(), 'demo',
+            options: SortOptions(attachComments: attach));
         expect(plain.updated, isFalse,
             reason: 'a run without sort_exports leaves the export block as '
                 'written: $note');
@@ -2424,8 +2176,9 @@ void main() {}
       bool packageImports = false,
       String? libRelativePath,
     }) {
-      ImportSortData sort(List<String> lines) =>
-          sortImports(lines, 'demo', false, false, noComments,
+      ImportSortData sort(List<String> lines) => sortImports(lines, 'demo',
+          options: SortOptions(
+              noComments: noComments,
               attachComments: attachComments,
               sortExports: sortExports,
               flat: flat,
@@ -2434,8 +2187,8 @@ void main() {}
               groupProjectByFolder: groupProjectByFolder,
               separateRelativeImports: separateRelativeImports,
               relativeImports: relativeImports,
-              packageImports: packageImports,
-              libRelativePath: libRelativePath);
+              packageImports: packageImports),
+          libRelativePath: libRelativePath);
       final first = sort(lines);
       // Split the way the CLI does: no empty element after the final newline.
       final second = sort(const LineSplitter().convert(first.sortedFile));
@@ -3061,7 +2814,7 @@ void main() {}
         (["import 'package:b/b", "import 'dart:io';", 'void main() {}'], 1),
         (["import 'dart:io';", "import 'package:b/b.dart'", 'late int x;'], 2),
       ]) {
-        final result = sortImports(lines, 'demo', false, false, false);
+        final result = sortImports(lines, 'demo');
 
         expect(result.sortedFile, '${lines.join('\n')}\n', reason: '$lines');
         expect(result.updated, isFalse);
@@ -3077,7 +2830,7 @@ void main() {}
         '    show A,',
         '        B;',
         "import 'package:a/a.dart' deferred as a;",
-      ], 'demo', false, false, false);
+      ], 'demo');
 
       expect(result.unterminatedAt, isNull);
       expect(
@@ -3095,8 +2848,8 @@ void main() {}
         '',
         "part r'p.g.dart';",
       ];
-      final result =
-          sortImports(lines, 'demo', false, false, false, sortExports: true);
+      final result = sortImports(lines, 'demo',
+          options: const SortOptions(sortExports: true));
 
       expect(result.unterminatedAt, isNull);
       expect(result.sortedFile, '''
@@ -3128,7 +2881,7 @@ part r'p.g.dart';
           "import 'package:z/z.dart';",
           r"@Foo(r'\')",
           "import 'package:b/b.dart';",
-        ], 'demo', false, false, false)
+        ], 'demo')
             .sortedFile,
         "// Package imports:\n@Foo(r'\\')\nimport 'package:b/b.dart';\n"
         "import 'package:z/z.dart';\n",
@@ -3139,19 +2892,13 @@ part r'p.g.dart';
       // In a file that does not compile yet, a stray `)` below can close it.
       // (`@Foo(r'(\')` used to stand in for one, but it closes: a backslash
       // escapes nothing in a raw string, #202.)
-      final result = sortImports(
-        [
-          "import 'package:z/z.dart';",
-          "@Foo('(',",
-          "import 'package:b/b.dart';",
-          'final x = f(1));',
-          "import 'package:a/a.dart';",
-        ],
-        'demo',
-        false,
-        false,
-        false,
-      );
+      final result = sortImports([
+        "import 'package:z/z.dart';",
+        "@Foo('(',",
+        "import 'package:b/b.dart';",
+        'final x = f(1));',
+        "import 'package:a/a.dart';",
+      ], 'demo');
 
       expect(
         result.sortedFile,
@@ -3647,7 +3394,7 @@ export 'a.dart';
         "/* legacy */ import 'dart:async';",
         '',
         'void main() {}',
-      ], 'demo', false, false, false);
+      ], 'demo');
 
       expect(result.sortedFile, '''
 // Dart imports:
@@ -3659,8 +3406,8 @@ import 'package:b/b.dart';
 
 void main() {}
 ''');
-      final again = sortImports(const LineSplitter().convert(result.sortedFile),
-          'demo', false, false, false);
+      final again =
+          sortImports(const LineSplitter().convert(result.sortedFile), 'demo');
       expect(again.updated, isFalse);
     });
 
@@ -3671,7 +3418,7 @@ void main() {}
         "  import 'package:a/a.dart';",
         '',
         'void main() {}',
-      ], 'demo', false, false, false);
+      ], 'demo');
 
       expect(result.sortedFile, '''
 // Package imports:
@@ -3702,7 +3449,10 @@ void main() {}
         "  // import 'package:w/w.dart';",
       ];
 
-      expect(sortImports(lines, 'demo', false, false, true).updated, isFalse);
+      expect(
+          sortImports(lines, 'demo', options: SortOptions(noComments: true))
+              .updated,
+          isFalse);
       expect(directiveUris(lines), ['dart:io']);
     });
 
@@ -3717,7 +3467,8 @@ void main() {}
         "      += 'y';",
         '}',
       ];
-      final result = sortImports(lines, 'demo', false, false, true);
+      final result =
+          sortImports(lines, 'demo', options: SortOptions(noComments: true));
 
       expect(result.unterminatedAt, isNull);
       expect(result.updated, isFalse);
@@ -3733,7 +3484,7 @@ void main() {}
       '',
       'void main() {}',
     ];
-    final result = sortImports(lines, 'demo', false, false, false);
+    final result = sortImports(lines, 'demo');
 
     expect(result.sortedFile, '''
 // Dart imports:
@@ -3748,8 +3499,8 @@ import 'package:b/b.dart';
 void main() {}
 ''');
     expect(lines[2], "*/ import 'dart:io'; // why", reason: 'input untouched');
-    final again = sortImports(const LineSplitter().convert(result.sortedFile),
-        'demo', false, false, false);
+    final again =
+        sortImports(const LineSplitter().convert(result.sortedFile), 'demo');
     expect(again.updated, isFalse);
 
     // A header of ours above the comment is ours, or it stayed on one run
@@ -3758,7 +3509,7 @@ void main() {}
       '// Dart imports:',
       '/* legacy',
       "*/ import 'dart:io';",
-    ], 'demo', false, false, false);
+    ], 'demo');
     expect(headed.sortedFile,
         "/* legacy\n*/\n\n// Dart imports:\nimport 'dart:io';\n");
 
@@ -3772,7 +3523,7 @@ void main() {}
       "*/ import 'dart:io';",
       '',
       'void main() {}',
-    ], 'demo', false, false, false);
+    ], 'demo');
     expect(annotated.sortedFile, '''
 // Dart imports:
 @Deprecated('x')
@@ -3788,11 +3539,39 @@ void main() {}
 
     // The split line still counts as one for the line number.
     final open = sortImports(
-        ['/* legacy', "*/ import 'dart:io'", 'void main() {}'],
-        'demo',
-        false,
-        false,
-        false);
+        ['/* legacy', "*/ import 'dart:io'", 'void main() {}'], 'demo');
     expect(open.unterminatedAt, 2);
+  });
+
+  test('an annotation or // ignore: where a /* */ closes stays on (#212)', () {
+    for (final note in [
+      "@Deprecated('use b')",
+      '// ignore: depend_on_referenced_packages',
+    ]) {
+      final result = sortImports([
+        "import 'package:b/b.dart';",
+        '/* legacy',
+        '*/ $note',
+        "import 'dart:io';",
+        '',
+        'void main() {}',
+      ], 'demo');
+
+      expect(
+        result.sortedFile,
+        "// Dart imports:\n$note\nimport 'dart:io';\n\n"
+        "// Package imports:\nimport 'package:b/b.dart';\n\n"
+        '/* legacy\n*/\n\nvoid main() {}\n',
+        reason: note,
+      );
+      final again =
+          sortImports(const LineSplitter().convert(result.sortedFile), 'demo');
+      expect(again.updated, isFalse, reason: note);
+    }
+
+    // With no directive below it, the line is left as it is.
+    final lines = ['/* legacy', '*/ @override', 'void main() {}'];
+    expect(sortImports(["import 'dart:io';", ...lines], 'demo').sortedFile,
+        "// Dart imports:\nimport 'dart:io';\n\n${lines.join('\n')}\n");
   });
 }
