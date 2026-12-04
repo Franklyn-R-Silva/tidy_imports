@@ -74,6 +74,26 @@ void main() {
         reason: 'from outside both, the first one still answers',
       );
     });
+
+    test('a nested package named like the root reads its own lib/ (#199)', () {
+      const packages = {'test/fixtures/app': 'app'};
+      String? from(String file) => resolveUri('package:app/a.dart',
+          from: file, packageName: 'app', packages: packages);
+
+      expect(from('test/fixtures/app/lib/main.dart'),
+          'test/fixtures/app/lib/a.dart');
+      expect(from('bin/main.dart'), 'lib/a.dart');
+      expect(
+        rewriteForMove(["import 'package:app/a.dart';"],
+            file: 'test/fixtures/app/lib/main.dart',
+            from: 'lib/a.dart',
+            to: 'lib/b.dart',
+            packageName: 'app',
+            packages: packages),
+        ["import 'package:app/a.dart';"],
+        reason: "the fixture's own a.dart did not move",
+      );
+    });
   });
 
   group('resolveUri edge cases', () {
@@ -518,6 +538,24 @@ void main() {
           "/* legacy */ export '../core/user.dart';",
         ],
       );
+    });
+
+    test('rewrites a directive on the line a /* */ closes on (#197)', () {
+      final lines = [
+        "/* it's legacy",
+        " * 'user.dart' /* nested */",
+        "*/ import 'user.dart'; // 'user.dart'",
+        '/*',
+        "*/ part of 'user.dart';",
+      ];
+      expect(move(lines, file: 'lib/auth/login.dart'), [
+        "/* it's legacy",
+        " * 'user.dart' /* nested */",
+        "*/ import '../core/user.dart'; // 'user.dart'",
+        '/*',
+        "*/ part of '../core/user.dart';",
+      ]);
+      expect(directiveUris(lines), ['user.dart']);
     });
 
     test('a file outside lib/ reaches lib/ by package:, never ../lib/ (#145)',

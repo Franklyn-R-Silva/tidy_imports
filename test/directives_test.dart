@@ -992,6 +992,31 @@ void main() {}
           endsWith('/// Documents f.\nvoid f() {} /* why */\n'));
     });
 
+    test('several file comments between imports go above, in order (#193)', () {
+      for (final above in [
+        ['// ignore_for_file: a', '// ignore_for_file: b'],
+        ['/// One.', '/// Two.', ''],
+        ['/// One.', '', '/**', ' * Two.', ' */', '// ignore_for_file: c'],
+      ]) {
+        final result = sortImports([
+          "import 'package:b/b.dart';",
+          ...above,
+          "import 'dart:io';",
+          '',
+          'class Api {}',
+        ], 'demo', false, false, false);
+
+        expect(
+          result.sortedFile,
+          '${above.where((line) => line.isNotEmpty).join('\n')}\n\n'
+          "// Dart imports:\nimport 'dart:io';\n\n"
+          "// Package imports:\nimport 'package:b/b.dart';\n\n"
+          'class Api {}\n',
+          reason: '$above',
+        );
+      }
+    });
+
     test('a // comment never opens a block comment', () {
       final lines = [
         '// mind the /* in this sentence',
@@ -3698,5 +3723,76 @@ void main() {}
       expect(result.updated, isFalse);
       expect(directiveUris(lines), ['dart:io']);
     });
+  });
+
+  test('a directive on the line a /* */ closes on is sorted (#197)', () {
+    final lines = [
+      "import 'package:b/b.dart';",
+      '/* legacy',
+      "*/ import 'dart:io'; // why",
+      '',
+      'void main() {}',
+    ];
+    final result = sortImports(lines, 'demo', false, false, false);
+
+    expect(result.sortedFile, '''
+// Dart imports:
+import 'dart:io'; // why
+
+// Package imports:
+import 'package:b/b.dart';
+
+/* legacy
+*/
+
+void main() {}
+''');
+    expect(lines[2], "*/ import 'dart:io'; // why", reason: 'input untouched');
+    final again = sortImports(const LineSplitter().convert(result.sortedFile),
+        'demo', false, false, false);
+    expect(again.updated, isFalse);
+
+    // A header of ours above the comment is ours, or it stayed on one run
+    // and went on the next.
+    final headed = sortImports([
+      '// Dart imports:',
+      '/* legacy',
+      "*/ import 'dart:io';",
+    ], 'demo', false, false, false);
+    expect(headed.sortedFile,
+        "/* legacy\n*/\n\n// Dart imports:\nimport 'dart:io';\n");
+
+    // An annotation above the comment stays on its import. Split only when
+    // the loop reached the line, the import moved and the annotation was
+    // left to annotate main().
+    final annotated = sortImports([
+      "import 'package:b/b.dart';",
+      "@Deprecated('x')",
+      '/* legacy',
+      "*/ import 'dart:io';",
+      '',
+      'void main() {}',
+    ], 'demo', false, false, false);
+    expect(annotated.sortedFile, '''
+// Dart imports:
+@Deprecated('x')
+/* legacy
+*/
+import 'dart:io';
+
+// Package imports:
+import 'package:b/b.dart';
+
+void main() {}
+''');
+
+    // The split line still counts as one for the line number.
+    final open = sortImports(
+        ['/* legacy', "*/ import 'dart:io'", 'void main() {}'],
+        'demo',
+        false,
+        false,
+        false);
+    expect(open.unterminatedAt, 2);
   });
 }
