@@ -1817,7 +1817,8 @@ typedef _Misplaced = ({
 /// feature do (`elsewhere`: the same path under that feature), and one that
 /// files of two or more other features import (`shared`: the same path under
 /// [sharedFolder], when it is set). Only importers in the file's own `lib/`
-/// count. Left out: [roots], files out of
+/// count, and the rule has to hold without those that import two or more
+/// other features. Left out: [roots], files out of
 /// [inScope], files outside every feature, generated files, a barrel that
 /// only exports, a move one of [rules] would newly forbid, and a file in one
 /// of [cycles] with files of the folder it would move into. A part is left
@@ -1840,6 +1841,14 @@ List<_Misplaced> _misplaced(
 
   bool forbids(String from, String to) =>
       rules.any((r) => r.$1.hasMatch('/$from') && r.$2.hasMatch('/$to'));
+
+  // A file that imports two or more other features, such as a router or a DI
+  // file, wires them together: it says nothing about where they belong.
+  final composing = <String, bool>{};
+  bool composes(String file) => composing[file] ??= {
+        for (final target in graph.edges[file]!) featureOf(target),
+      }.difference({null, featureOf(file)}).length >
+      1;
 
   final importers = <String, Set<String>>{};
   graph.edges.forEach((from, targets) {
@@ -1868,12 +1877,18 @@ List<_Misplaced> _misplaced(
     ]..sort();
     final features = {for (final file in users) featureOf(file)!};
     final others = features.difference({own});
+    // The finding has to hold without the files that compose features, or a
+    // router sent every page into its own folder (#287).
+    final placed = {
+      for (final file in users)
+        if (!composes(file)) featureOf(file)!,
+    }.difference({own});
     final String rule;
     final String? into;
-    if (others.length == 1 && !features.contains(own)) {
+    if (others.length == 1 && !features.contains(own) && placed.length == 1) {
       rule = 'elsewhere';
       into = others.single;
-    } else if (others.length > 1) {
+    } else if (others.length > 1 && placed.length > 1) {
       rule = 'shared';
       into = sharedFolder;
     } else {

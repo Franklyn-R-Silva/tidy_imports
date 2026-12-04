@@ -1784,12 +1784,18 @@ tidy_imports:
               "import 'features/checkout/pay.dart';\n"
               "import 'features/home/page.dart';\n"
               'void main() {}\n');
+      // One other feature per file: a file that imports two composes them,
+      // and says nothing about where they belong (#287).
       at('lib/features/checkout/pay.dart')
-          .writeAsStringSync("import '../auth/auth.dart';\n"
-              "import '../cart/cart.g.dart';\n"
+          .writeAsStringSync("import '../cart/cart.g.dart';\n"
               "import '../cart/dto.dart';\n"
               "import '../cart/promo.dart';\n"
-              "import '../home/price.dart';\n");
+              "import 'sign_in.dart';\n"
+              "import 'total.dart';\n");
+      at('lib/features/checkout/sign_in.dart')
+          .writeAsStringSync("import '../auth/auth.dart';\n");
+      at('lib/features/checkout/total.dart')
+          .writeAsStringSync("import '../home/price.dart';\n");
       // Only checkout uses it: it belongs there.
       at('lib/features/cart/promo.dart').writeAsStringSync('class Promo {}\n');
       // Only checkout uses it too, but there it would import json.dart, which
@@ -1844,7 +1850,7 @@ tidy_imports:
           'suggestedPath': 'lib/core/price.dart',
           'importers': [
             'lib/features/cart/cart_page.dart',
-            'lib/features/checkout/pay.dart',
+            'lib/features/checkout/total.dart',
             'lib/features/home/page.dart',
           ],
         },
@@ -1873,9 +1879,13 @@ tidy_imports:
           'void main() {}\n');
       at('lib/features/a/a.dart').writeAsStringSync(
           "import '../c/promo.dart';\nimport '../c/price.dart';\n"
-          "import '../d/price.dart';\n");
-      at('lib/features/b/b.dart').writeAsStringSync(
-          "import '../c/price.dart';\nimport '../d/price.dart';\n");
+          "import 'a2.dart';\n");
+      at('lib/features/a/a2.dart')
+          .writeAsStringSync("import '../d/price.dart';\n");
+      at('lib/features/b/b.dart')
+          .writeAsStringSync("import '../c/price.dart';\nimport 'b2.dart';\n");
+      at('lib/features/b/b2.dart')
+          .writeAsStringSync("import '../d/price.dart';\n");
       // Only a uses it, and a has a promo.dart of its own.
       at('lib/features/c/promo.dart').writeAsStringSync('class Promo {}\n');
       at('lib/features/a/promo.dart').writeAsStringSync('class Mine {}\n');
@@ -1903,7 +1913,9 @@ tidy_imports:
       libFile('main.dart').writeAsStringSync(
           "import 'features/home/home_page.dart';\nvoid main() {}\n");
       at('lib/features/home/home_page.dart').writeAsStringSync(
-          "import '../auth/login_page.dart';\nimport '../cart/cart_page.dart';\n");
+          "import '../cart/cart_page.dart';\nimport 'login_link.dart';\n");
+      at('lib/features/home/login_link.dart')
+          .writeAsStringSync("import '../auth/login_page.dart';\n");
       // Each is the other's only user: the cycle is the finding, not a move.
       at('lib/features/cart/cart_page.dart')
           .writeAsStringSync("import '../home/home_page.dart';\n");
@@ -1956,6 +1968,50 @@ tidy_imports:
             'packages/core/lib/src/cart/cart.dart',
             'packages/core/lib/src/pay/pay.dart',
           ],
+        },
+      ]);
+    });
+
+    test('a router or a DI file does not make a file misplaced (#287)', () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
+          'tidy_imports:\n'
+          '  feature_depth: 2\n'
+          '  shared_folder: lib/shared\n');
+      libFile('main.dart').writeAsStringSync(
+          "import 'app/router.dart';\nimport 'core/di.dart';\nvoid main() {}\n");
+      // Each imports pages or services of two features or more.
+      at('lib/app/router.dart')
+          .writeAsStringSync("import '../features/auth/auth_service.dart';\n"
+              "import '../features/cart/cart_page.dart';\n"
+              "import '../features/home/home_page.dart';\n");
+      at('lib/core/di.dart')
+          .writeAsStringSync("import '../features/auth/auth_service.dart';\n"
+              "import '../features/cart/cart_page.dart';\n");
+      at('lib/features/auth/auth_service.dart')
+          .writeAsStringSync('class AuthService {}\n');
+      at('lib/features/cart/cart_page.dart')
+          .writeAsStringSync('class CartPage {}\n');
+      // A page that imports one other feature still places a file there.
+      at('lib/features/home/home_page.dart')
+          .writeAsStringSync("import '../cart/promo.dart';\n");
+      at('lib/features/cart/promo.dart').writeAsStringSync('class Promo {}\n');
+      // In the file's own feature, one that composes still keeps it there.
+      at('lib/features/cart/cart_shell.dart')
+          .writeAsStringSync("import '../auth/auth_service.dart';\n"
+              "import '../home/home_page.dart';\n"
+              "import 'badge.dart';\n");
+      at('lib/features/checkout/pay.dart')
+          .writeAsStringSync("import '../cart/badge.dart';\n");
+      at('lib/features/cart/badge.dart').writeAsStringSync('class Badge {}\n');
+
+      final json = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect(json['misplaced'], [
+        {
+          'path': 'lib/features/cart/promo.dart',
+          'rule': 'elsewhere',
+          'suggestedPath': 'lib/features/home/promo.dart',
+          'importers': ['lib/features/home/home_page.dart'],
         },
       ]);
     });
