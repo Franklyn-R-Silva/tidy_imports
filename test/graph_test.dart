@@ -289,6 +289,22 @@ void main() {
       expect(declaresMain(["final s = '''", '*/ void main() {}', "''';"]),
           isFalse);
     });
+
+    test('reads a main after a /* */ on its own line (#218)', () {
+      expect(declaresMain(['/* legacy */ void main() => a();']), isTrue);
+      expect(declaresMain(['/* a */ /* b */ main() {}']), isTrue);
+      expect(declaresMain(['void /* x */ main() {}']), isTrue);
+      expect(declaresMain(['/* void main() {} */']), isFalse);
+      expect(declaresMain(['void run() =>', '    /* x */ main();']), isFalse);
+      expect(declaresMain(['class A {', '  /* x */ void main() {}', '}']),
+          isFalse);
+      // The mask turns a comment after the code into spaces; a bare main
+      // under an annotation still starts at column 0 (#189).
+      expect(declaresMain(['@pragma("vm:entry-point")', 'main() {} // why']),
+          isTrue);
+      expect(declaresMain(['@pragma("vm:entry-point")', 'main(/* x */) {}']),
+          isTrue);
+    });
   });
 
   group('cycles', () {
