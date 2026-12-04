@@ -5,7 +5,7 @@ Those directives *are* a dependency graph — `--report` says what it shows. It
 sorts nothing and writes nothing.
 
 ```sh
-dart run tidy_imports --report
+dart run tidy_imports --report --feature-depth=2
 ```
 
 ```
@@ -18,14 +18,31 @@ dart run tidy_imports --report
 ┃     (build_runner, reflection and dynamic loading are invisible here — read before deleting)
 ┃  ! 1 dependency in pubspec.yaml nothing imports:
 ┃     intl
+┃     (a font, a code generator or a platform plugin is used without an import — keep it with ignored_dependencies)
 ┃  ✖ 1 package imported under lib/, bin/ or hook/ but declared only in dev_dependencies:
 ┃     mocktail — lib/features/home/home_page.dart
+┃     (it builds here, where dev dependencies resolve; nobody who depends on this package can — move it to dependencies)
+┃  ! 5 files live in another feature's code:
+┃     lib/core/api_client.dart            auth, cart and core use it
+┃     lib/core/theme.dart                 auth and home use it
+┃     lib/features/auth/login_page.dart   only home uses it
+┃       dart run tidy_imports --move lib/features/auth/login_page.dart lib/features/home/login_page.dart
+┃     lib/features/cart/cart_page.dart    only home uses it
+┃       dart run tidy_imports --move lib/features/cart/cart_page.dart lib/features/home/cart_page.dart
+┃     lib/features/home/home_page.dart    only cart uses it
+┃       dart run tidy_imports --move lib/features/home/home_page.dart lib/features/cart/home_page.dart
 ┃  Most imported:
 ┃     4  lib/core/theme.dart
 ┃     3  lib/core/api_client.dart
+┃     2  lib/core/session.dart
+┃     2  lib/features/home/home_page.dart
+┃     1  lib/features/auth/login_page.dart
 ┃  Imports the most:
 ┃     3  lib/features/cart/cart_page.dart
 ┃     3  lib/features/home/home_page.dart
+┃     2  lib/features/auth/login_page.dart
+┃     2  lib/main.dart
+┃     1  lib/core/api_client.dart
 ┃  Features at feature_depth 2 — files, imports in and out, instability:
 ┃     lib                   1 file   in   0  out   2  I 1.00
 ┃     lib/core              3 files  in   7  out   0  I 0.00
@@ -35,7 +52,10 @@ dart run tidy_imports --report
 ┃  Strongest coupling:
 ┃     lib/features/auth → lib/core  (2 imports)
 ┃     lib/features/cart → lib/core  (2 imports)
-┗━━ • 4 findings, 1 warning
+┃     lib/features/home → lib/core  (2 imports)
+┃     lib → lib/core  (1 import)
+┃     lib → lib/features/home  (1 import)
+┗━━ • 4 findings, 6 warnings
 ```
 
 Cycles, [forbidden imports](#imports-a-rule-forbids), dead files and dev-only
