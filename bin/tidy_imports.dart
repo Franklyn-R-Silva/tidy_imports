@@ -1958,23 +1958,37 @@ List<_Misplaced> _misplaced(
     if (sort.isGenerated(lines) || sort.onlyExports(lines)) continue;
     // --move takes along only the parts in the file's own folder (#279).
     final dir = path.substring(0, path.lastIndexOf('/') + 1);
-    if (sort.partUris(lines).any((uri) {
-      final part = resolveUri(uri,
-          from: path,
-          packageName: graph.packages['']!,
-          packages: graph.packages);
-      return part == null ||
-          !part.startsWith(dir) ||
-          part.contains('/', dir.length);
-    })) {
+    final parts = [
+      for (final uri in sort.partUris(lines))
+        resolveUri(uri,
+            from: path,
+            packageName: graph.packages['']!,
+            packages: graph.packages),
+    ];
+    if (parts.any((part) =>
+        part == null ||
+        !part.startsWith(dir) ||
+        part.contains('/', dir.length))) {
       continue;
     }
     // --move never writes over a file, so a target already there, or taken
-    // by an earlier suggestion, gets no command (#246).
+    // by an earlier suggestion, gets no command (#246), nor does a file whose
+    // parts would land on one.
+    final targets = to == null
+        ? const <String>[]
+        : [
+            to,
+            for (final part in parts)
+              to.substring(0, to.lastIndexOf('/') + 1) +
+                  part!.substring(dir.length),
+          ];
     final free = to != null &&
-        FileSystemEntity.typeSync('$currentPath/$to', followLinks: false) ==
-            FileSystemEntityType.notFound &&
-        claimed.add(to);
+        targets.every((target) =>
+            !claimed.contains(target) &&
+            FileSystemEntity.typeSync('$currentPath/$target',
+                    followLinks: false) ==
+                FileSystemEntityType.notFound);
+    if (free) claimed.addAll(targets);
     found.add((
       path: path,
       rule: rule,

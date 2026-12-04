@@ -2119,6 +2119,17 @@ tidy_imports:
         'lib/features/cart/cart_item.dart',
         'lib/features/cart/promo.dart',
       ]);
+      expect((json['misplaced'] as List).first['suggestedPath'],
+          'lib/features/checkout/cart_item.dart');
+
+      // --move never writes a part over a file, so that move is no command.
+      at('lib/features/checkout/cart_item.g.dart')
+          .writeAsStringSync('class Stale {}\n');
+      final taken = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect((taken['misplaced'] as List).first['path'],
+          'lib/features/cart/cart_item.dart');
+      expect((taken['misplaced'] as List).first['suggestedPath'], isNull);
     });
 
     group('forbidden_imports', () {
