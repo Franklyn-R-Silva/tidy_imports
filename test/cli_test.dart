@@ -3379,6 +3379,12 @@ tidy_imports:
         // Read-only, as the test needs.
       }
 
+      // A dry run checks too, and refuses what the run would (#282).
+      final dry = run(['--move', 'lib/a.dart', 'lib/d/a.dart', '--dry-run']);
+
+      expect(dry.exitCode, 1);
+      expect(dry.stderr, startsWith('Error: could not write lib/c.dart'));
+
       final result = run(['--move', 'lib/a.dart', 'lib/d/a.dart']);
 
       expect(result.exitCode, 1);

@@ -193,7 +193,9 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   run would leave them alone (generated, ignored, outside the folders it
   sorts). No other file is touched.
 - `--dry-run` lists the files it would change and writes nothing; add
-  `--diff` to see each change. The moved files come last, as git renames,
+  `--diff` to see each change. It runs every check the move runs, the one
+  that each file to rewrite can be written too, so it refuses what the move
+  would. The moved files come last, as git renames,
   so `git apply` moves them too.
 - A move that would add an import cycle, or an import a
   [`forbidden_imports`](import-graph.md#imports-a-rule-forbids) rule

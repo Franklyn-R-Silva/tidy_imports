@@ -3224,11 +3224,12 @@ int _move(
   }
 
   // A write refused after the renames left the tree half moved, so every file
-  // to rewrite is opened for writing first, a moved one at its old path.
+  // to rewrite is opened for writing first, a moved one at its old path. It
+  // writes nothing, so a dry run checks too, and refuses what the run would.
   // shortcut: a write that fails past this check (a full disk) still leaves it
   // half moved; undo the earlier writes and the renames if that shows up.
   for (final change in changes.values) {
-    if (dryRun || change.after == change.before) continue;
+    if (change.after == change.before) continue;
     try {
       File('$currentPath/${change.path}')
           .openSync(mode: FileMode.append)
