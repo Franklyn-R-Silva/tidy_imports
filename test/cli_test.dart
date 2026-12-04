@@ -2910,6 +2910,11 @@ ignored_files:
 
     test('lists the tools and answers each with its mode\'s document',
         () async {
+      Set<String> scratch() => {
+            for (final entry in Directory.systemTemp.listSync())
+              if (entry.path.contains('tidy_imports_mcp')) entry.path,
+          };
+      final scratchBefore = scratch();
       final [
         init,
         list,
@@ -2920,7 +2925,10 @@ ignored_files:
         map,
         affected,
         sneaky,
+        typo,
         move,
+        batch,
+        both,
         sort
       ] = await session([
         {
@@ -2937,16 +2945,35 @@ ignored_files:
         {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
         call(3, 'check_imports', {}),
         call(4, 'import_report', {}),
+        // A whole number, as the description says, not only a string.
         call(5, 'file_deps', {
-          'paths': ['lib/z.dart']
+          'paths': ['lib/z.dart'],
+          'depth': 2,
         }),
         call(6, 'where', {'query': 'package:demo/z.dart'}),
         call(11, 'project_map', {}),
+        // Plain paths are "paths", as in file_deps; "files" are patterns.
         call(9, 'affected_tests', {
-          'files': ['lib/z.dart']
+          'paths': ['lib/z.dart']
         }),
         call(12, 'affected_tests', {'since': '--output=out.txt'}),
+        call(13, 'file_deps', {
+          'paths': ['lib/z.dart'],
+          'dpeth': 'all',
+        }),
         call(7, 'move_files', {'from': 'lib/z.dart', 'to': 'lib/core/z.dart'}),
+        // Several moves are one --moves run, through a temporary file (#142).
+        call(14, 'move_files', {
+          'moves': [
+            ['lib/z.dart', 'lib/core/z.dart'],
+          ],
+        }),
+        call(15, 'move_files', {
+          'moves': [
+            ['lib/z.dart', 'lib/core/z.dart'],
+          ],
+          'from': 'lib/z.dart',
+        }),
         call(8, 'sort_imports', {}),
       ]);
 
@@ -2973,14 +3000,19 @@ ignored_files:
           {'readOnlyHint': false, 'destructiveHint': true});
       expect(tools['file_deps']['annotations'], {'readOnlyHint': true});
       expect(tools['file_deps']['inputSchema']['required'], ['paths']);
+      expect(tools.values.map((t) => t['inputSchema']['additionalProperties']),
+          everyElement(false));
 
-      // Unsorted: the check fails, with the file and its diff.
-      expect((check['result'] as Map)['isError'], true);
+      // Unsorted: the check fails, with the file and its diff. The tool did
+      // not: isError is for a tool that failed.
+      expect((check['result'] as Map)['isError'], false);
+      expect(document(check)['ok'], false);
       final changed = document(check)['changed'] as List;
       final main = changed.firstWhere((c) => c['path'] == 'lib/main.dart');
       expect(main['diff'], contains('+// Dart imports:'));
 
       expect(document(report)['package'], 'demo');
+      expect((deps['result'] as Map)['isError'], false);
       expect((document(deps)['deps'] as List).single['tests'],
           ['test/z_test.dart']);
       expect((document(where)['where'] as Map)['path'], 'lib/z.dart');
@@ -2993,11 +3025,36 @@ ignored_files:
       expect((document(sneaky)['errors'] as List).single,
           contains('starts with "-"'));
       expect(File('${temp.path}/out.txt').existsSync(), isFalse);
+      // A misspelled argument is named, never dropped in silence.
+      expect(typo['result'], {
+        'content': [
+          {
+            'type': 'text',
+            'text': 'file_deps takes no argument "dpeth"; it takes "paths", '
+                '"depth".',
+          }
+        ],
+        'isError': true,
+      });
 
       // A dry run unless told otherwise: the diff, and nothing moved.
       expect((move['result'] as Map)['isError'], false);
       expect(document(move)['changed'], isNotEmpty);
       expect(libFile('z.dart').existsSync(), isTrue);
+      expect((batch['result'] as Map)['isError'], false);
+      expect((document(batch)['moved'] as List).single,
+          containsPair('to', 'lib/core/z.dart'));
+      expect(libFile('z.dart').existsSync(), isTrue);
+      expect(both['result'], {
+        'content': [
+          {
+            'type': 'text',
+            'text': 'Give "moves", or "from" and "to", not both.',
+          }
+        ],
+        'isError': true,
+      });
+      expect(scratch(), scratchBefore, reason: 'the --moves file is deleted');
 
       expect((sort['result'] as Map)['isError'], false);
       expect(libFile('main.dart').readAsStringSync(), sorted);
@@ -3013,6 +3070,11 @@ ignored_files:
         // After `--`: a pattern that matches nothing, never the flag.
         call(4, 'sort_imports', {
           'files': ['--remove-unused']
+        }),
+        // The system cuts an argument at a NUL: this one ran as "a", and
+        // sorted every file.
+        call(14, 'sort_imports', {
+          'files': ['a\u0000b']
         }),
         // Each of these three stopped the server.
         [0xff, 0x0a],
@@ -3050,13 +3112,13 @@ ignored_files:
       expect([
         for (final a in answers) (a['error'] as Map?)?['code']
       ], [
-        -32700, -32601, -32602, null, null, -32700, -32600, -32602, //
+        -32700, -32601, -32602, null, null, null, -32700, -32600, -32602, //
         -32600, -32600, -32600, -32600, null, null, null,
       ]);
       expect([
         for (final a in answers) a['id']
       ], [
-        null, 1, 2, 3, 4, null, null, 6, //
+        null, 1, 2, 3, 4, 14, null, null, 6, //
         7, 8, null, null, 9, 10, 5,
       ]);
       // A bad argument is the model's to fix: a result it reads.
@@ -3067,9 +3129,19 @@ ignored_files:
         'isError': true,
       });
       expect(document(answers[4])['changed'], isEmpty);
+      expect(answers[5]['result'], {
+        'content': [
+          {
+            'type': 'text',
+            'text': '"files" holds a NUL character, which no program argument '
+                'can hold.',
+          }
+        ],
+        'isError': true,
+      });
       expect(libFile('main.dart').readAsStringSync(), unsorted);
-      expect((answers[12]['result'] as Map)['protocolVersion'], '2025-11-25');
-      final failed = answers[13]['result'] as Map;
+      expect((answers[13]['result'] as Map)['protocolVersion'], '2025-11-25');
+      final failed = answers[14]['result'] as Map;
       expect(failed['isError'], true);
       expect(failed['content'][0]['text'], startsWith('could not run'));
       expect(answers.last['result'], isEmpty);
@@ -4176,6 +4248,9 @@ tidy_imports:
         ['--format=json', '['],
         ['--format=json', '--diff'],
         ['--format=json', '--move', 'lib/a.dart'],
+        // --report too, so the MCP tool import_report always answers JSON.
+        ['--report', '--format=json', '--diff'],
+        ['--report', '--format=json', '['],
       ]) {
         final result = run(args);
 
@@ -4189,7 +4264,7 @@ tidy_imports:
       expect(libFile('a.dart').readAsStringSync(), unsorted);
     });
 
-    test('--report keeps its own document, byte for byte', () {
+    test('--report adds its own keys to the document, byte for byte', () {
       libFile('main.dart')
           .writeAsStringSync("import 'a.dart';\n\nvoid main() {}\n");
       libFile('a.dart').writeAsStringSync('class A {}\n');
@@ -4198,9 +4273,14 @@ tidy_imports:
 
       expect(result.exitCode, 0);
       expect(result.stderr, isEmpty);
-      expect(result.stdout, r'''
+      expect(result.stdout, '''
 {
   "schemaVersion": 1,
+  "tool": "tidy_imports",
+  "version": "${tidy.packageVersion}",
+  "mode": "report",
+  "ok": true,
+  "changed": [],
   "package": "demo",
   "featureDepth": 1,
   "files": [
@@ -4257,7 +4337,9 @@ tidy_imports:
     "unused": [],
     "devOnly": [],
     "testOnly": []
-  }
+  },
+  "warnings": [],
+  "errors": []
 }
 ''');
     });

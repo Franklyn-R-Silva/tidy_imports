@@ -120,12 +120,11 @@ Future<void> main(List<String> args) async {
 
   // Under --format=json a run answers in one document on stdout (#135), set
   // up before the first check so a refused command line answers in it too.
-  // --report writes its own document, and --stdin writes the file.
-  if (argResults['format'] == 'json' &&
-      argResults['report'] != true &&
-      argResults['stdin'] == null) {
+  // --report adds its own keys to it, and --stdin writes the file.
+  if (argResults['format'] == 'json' && argResults['stdin'] == null) {
     final mode = switch (argResults) {
       _ when argResults['doctor'] == true => 'doctor',
+      _ when argResults['report'] == true => 'report',
       _ when argResults['move'] == true || argResults['moves'] != null =>
         'move',
       _ when argResults['deps'] == true => 'deps',
@@ -151,8 +150,15 @@ Future<void> main(List<String> args) async {
       if (mode == 'affected') 'affected': [],
       if (mode == 'map') 'map': null,
       'changed': [],
-      if (!const ['doctor', 'move', 'deps', 'where', 'affected', 'map']
-          .contains(mode)) ...{
+      if (!const [
+        'doctor',
+        'report',
+        'move',
+        'deps',
+        'where',
+        'affected',
+        'map',
+      ].contains(mode)) ...{
         'unchanged': 0,
         'skipped': [],
       },
@@ -1347,6 +1353,20 @@ void _warn(String message) {
 /// Adds [entry] to the document's list under [key], when there is a document.
 void _add(String key, Object entry) => (_json?[key] as List?)?.add(entry);
 
+/// Puts the keys of `--report`'s [document] into the run's (#135), before
+/// `warnings` and `errors`, which stay last as in every other mode. Both have
+/// `schemaVersion` 1, which keeps its place.
+void _putReport(Map<String, Object?> document) {
+  final json = _json!;
+  final last = {
+    'warnings': json.remove('warnings'),
+    'errors': json.remove('errors'),
+  };
+  json
+    ..addAll(document)
+    ..addAll(last);
+}
+
 /// Whether [before] and [after] read as the same YAML document, mapping key
 /// order aside — all `--sort-pubspec` is allowed to change.
 bool _samePubspec(String before, String after) {
@@ -1591,15 +1611,18 @@ int _report(
           'testOnly': <Object>[],
         },
       );
-      stdout.write(switch (format) {
-        'json' => '${const JsonEncoder.withIndent('  ').convert(document)}\n',
-        'dot' => toDot(empty, nodes: const [], cycles: const []),
-        'sarif' => '${const JsonEncoder.withIndent('  ').convert(
-            reportSarif(empty,
-                root: currentPath, cycles: const [], unreachable: const []),
-          )}\n',
-        _ => toMermaid(empty, nodes: const [], cycles: const []),
-      });
+      if (format == 'json') {
+        _putReport(document);
+      } else {
+        stdout.write(switch (format) {
+          'dot' => toDot(empty, nodes: const [], cycles: const []),
+          'sarif' => '${const JsonEncoder.withIndent('  ').convert(
+              reportSarif(empty,
+                  root: currentPath, cycles: const [], unreachable: const []),
+            )}\n',
+          _ => toMermaid(empty, nodes: const [], cycles: const []),
+        });
+      }
     }
     if (failOnFindings) {
       stderr.writeln('🚨 --exit-if-changed with nothing to check. '
@@ -1685,7 +1708,7 @@ int _report(
   final drawn = scope.where(graph.isLibraryFile);
   switch (format) {
     case 'json':
-      stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportJson(
+      _putReport(reportJson(
         graph,
         packageName: packageName,
         files: scope,
@@ -1703,7 +1726,7 @@ int _report(
               'importers': file.importers,
             },
         ],
-      )));
+      ));
     case 'sarif':
       stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportSarif(
         graph,
@@ -3855,7 +3878,9 @@ final _tools = <String, _Tool>{
   'sort_imports': (
     description: 'Sort the imports of the given Dart files, or of the whole '
         'project when none is given, and write them. Returns the JSON '
-        'document of the run: the files changed, the warnings and the errors.',
+        'document of the run: the files changed, the warnings and the errors. '
+        '"files" holds regular expressions on the path (a path is one too); '
+        'a tool that takes plain paths names them "paths".',
     properties: {
       'files': _pathsSchema('Dart files or regular expressions, from the '
           'project root. None sorts the whole project.'),
@@ -3868,7 +3893,8 @@ final _tools = <String, _Tool>{
     description: 'Check that the imports of the given Dart files, or of the '
         'whole project, are sorted, and write nothing. Returns the JSON '
         'document of --exit-if-changed --diff: each file that needs sorting, '
-        'with its diff. isError is true when one does.',
+        'with its diff. "ok" is false when one does. "files" holds regular '
+        'expressions on the path, as in sort_imports.',
     properties: {
       'files': _pathsSchema('Dart files or regular expressions, from the '
           'project root. None checks the whole project.'),
@@ -3896,29 +3922,41 @@ final _tools = <String, _Tool>{
     description: 'For each Dart file: the project files and packages it '
         'imports, the files that import it, the tests that reach it at any '
         'depth, and the import cycle it is in. Use it before changing or '
-        'deleting a file. Writes nothing.',
+        'deleting a file. Writes nothing. "paths" holds plain paths or '
+        'package: URIs, not regular expressions.',
     properties: {
-      'paths': _pathsSchema('Dart files, from the project root.'),
+      'paths': _pathsSchema('Dart files, from the project root, or their '
+          'package: URIs.'),
       'depth': {
-        'type': 'string',
+        'type': ['integer', 'string'],
         'description': 'How many steps to follow imports and importers: a '
             'whole number, or "all". Default 1.',
       },
     },
     required: ['paths'],
     writes: false,
-    args: (a) => [
-          '--deps',
-          if (_string(a, 'depth') case final depth?) '--depth=$depth',
-          '--',
-          ..._strings(a, 'paths'),
-        ],
+    args: (a) {
+      final depth = switch (a['depth']) {
+        final int depth => '$depth',
+        final String depth => _noNul('depth', depth),
+        null => null,
+        _ => throw const FormatException(
+            '"depth" must be a whole number or "all".'),
+      };
+      return [
+        '--deps',
+        if (depth != null) '--depth=$depth',
+        '--',
+        ..._strings(a, 'paths'),
+      ];
+    },
   ),
   'where': (
     description: 'Find the project file a package: URI names, with its '
-        'package, or the package: URI of a path. Given a path and "from", '
-        'the import line "from" needs to reach it, relative or package: as the '
-        'project writes them. Writes nothing.',
+        'package, or the package: URI of a path. Given "from", the import '
+        'line "from" needs to reach that file, whether the query is a path or '
+        'a package: URI, relative or package: as the project writes them. '
+        'Writes nothing.',
     properties: {
       'query': {
         'type': 'string',
@@ -3952,14 +3990,17 @@ final _tools = <String, _Tool>{
   'affected_tests': (
     description: 'The tests that reach the changed files through the import '
         'graph, each with the reason: the tests to run after a change. Give '
-        'the changed files, or "since" to read them from git. Writes nothing.',
+        'the changed paths, or "since" to read them from git. Writes nothing. '
+        '"paths" holds plain paths or package: URIs, not regular '
+        'expressions.',
     properties: {
-      'files': _pathsSchema('The changed files, from the project root.'),
+      'paths': _pathsSchema('The changed files, from the project root, or '
+          'their package: URIs.'),
       'since': {
         'type': 'string',
         'description': 'A git ref: the files changed since the commit it and '
             'HEAD share, uncommitted and untracked ones included. Instead of '
-            '"files".',
+            '"paths".',
       },
     },
     required: [],
@@ -3968,16 +4009,18 @@ final _tools = <String, _Tool>{
           '--affected',
           if (_string(a, 'since') case final since?) '--since=$since',
           '--',
-          ..._strings(a, 'files'),
+          ..._strings(a, 'paths'),
         ],
   ),
   'move_files': (
     description: 'Move a Dart file or a folder and rewrite every import, '
         'export and part that points at a moved file, then sort the files it '
         'touched. Use it instead of mv or git mv, which leave those imports '
-        'broken. It refuses a move that adds an import cycle or breaks a '
-        'forbidden_imports rule. dry_run (the default) writes nothing and '
-        'returns the diff; call it again with dry_run false to move.',
+        'broken. Give "from" and "to" for one move, or "moves" for several in '
+        'one all-or-nothing run. It refuses a move that adds an import cycle '
+        'or breaks a forbidden_imports rule. dry_run (the default) writes '
+        'nothing and returns the diff; call it again with dry_run false to '
+        'move.',
     properties: {
       'from': {
         'type': 'string',
@@ -3989,22 +4032,76 @@ final _tools = <String, _Tool>{
         'description': 'Where it goes, from the project root: a .dart path '
             'for a file, a folder path for a folder.',
       },
+      'moves': {
+        'type': 'array',
+        'items': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'minItems': 2,
+          'maxItems': 2,
+        },
+        'description': 'Several moves, each [from, to] as "from" and "to" '
+            'take them. Instead of "from" and "to".',
+      },
       'dry_run': {
         'type': 'boolean',
         'description': 'Write nothing and return the diff. Default true.',
       },
     },
-    required: ['from', 'to'],
+    required: [],
     writes: true,
-    args: (a) => [
+    args: (a) {
+      final dryRun = [
+        if (a['dry_run'] != false) ...['--dry-run', '--diff']
+      ];
+      if (!a.containsKey('moves')) {
+        return [
           '--move',
-          if (a['dry_run'] != false) ...['--dry-run', '--diff'],
+          ...dryRun,
           '--',
           _string(a, 'from', required: true)!,
           _string(a, 'to', required: true)!,
-        ],
+        ];
+      }
+      if (a.containsKey('from') || a.containsKey('to')) {
+        throw const FormatException(
+            'Give "moves", or "from" and "to", not both.');
+      }
+      return ['--moves=${_movesFile(a['moves'])}', ...dryRun];
+    },
   ),
 };
+
+/// The folder [_movesFile] wrote in, deleted when the tool call ends.
+Directory? _scratch;
+
+/// move_files' [moves] as the file `--moves` reads, one `<from> <to>` line
+/// each, in a new temporary folder that [_callTool] deletes.
+String _movesFile(Object? moves) {
+  if (moves is! List ||
+      moves.isEmpty ||
+      moves.any(
+          (m) => m is! List || m.length != 2 || m.any((p) => p is! String))) {
+    throw const FormatException(
+        '"moves" must be a list of one [from, to] pair of strings or more.');
+  }
+  final lines = StringBuffer();
+  for (final move in moves.cast<List<Object?>>()) {
+    for (final path in move.cast<String>()) {
+      // A --moves line is split at blanks, and # starts a comment there.
+      if (_noNul('moves', path).isEmpty ||
+          path.contains(RegExp(r'\s')) ||
+          path.startsWith('#')) {
+        throw FormatException('"moves" holds "$path", which a --moves line '
+            'cannot: it is empty, has a blank or starts with #.');
+      }
+    }
+    lines.writeln(move.join(' '));
+  }
+  final scratch =
+      _scratch = Directory.systemTemp.createTempSync('tidy_imports_mcp');
+  return (File('${scratch.path}/moves.txt')..writeAsStringSync('$lines')).path;
+}
 
 /// A JSON Schema for a list of paths, described by [description].
 Map<String, Object> _pathsSchema(String description) => {
@@ -4019,8 +4116,9 @@ Map<String, Object> _pathsSchema(String description) => {
 List<String> _strings(Map<Object?, Object?> arguments, String key) =>
     switch (arguments[key]) {
       null => const [],
-      final List<Object?> list when list.every((e) => e is String) =>
-        list.cast<String>(),
+      final List<Object?> list when list.every((e) => e is String) => [
+          for (final value in list.cast<String>()) _noNul(key, value),
+        ],
       _ => throw FormatException('"$key" must be a list of strings.'),
     };
 
@@ -4029,10 +4127,18 @@ List<String> _strings(Map<Object?, Object?> arguments, String key) =>
 String? _string(Map<Object?, Object?> arguments, String key,
         {bool required = false}) =>
     switch (arguments[key]) {
-      final String value => value,
+      final String value => _noNul(key, value),
       null when !required => null,
       _ => throw FormatException('"$key" must be a string.'),
     };
+
+/// [value], an argument for the program a tool runs. The system cuts an
+/// argument at a NUL, so one that holds a NUL is refused: the pattern
+/// "a\u0000b" ran as "a" and matched every file.
+String _noNul(String key, String value) => value.contains('\u0000')
+    ? throw FormatException('"$key" holds a NUL character, which no program '
+        'argument can hold.')
+    : value;
 
 /// `--mcp`: an MCP server on stdin and stdout, JSON-RPC 2.0 with one message
 /// per line (#142). It answers `initialize`, `ping`, `tools/list` and
@@ -4110,6 +4216,7 @@ Future<void> _mcp() async {
                     'type': 'object',
                     'properties': tool.properties,
                     'required': tool.required,
+                    'additionalProperties': false,
                   },
                   'annotations': {
                     'readOnlyHint': !tool.writes,
@@ -4118,7 +4225,15 @@ Future<void> _mcp() async {
                 },
             ],
           },
-        'tools/call' => await _callTool(params),
+        // The file move_files wrote for --moves goes however the call ends.
+        'tools/call' => await _callTool(params).whenComplete(() {
+            try {
+              _scratch?.deleteSync(recursive: true);
+            } on FileSystemException {
+              // Already gone.
+            }
+            _scratch = null;
+          }),
         _ => null,
       };
     } on FormatException catch (e) {
@@ -4138,7 +4253,7 @@ Future<void> _mcp() async {
 
 /// Runs the tool [params] names with its arguments: this program again, in
 /// the folder the server started in, with `--format=json`. The result is the
-/// document it printed, and `isError` says it exited non-zero.
+/// document it printed, and `isError` says its `errors` are not empty.
 Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
   final name = params['name'];
   final tool = _tools[name];
@@ -4160,12 +4275,25 @@ Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
         'isError': isError,
       };
   // A bad argument is the model's to fix, so it gets the sentence (MCP
-  // 2025-11-25, tool execution errors).
+  // 2025-11-25, tool execution errors). One it misspelled was dropped in
+  // silence, and the tool ran without it.
+  for (final key in arguments.keys) {
+    if (!tool.properties.containsKey(key)) {
+      final takes = tool.properties.keys.map((k) => '"$k"').join(', ');
+      return answer(
+          '$name takes no argument "$key"'
+          '${takes.isEmpty ? '' : '; it takes $takes'}.',
+          isError: true);
+    }
+  }
   final List<String> args;
   try {
     args = tool.args(arguments);
   } on FormatException catch (e) {
     return answer(e.message, isError: true);
+  } on FileSystemException catch (e) {
+    return answer('could not write the moves for --moves: ${e.message}',
+        isError: true);
   }
 
   // On the VM the script runs again under it; a compiled binary is the
@@ -4193,6 +4321,15 @@ Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
   }
   stderr.write(result.stderr);
   final out = '${result.stdout}'.trim();
+  // isError says the tool failed. A check that finds unsorted files did its
+  // job: its document says ok: false, with no error.
+  Object? document;
+  try {
+    document = jsonDecode(out);
+  } on FormatException {
+    document = null;
+  }
+  final errors = document is Map ? document['errors'] : null;
   return answer(out.isEmpty ? '${result.stderr}'.trim() : out,
-      isError: result.exitCode != 0);
+      isError: errors is List ? errors.isNotEmpty : result.exitCode != 0);
 }
