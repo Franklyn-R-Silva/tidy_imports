@@ -258,7 +258,8 @@ dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.
   is relative, or `package:` under `--package-imports` (the flag or
   `package_imports: true`); `--relative-imports` asks for relative. The
   config is that of the package the `--from` file is in, as the sort reads
-  it for that file, so a sub-package's own config counts. With
+  it for that file, so a sub-package's own config counts, and a problem in
+  it is a warning, or a refusal under `--strict-config`, as for a sort. With
   neither, it writes what the project already writes between those two
   folders, or else between any two files of one `lib/`; relative on a tie, as
   Effective Dart prefers. From outside that `lib/` (`test/`, another package)

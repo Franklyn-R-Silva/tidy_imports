@@ -3650,6 +3650,27 @@ tidy_imports:
           run(where(['--ignore-config'])).stdout, "import '../user.dart';\n");
     });
 
+    test('a problem in that config is said, as a sort says it (#269)', () {
+      write('packages/core/pubspec.yaml',
+          'name: shop_core\ntidy_imports:\n  no_such_key: true\n');
+      final args = [
+        '--where',
+        'lib/core/user.dart',
+        '--from',
+        'packages/core/lib/src/cart/cart.dart',
+      ];
+
+      final warned = run(args);
+      expect(warned.exitCode, 0, reason: '${warned.stderr}');
+      expect(warned.stderr,
+          contains('Warning: packages/core: unknown option `no_such_key`'));
+
+      final strict = run([...args, '--strict-config']);
+      expect(strict.exitCode, 1);
+      expect(strict.stdout, isEmpty);
+      expect(strict.stderr, contains('Refusing to run under --strict-config'));
+    });
+
     test('with no import between the two folders, the project decides', () {
       write('lib/core/session.dart', "import 'package:demo/core/user.dart';\n");
       write('lib/features/auth/login.dart',

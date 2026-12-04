@@ -850,8 +850,15 @@ Future<void> main(List<String> args) async {
         ? currentPath
         : _owningPackage(currentPath, '$currentPath/$fromPath', packageName, {})
             .root;
-    final form =
-        (fromRoot == currentPath ? null : _ownConfig(fromRoot)) ?? config;
+    final own = fromRoot == currentPath ? null : _ownConfig(fromRoot);
+    // Its problems are said as a sort says them, so --strict-config refuses
+    // (#269).
+    if (own != null) {
+      final dir =
+          files.toPosix(fromRoot.replaceFirst(currentPath, '')).substring(1);
+      sayIssues([for (final issue in own.issues) '$dir: $issue']);
+    }
+    final form = own ?? config;
     final relativeImports = resolve('relative-imports', form.relativeImports);
     final packageImports = resolve('package-imports', form.packageImports);
     exit(_where(
