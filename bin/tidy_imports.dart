@@ -3034,7 +3034,8 @@ int _move(
   // A file's parts in its folder go with it, as in a folder move (#279). One
   // not generated yet only has its URI aimed at the new folder.
   final unbuilt = <String, String>{};
-  for (final (from, to, folder) in [...moves]) {
+  // A copy: the loop adds to moves. Not [...moves], which crashes Dart 3.0.
+  for (final (from, to, folder) in moves.toList()) {
     if (folder) continue;
     final List<int> bytes;
     try {
