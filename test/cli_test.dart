@@ -2016,6 +2016,40 @@ tidy_imports:
       ]);
     });
 
+    test('a router does not hide the one feature that uses a file (#318)', () {
+      File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'
+          'tidy_imports:\n'
+          '  feature_depth: 2\n');
+      libFile('main.dart')
+          .writeAsStringSync("import 'app/router.dart';\nvoid main() {}\n");
+      at('lib/app/router.dart')
+          .writeAsStringSync("import '../features/cart/cart_page.dart';\n"
+              "import '../features/home/cart_badge.dart';\n"
+              "import '../features/home/home_page.dart';\n");
+      at('lib/features/home/home_page.dart')
+          .writeAsStringSync('class HomePage {}\n');
+      at('lib/features/home/cart_badge.dart')
+          .writeAsStringSync('class CartBadge {}\n');
+      at('lib/features/cart/cart_page.dart')
+          .writeAsStringSync("import '../home/cart_badge.dart';\n");
+
+      final json = jsonDecode(out(['--report', '--format=json']))
+          as Map<String, Object?>;
+      expect(json['misplaced'], [
+        {
+          'path': 'lib/features/home/cart_badge.dart',
+          'rule': 'elsewhere',
+          'suggestedPath': 'lib/features/cart/cart_badge.dart',
+          'importers': [
+            'lib/app/router.dart',
+            'lib/features/cart/cart_page.dart',
+          ],
+        },
+      ]);
+      // The router is no reason given.
+      expect(out(['--report']), contains('only cart uses it'));
+    });
+
     test('the shared folder and another package are no features to compose',
         () {
       File('${temp.path}/pubspec.yaml').writeAsStringSync('name: demo\n'

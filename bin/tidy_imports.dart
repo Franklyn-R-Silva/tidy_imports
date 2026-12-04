@@ -1838,7 +1838,8 @@ Set<String> _roots(
 
 /// A file `--report` finds in another feature's folder (#139): [rule] is
 /// `elsewhere` or `shared`, [features] the last folder of each feature whose
-/// files import it, and [suggestedPath] where `--move` should take it, null
+/// files import it, those that compose other features aside, and
+/// [suggestedPath] where `--move` should take it, null
 /// for a shared file when no `shared_folder` is set, when the path is taken
 /// and when it is outside the file's own `lib/`.
 typedef _Misplaced = ({
@@ -1854,8 +1855,8 @@ typedef _Misplaced = ({
 /// feature do (`elsewhere`: the same path under that feature), and one that
 /// files of two or more other features import (`shared`: the same path under
 /// [sharedFolder], when it is set). Only importers in the file's own `lib/`
-/// count, and the rule has to hold with and without those that import two or
-/// more other features. Left out: [roots], files out of [inScope], files outside
+/// count, and of those outside its own feature, none that imports two or more
+/// other features. Left out: [roots], files out of [inScope], files outside
 /// every feature, generated files, a barrel that only exports, a file that
 /// owns a part, a move one of [rules] would newly forbid, and a file in one
 /// of [cycles] with files of the folder it would move into. A part is left
@@ -1916,20 +1917,20 @@ List<_Misplaced> _misplaced(
       for (final file in importers[path] ?? const <String>{})
         if (featureOf(file) != null && graph.libraryRoot(file) == root) file,
     ]..sort();
-    final features = {for (final file in users) featureOf(file)!};
-    final others = features.difference({own});
-    // The finding has to hold without the files that compose features, or a
-    // router sent every page into its own folder (#287).
-    final placed = {
+    // A file that composes other features is left out, or a router sent every
+    // page into its own folder (#287), and hid the one feature that does use
+    // a file (#318). In the file's own feature it still keeps the file there.
+    final features = {
       for (final file in users)
-        if (!composes(file)) featureOf(file)!,
-    }.difference({own});
+        if (featureOf(file) == own || !composes(file)) featureOf(file)!,
+    };
+    final others = features.difference({own});
     final String rule;
     final String? into;
-    if (others.length == 1 && !features.contains(own) && placed.length == 1) {
+    if (others.length == 1 && !features.contains(own)) {
       rule = 'elsewhere';
       into = others.single;
-    } else if (others.length > 1 && placed.length > 1) {
+    } else if (others.length > 1) {
       rule = 'shared';
       into = sharedFolder;
     } else {

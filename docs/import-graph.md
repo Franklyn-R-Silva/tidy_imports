@@ -155,10 +155,10 @@ writes the parts next to it, and `--move` takes the file alone.
 A file that imports files of two or more other features of its own package,
 such as a router or a DI file, wires features together. The shared folder
 and other packages do not count as features here. Such a file says nothing
-about where they belong, so a file is named only when the rule holds both
-with and without such importers: a page that only the router imports stays
-where it is, and so does one that the router and a single other page import.
-In the file's own feature, such an importer still keeps the file there.
+about where they belong, so it is left out: a page that only the router
+imports stays where it is, and one that the router and a single page of
+another feature import belongs to that page's feature. In the file's own
+feature, such an importer still keeps the file there.
 
 Nor is a file in an import cycle with files of the folder it would move into.
 Two pages in two features that import each other are each the other's only
