@@ -2032,7 +2032,7 @@ dependencies:
     });
 
     test('--format without --report is an error', () {
-      final result = run(['--format=json']);
+      final result = run(['--format=dot']);
 
       expect(result.exitCode, 1);
       expect(result.stderr, contains('--report'));
@@ -2678,6 +2678,8 @@ tidy_imports:
         // Legal with --dry-run, which --stdin accepts: still refused.
         ['--dry-run', '--diff'],
         ['--dry-run', '--format=github'],
+        // Its output is the file, never a document (#135).
+        ['--format=json'],
       ]) {
         final result = run(['--stdin=lib/a.dart', ...extra]);
 
@@ -2941,6 +2943,229 @@ tidy_imports:
           reason: 'the rename and the first rewrites ran before the write '
               'that failed, and left the tree half moved');
     }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
+  });
+
+  group('--format=json (#135)', () {
+    // The whole of stdout is the document: jsonDecode fails on anything else.
+    Map<String, Object?> document(ProcessResult result) =>
+        jsonDecode(result.stdout as String) as Map<String, Object?>;
+
+    const generated = '// GENERATED CODE - DO NOT MODIFY BY HAND\n$unsorted';
+
+    test('a sort lists what it changed, left alone and skipped', () {
+      final a = libFile('a.dart')..writeAsStringSync(unsorted);
+      libFile('ok.dart').writeAsStringSync(sorted);
+      libFile('model.g.dart').writeAsStringSync(generated);
+
+      final result = run(['--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(a.readAsStringSync(), sorted);
+      expect(document(result), {
+        'schemaVersion': 1,
+        'tool': 'tidy_imports',
+        'version': tidy.packageVersion,
+        'mode': 'sort',
+        'ok': true,
+        'changed': [
+          {'path': 'lib/a.dart'},
+        ],
+        'unchanged': 1,
+        'skipped': [
+          {'path': 'lib/model.g.dart', 'reason': 'generated'},
+        ],
+        'warnings': [],
+        'errors': [],
+      });
+    });
+
+    test('--exit-if-changed is a check, with each diff under --diff', () {
+      libFile('a.dart').writeAsStringSync(unsorted);
+      libFile('ok.dart').writeAsStringSync(sorted);
+
+      final result = run(['--exit-if-changed', '--diff', '--format=json']);
+
+      expect(result.exitCode, 1, reason: 'the exit code is the same');
+      expect(libFile('a.dart').readAsStringSync(), unsorted);
+      final json = document(result);
+      expect(json['mode'], 'check');
+      expect(json['ok'], false);
+      expect(json['changed'], [
+        {'path': 'lib/a.dart', 'diff': contains('+// Dart imports:')},
+      ]);
+      expect(json['unchanged'], 1);
+      expect(json['errors'], isEmpty,
+          reason: 'an unsorted file is what a check finds, not an error');
+      expect(result.stderr, contains('not sorted'),
+          reason: 'stderr says what it always said');
+    });
+
+    test('--dry-run says what would change and writes nothing', () {
+      libFile('a.dart').writeAsStringSync(unsorted);
+
+      final result = run(['--dry-run', '--format=json']);
+
+      expect(result.exitCode, 0);
+      expect(libFile('a.dart').readAsStringSync(), unsorted);
+      final json = document(result);
+      expect(json['mode'], 'dry-run');
+      expect(json['changed'], [
+        {'path': 'lib/a.dart'},
+      ]);
+    });
+
+    test('--move says where the file went and what points at it now', () {
+      libFile('a.dart').writeAsStringSync('class A {}\n');
+      libFile('b.dart').writeAsStringSync("import 'a.dart';\n");
+
+      final result =
+          run(['--move', 'lib/a.dart', 'lib/core/a.dart', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(libFile('core/a.dart').existsSync(), isTrue);
+      final json = document(result);
+      expect(json['mode'], 'move');
+      expect(json['moved'], {'from': 'lib/a.dart', 'to': 'lib/core/a.dart'});
+      expect(json['changed'], [
+        {'path': 'lib/b.dart'},
+      ]);
+      expect(json.containsKey('unchanged'), isFalse);
+    });
+
+    test('--doctor lists each mismatch, and --apply the file it wrote', () {
+      File('${temp.path}/analysis_options.yaml')
+          .writeAsStringSync('linter:\n  rules:\n    - directives_ordering\n');
+
+      final result = run(['--doctor', '--exit-if-changed', '--format=json']);
+
+      expect(result.exitCode, 1);
+      final json = document(result);
+      expect(json['mode'], 'doctor');
+      expect(json['ok'], false);
+      expect(json['mismatches'], [
+        for (final key in ['flat', 'sort_exports'])
+          {
+            'key': key,
+            'found': false,
+            'want': true,
+            'fixable': true,
+            'kind': 'fight',
+            'message': contains('directives_ordering'),
+          },
+      ]);
+      expect(json['changed'], isEmpty);
+
+      final applied = run(['--doctor', '--apply', '--format=json']);
+
+      expect(applied.exitCode, 0, reason: '${applied.stderr}');
+      expect(document(applied)['changed'], [
+        {'path': 'pubspec.yaml'},
+      ]);
+    });
+
+    test('a warning is in the document, and still on stderr', () {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\ntidy_imports:\n  flatt: true\n');
+      libFile('a.dart').writeAsStringSync(sorted);
+
+      final result = run(['--format=json']);
+
+      expect(result.exitCode, 0);
+      expect(document(result)['warnings'], [contains('`flatt`')]);
+      expect(result.stderr, contains('Warning: unknown option `flatt`'));
+    });
+
+    test('an error is in the document, a refused command line too', () {
+      libFile('a.dart').writeAsStringSync(unsorted);
+
+      for (final args in [
+        ['--format=json', '['],
+        ['--format=json', '--diff'],
+        ['--format=json', '--move', 'lib/a.dart'],
+      ]) {
+        final result = run(args);
+
+        expect(result.exitCode, 1, reason: '$args');
+        final json = document(result);
+        expect(json['ok'], false, reason: '$args');
+        expect(json['errors'], hasLength(1), reason: '$args');
+        expect(result.stderr, contains('Error: ${(json['errors'] as List)[0]}'),
+            reason: '$args');
+      }
+      expect(libFile('a.dart').readAsStringSync(), unsorted);
+    });
+
+    test('--report keeps its own document, byte for byte', () {
+      libFile('main.dart')
+          .writeAsStringSync("import 'a.dart';\n\nvoid main() {}\n");
+      libFile('a.dart').writeAsStringSync('class A {}\n');
+
+      final result = run(['--report', '--format=json']);
+
+      expect(result.exitCode, 0);
+      expect(result.stderr, isEmpty);
+      expect(result.stdout, r'''
+{
+  "schemaVersion": 1,
+  "package": "demo",
+  "featureDepth": 1,
+  "files": [
+    {
+      "path": "lib/a.dart",
+      "library": true,
+      "feature": "lib",
+      "imports": [],
+      "importedBy": 1,
+      "reachable": true,
+      "cycle": null
+    },
+    {
+      "path": "lib/main.dart",
+      "library": true,
+      "feature": "lib",
+      "imports": [
+        "lib/a.dart"
+      ],
+      "importedBy": 0,
+      "reachable": true,
+      "cycle": null
+    }
+  ],
+  "cycles": [],
+  "unreachable": [],
+  "forbidden": [],
+  "metrics": {
+    "mostImported": [
+      {
+        "path": "lib/a.dart",
+        "count": 1
+      }
+    ],
+    "mostImporting": [
+      {
+        "path": "lib/main.dart",
+        "count": 1
+      }
+    ],
+    "features": [
+      {
+        "name": "lib",
+        "files": 2,
+        "afferent": 0,
+        "efferent": 0,
+        "instability": null
+      }
+    ],
+    "coupling": []
+  },
+  "dependencies": {
+    "unused": [],
+    "devOnly": [],
+    "testOnly": []
+  }
+}
+''');
+    });
   });
 
   group('--sort-pubspec', () {
