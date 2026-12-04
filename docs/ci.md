@@ -88,7 +88,8 @@ instead of leaving it in the job log:
 - With `--dry-run` instead, the files are marked and the step passes.
 
 Anywhere else, `--format=github` is an error: a run that writes has nothing
-left to mark, and `--report` and `--doctor` have formats of their own.
+left to mark, `--report` has formats of its own, and `--doctor` takes only
+`json`.
 
 ### Findings in code scanning
 
