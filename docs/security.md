@@ -72,10 +72,11 @@ Who might attack, and how:
 | 1 | Project files → tool | Dart sources, file and directory names, links, `pubspec.yaml`, `pubspec.lock`, `tidy_imports.yaml`, `analysis_options.yaml`, stdin. All untrusted. |
 | 2 | Command line → tool | Flags and path arguments. Trusted as the user's intent, but paths are still checked against the project root. |
 | 3 | Tool → file system | Writes and renames, confined to the project. |
-| 4 | Tool → `dart fix` | One subprocess, only with `--remove-unused`. |
+| 4 | Tool → subprocesses | `dart fix`, only with `--remove-unused`. `git`, only with `--affected --since`; a ref that starts with `-` is refused. Arguments are passed as a list, never through a shell. |
 | 5 | Tool → CI log | `--format=github` annotations and `--report --format=sarif`, read by GitHub. |
 | 6 | Repository → pub.dev | `publish.yml` on a `v*` tag, through an OIDC token. |
 | 7 | Third-party code → package and pipeline | Three runtime dependencies (`args`, `tint`, `yaml`), dev dependencies, GitHub Actions. |
+| 8 | MCP client → tool | `--mcp` reads JSON-RPC on stdin from an AI agent. Each call runs the tool again as a child process. Paths and patterns go after `--` or are bound with `=` (`--where=<query>`), so they are never read as flags. A string with a NUL, an argument the tool does not take, and a `dry_run` that is not a boolean are refused. `move_files` writes only when `dry_run` is `false`, and the tools that write say so with `destructiveHint`. The checks of boundaries 2 and 3 apply to every call. |
 
 ### Secure design principles
 
@@ -129,5 +130,5 @@ Following Saltzer and Schroeder:
 - The [architecture notes](architecture.md), which record the bug behind each
   of these invariants.
 
-New features update this page when they add a boundary; the MCP server
-planned for 3.0.0 ([roadmap](roadmap.md)) is the next one.
+New features update this page when they add a boundary, as the MCP server
+did in 3.0.0 (boundary 8).
