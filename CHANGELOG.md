@@ -1,3 +1,400 @@
+## 3.0.0 (2026-12-05)
+
+The import graph that `--report` reads becomes a set of tools for people and
+AI coding agents. `--deps`, `--where`, `--affected` and `--map` ask it
+questions, `--move` takes a folder and `--moves` a batch, `--report` names the
+files that live in another feature's folder, every run can answer in JSON,
+and `--mcp` serves all of it to an agent. The library API takes a
+`SortOptions` and shrinks to what `docs/library-api.md` documents, and a bug
+sweep fixes the sorter, the graph, `--move` and the config reader, several of
+them for a file left wrong while `--exit-if-changed` passed.
+
+### Breaking changes
+
+* `sortImports` takes its options as one `SortOptions` object, whose defaults
+  are the CLI's. Every option is a field of it, `emojis` and `noComments`
+  included, which were positional. `exitIfChanged` and `filePath`, inert
+  since 1.4.2, are gone, as 2.0.0 announced. `separateRelativeImports` is
+  now on by default, as on the command line: pass
+  `SortOptions(separateRelativeImports: false)` to keep the 2.x output.
+  `SortOptions.fromConfig(config)` reads the options from a `TidyConfig`, and
+  `copyWith` changes some. `libRelativePath` is still a named parameter.
+  Nothing changes on the command line (#143, #207)
+
+  ```dart
+  // 2.x
+  sortImports(lines, 'my_app', false, false, false,
+      separateRelativeImports: true, sortExports: true);
+
+  // 3.0.0
+  sortImports(lines, 'my_app',
+      options: const SortOptions(sortExports: true));
+  ```
+
+* `package:tidy_imports/tidy_imports.dart` is the only library. The files
+  that were libraries of their own (`package:tidy_imports/args.dart`,
+  `config.dart`, `config_edit.dart`, `dependencies.dart`, `diff.dart`,
+  `doctor.dart`, `files.dart`, `graph.dart`, `graph_export.dart`,
+  `pubspec_sort.dart` and `sort.dart`) moved to `lib/src/`. Import the barrel
+  instead. It exports exactly what `docs/library-api.md` documents (#328,
+  #330)
+* The helpers only the CLI used left the public API, with no replacement: the
+  file walk (`dartFiles`, `walks`, `projectRelative`, `filePatterns`,
+  `compilePatterns`, `filesNamed`, `toPosix`, `byteOrderMark`, `rewrite`,
+  `standardDirectories`, `reportDirectories`), `isGenerated`, `declaresMain`,
+  `githubError`, `mermaidEdgeLimit`, `drawnEdges`, `ranked`, `isAppPackage`,
+  `usedWithoutImport`, `importLints`, `fixesOf`, `setConfigKeys`, and
+  everything in the former `lib/args.dart` (`outputHelp`, `outputVersion`). A
+  project that needs one keeps its own copy (#328, #330)
+* Deleted: `rewriteForMove` (call `rewriteForMoves(lines, file: …, moves:
+  {from: to}, packageName: …, packages: …)`), `ImportGraph.unreferenced` (use
+  `unreachable`), `ImportGraph.libraryRoot` (`isLibraryFile` still says
+  whether a file sits under a `lib/`) and the `includeFrom:` parameter of
+  `dartFiles` (#329, #330)
+* An `ImportGraph(edges, packages: …)` whose `packages` map has no `''` key
+  now counts the root's `lib/` as a library too, so `isLibraryFile`,
+  `featureOf`, `features`, `unreachable` and the metrics see the files under
+  it. `ImportGraph.build`, and the constructor without `packages:`, always
+  had that key and answer as before (#329, #330)
+* Indented directives are read. A directive indented with spaces or a tab,
+  behind a `/* */` on its line (`/* legacy */ import 'dart:io';`), or on the
+  line a longer `/* */` closes on (`*/ import 'dart:io';`) was invisible to
+  2.11.0. Now the sort sorts it into its group and writes it at column 0, a
+  leading `/* */` kept in front; one after a closing `*/` goes on a line of
+  its own, and the comment stays where a comment between imports goes. An
+  annotation or an `// ignore:` on such a line moves with its import.
+  `--report` counts its edge, so a file only it imports is no longer called
+  unreachable, and `--move` rewrites its URI. A file 2.11.0 passed can change
+  once, so `--exit-if-changed` fails once: run once without it. An indented
+  line that does not read as a directive, such as `  part = 'x';` in a
+  function, is still code (#148, #188, #197, #198, #212, #216)
+* A run from the root walks each sub-package the way a run inside it does, as
+  melos runs it: its standard folders (`lib/`, `bin/`, `test/` and the rest)
+  and no others. A sub-package's `tool/`, `web/`, `example/`, `benchmark/`
+  and `hook/` files, and the Dart files beside its `pubspec.yaml`, are no
+  longer sorted or checked from the root, and `--sort-pubspec` leaves its
+  `example/pubspec.yaml` alone. This holds for packages under `packages/`,
+  packages nested in a walked folder and `workspace:` members. A member the
+  `workspace:` lists inside another package's `example/` is still sorted. To
+  keep sorting such a folder, name it in `include_files`: `^/tool/` in the
+  package's own config, or `^/packages/core/tool/` in the root's. `--report`
+  and `--move` still read every sub-package whole (#152, #190, #324)
+* Configs that 2.11.0 read without a word now get a warning on stderr, which
+  `--strict-config` turns into an error (exit 1): a key with no value
+  (`emojis:`), an unknown key inside a `tiers` or `forbidden_imports` entry
+  (`patern:`, with a guess at the key meant), an empty `tidy_imports:` key
+  (the warning names the options left at the top level of the pubspec), a
+  blank entry in `ignored_files`, `include_files` or `report_roots`, and a
+  `forbidden_imports` rule with a blank `from` or `to`. A blank entry matched
+  every file; it is now skipped. The JSON Schema rejects all of them. A
+  malformed regex in `report_roots` or `forbidden_imports` now stops the sort
+  and `--doctor` too, not only `--report`: one `Error:` line, exit 1, nothing
+  written. Fix what the warning names (#153, #154, #155, #156, #170, #171,
+  #172, #173, #203, #205)
+* Option combinations that did nothing and said nothing are refused with one
+  `Error:` line and exit 1, before anything is read. Drop the option the
+  error names:
+  * `--report` or `--doctor` with an option that shapes the sort, typed
+    either way (`--report --sort-pubspec`, `--report --no-flat`, `--doctor
+    --group-by-folder-depth=2`), and `--doctor` with a file argument;
+  * `--report --dry-run`. `--report` writes nothing anyway;
+  * `--doctor --dry-run` without `--apply`, with `--exit-if-changed` too.
+    `--doctor --apply --dry-run` still shows what `--apply` would write;
+  * `--stdin`, `--move` and `--moves` with `--no-sort-pubspec` or
+    `--no-remove-unused`, which they already refused without the `--no-`.
+
+  One table of modes now makes every one of these checks, so some refusals
+  2.11.0 already made read differently, with the same exit 1. Two modes
+  give `--doctor and --report are separate run modes. Pass one of them.` A
+  mode names itself when it refuses an option (`--stdin sorts one file from
+  stdin to stdout, so it does not take --diff.`), and an option without its
+  mode says which modes take it (`--feature-depth only works with --report
+  or --map.`). A script should read the exit code, not the sentence (#157,
+  #174, #316, #317)
+* `--move` refuses more moves, with one `Error:` line, exit 1 and nothing
+  written:
+  * a `<to>` in another package than `<from>` (a different nearest
+    `pubspec.yaml`): the importers would name a package their pubspec does
+    not depend on. Move such a file by hand;
+  * a `<to>` reached through a link, inside a hidden folder or under a
+    package's `build/`, where no run looks for it;
+  * a move after which a file under `lib/` would import a file outside every
+    `lib/` (`lib/billing/pay.dart` → `tool/token.dart`): no import from
+    `lib/` reaches it. An import that was there before the move does not stop
+    it;
+  * a move that would add an import cycle or an import a `forbidden_imports`
+    rule forbids. One that was there before does not stop it;
+  * under `--dry-run` too, a file it could not write: the dry run runs the
+    real run's write check.
+
+  Pick another `<to>`, or fix the import first and then move (#140, #144,
+  #176, #228, #278, #281, #282, #293)
+* `--report --format=json` prints the JSON document every other mode now
+  prints. Every key of 2.11.0's document is unchanged, and `schemaVersion`
+  stays 1. It gains `tool`, `version`, `mode` (`report`), `ok`, `changed`
+  (always empty), `warnings` and `errors`, and a refused or failed report now
+  prints the document too, where stdout used to be empty. A consumer that
+  validates the document strictly has to allow the new keys, and one that
+  took empty stdout for a failure reads `ok` (#135, #261, #292)
+* Only for anyone who ran an unreleased `main` from git: in `--deps
+  --format=json`, `importedBy` is now `importers`, `cycle` is `cycleFiles`,
+  and `packages` lists names (`http`, not `package:http`). The MCP tool
+  `affected_tests` takes `paths` instead of `files`, and the MCP server
+  refuses an argument a tool does not take and a `dry_run` that is not a
+  boolean. `--deps`, `--mcp` and the JSON of every mode but `--report` are new
+  in 3.0.0, so none of this touches a 2.11.0 user (#262, #264, #270, #292,
+  #294, #330)
+
+### Behaviour changes
+
+* Besides the indented directives above, some of the fixes below change what
+  a run writes for files that 2.11.0 passed, so `--exit-if-changed` can fail
+  once after the upgrade. The cases are a `// ignore_for_file:` between
+  imports under `--attach-comments` (#164), a folder and a file named like it
+  under `--group-by-folder` (#165), a line with a directive and code or a
+  second directive after its `;` (#256), and the files of a sub-package whose
+  `tidy_imports:` key is empty, which now follow the root's config instead of
+  the defaults (#154). Run once without `--exit-if-changed` to rewrite them
+* A file with a directive that never ends, an import missing its `;` or its
+  closing quote, is left as it is and reported: `Error: <path>: the directive
+  on line 2 never ends, a ; or a quote is missing. It was left as it is.`,
+  then `🚨 1 file(s) have a directive that never ends.`, and exit 1. That
+  holds under `--exit-if-changed` and `--stdin`, which echoes the buffer
+  unchanged. 2.11.0 moved the code up to the next `;` into the import block,
+  exited 0, and the next `--exit-if-changed` passed. `sortImports` returns
+  the text unchanged and sets `ImportSortData.unterminatedAt` to the line
+  (#160, #181, #257, #290)
+* A sub-package's own `include_files` applies when the run starts at the
+  root, matched from the package's root as a run inside it matches it:
+  `include_files: ["^/tool/"]` in `packages/core` sorts
+  `packages/core/tool/`. It also applies to a file named on the command line,
+  as a pre-commit hook names it, and to `--stdin`. A root `--exit-if-changed`
+  can now fail on files that only the package's own run checked (#324, #325,
+  #326, #327)
+* When a package has an `l10n.yaml`, the files `flutter gen-l10n` writes are
+  skipped as generated (reason `generated` in the JSON): the
+  `output-localization-file` (`app_localizations.dart` by default) and its
+  per-locale files, in `output-dir`, else `arb-dir`, else `lib/l10n`. Flutter
+  writes them into the source with no generated header and `flutter pub get`
+  writes them back, so the sort and `--exit-if-changed` fought them. Other
+  files in that folder are still sorted (#323, #325)
+* `--move` of a file to another folder takes the `part` files in its own
+  folder along (`user.g.dart`, `user.freezed.dart`), with the same checks, and
+  lists them under the move. A part not generated yet is aimed at the new
+  folder. After the moves, the folders a move emptied are removed, up to the
+  project root; a folder that still holds anything stays (#279, #283, #293)
+
+### Features
+
+* `--format=json` works for every run but `--stdin`. A sort, `--dry-run`,
+  `--exit-if-changed`, `--move`, `--doctor`, `--report` and each new mode
+  print one JSON document on stdout and nothing else, so a script, an editor
+  or an agent need not read the text:
+
+  ```json
+  {"schemaVersion": 1, "tool": "tidy_imports", "version": "3.0.0",
+   "mode": "check", "ok": false, "changed": [{"path": "lib/b.dart"}],
+   "unchanged": 1, "skipped": [{"path": "lib/a.g.dart", "reason": "generated"}],
+   "warnings": [], "errors": []}
+  ```
+
+  `ok` is true when the run exits 0. `changed` lists what the run wrote, or
+  would write, with its `diff` under `--diff`. `warnings` and `errors` hold
+  what stderr says, which does not change. A check that finds an unsorted
+  file has `ok: false` and no error. `--doctor` lists `mismatches`, `{key,
+  found, want, fixable, kind, message}`. `docs/ci.md` has the reference
+  (#135, #195, #261, #292)
+* `--deps <path>...` lists what a file imports, what imports it and the tests
+  that reach it, from the graph `--report` reads. A relative import from
+  another folder, a workspace member's `package:` name, a conditional
+  import's second target and a `part` all count, where grep misses them. A
+  neighbour in an import cycle with the file is marked `↺ cycle`.
+  `--depth=<n|all>` (default 1) follows imports and importers further. Tests
+  are found at any depth, through helpers too. A path can be a `package:`
+  URI, and one the graph does not know is an `Error:` line and exit 1.
+  `--format=json`, mode `deps`, gives each path as `{path, imports, packages,
+  importers, tests, cycleFiles}` (#136, #221, #260, #262, #266, #294)
+* `--where <uri-or-path>` finds the file a `package:` URI names, or the URI
+  of a file: `--where package:shop_core/src/cart/cart.dart` prints
+  `packages/core/lib/src/cart/cart.dart  (shop_core, member packages/core)`.
+  With `--from <file>` it prints the line to paste in that file (`import
+  '../../core/user.dart';`), in the form that file's package config asks for
+  (`relative_imports`, `package_imports`), else the form the project already
+  writes. `<file>` may not exist yet, but it cannot be a folder. A URI that
+  names no file is an `Error:` line that names the closest one.
+  `--format=json`, mode `where`, gives `{path, uri, package, member,
+  directive}` (#137, #224, #232, #235, #236, #241, #247, #249, #250, #251,
+  #265, #269, #294)
+* `--affected <path>...`, or `--affected --since=<git-ref>`, names the tests a
+  change reaches through `import`, `export` or `part`, at any depth, each with
+  its reason: `changed`, `imports <file>`, or the shortest chain. `--since`
+  asks git for what changed since the merge base with `HEAD`, committed or
+  not, untracked files and both sides of a rename included. A changed file
+  that is not Dart (`pubspec.yaml`, an asset) selects every test of its
+  package, and a test helper that nothing imports selects every test in its
+  folder. `--format=paths` prints one test a line for `| xargs -r dart test`:
+  only those `dart test` can run from the root, so the tests of another
+  package and those under `integration_test/` are left out, with a warning on
+  stderr that says where to run them. `--format=json`, mode `affected`, gives
+  `{path, because, through}` per test. `docs/ci.md` has a workflow that runs
+  the affected tests on a pull request (#141, #226, #259, #271, #294, #295,
+  #320, #322)
+* `--map` prints a short Markdown map of the project for a person or an agent
+  new to it: its packages, entry points, a table of features (files, the
+  features each imports, instability), the 10 most imported files, the
+  `forbidden_imports` rules, and the counts of cycles, dead files and
+  forbidden imports. `--write <file>` keeps it in a file between
+  `<!-- tidy_imports:map -->` markers and touches nothing else (`--map
+  --write AGENTS.md`), and `--write -` prints it. With `--exit-if-changed`,
+  `--write` writes nothing and fails when the block is out of date.
+  `--feature-depth` overrides `feature_depth` for the table. `--format=json`,
+  mode `map` (#138, #227, #273, #275, #276, #277, #294, #316, #317)
+* `--move` takes a folder: every file in it moves, subfolders, assets and
+  generated files too, and each Dart file in it is rewritten as one moved file
+  is. `--moves <file>`, or `--moves -` for stdin, runs a batch: one `<from>
+  <to>` pair a line, blank lines and `#` comments skipped, and the `dart run
+  tidy_imports --move …` lines `--report` prints are read as they are. The
+  project is read once, each file is rewritten once with its final URIs, and
+  every pair is checked before the first rename, so one bad pair writes
+  nothing. A path given twice or inside another pair's path, a `<to>` inside
+  its `<from>`, and a folder that holds a `pubspec.yaml` are refused.
+  `--dry-run`, `--diff` (a git rename for every moved file, so `git apply`
+  replays the folder) and `--format=json` work as for one file (#140, #228,
+  #280, #284, #285, #293)
+* `--report` names the files that live in another feature's folder, with the
+  `--move` for each:
+
+  ```
+  ┃  ! 2 files live in another feature's code:
+  ┃     lib/features/cart/promo_banner.dart   only checkout uses it
+  ┃       dart run tidy_imports --move lib/features/cart/promo_banner.dart lib/features/checkout/promo_banner.dart
+  ```
+
+  A file belongs elsewhere when no file of its own feature imports it and
+  files of exactly one other feature do. It is shared when files of two or
+  more other features import it: the new `shared_folder` key (`shared_folder:
+  lib/core`, a folder under a `lib/`) says where shared files go, and without
+  it the file is only named. A router or DI file that imports several
+  features does not count, nor do tests or files directly in `lib/`. No
+  `--move` is printed to a path that is taken or outside the file's own
+  `lib/`, and a file in a cycle with the folder it would move into is not
+  named. Nor are entry points, generated files, barrels, a file whose move
+  would break a `forbidden_imports` rule, or one with a part in another
+  folder. It is a warning: it never fails `--exit-if-changed`. The JSON gains
+  a `misplaced` list of `{path, rule, suggestedPath, importers}`, and SARIF a
+  `misplaced-file` rule at level `note`. The common `lib/features/<name>/`
+  layout wants `feature_depth: 2` (#139, #231, #239, #242, #246, #248, #254,
+  #255, #286, #287, #288, #289, #291, #318, #319, #322)
+* `--mcp` starts an MCP server on stdin and stdout, so an AI coding agent
+  (Claude Code, Cursor, VS Code, Windsurf, Zed) calls the modes as tools:
+  `claude mcp add tidy_imports -- dart run tidy_imports --mcp`. The tools are
+  `sort_imports`, `check_imports`, `import_report`, `file_deps`, `where`,
+  `project_map`, `affected_tests` and `move_files` (a file, a folder or a
+  `moves` batch, as a dry run unless `dry_run` is `false`). Each answers with
+  its mode's JSON document, reading the config and the files fresh on every
+  call. A tool that writes carries `destructiveHint`, one that reads
+  `readOnlyHint`. An argument a tool does not take, a string that holds a NUL
+  and a `dry_run` that is not a boolean are errors that name it. `isError` is
+  true only when the tool failed, not when a check finds an unsorted file. It
+  speaks MCP 2024-11-05, 2025-06-18 and 2025-11-25, with no new dependency
+  (#142, #229, #263, #264, #267, #268, #270, #272, #292, #330)
+* `--format=text` is accepted by every mode that takes `--format`, `--move`,
+  `--moves`, `--map` and `--doctor` included (#316, #317)
+* The library exports `importUri` (the URI one file writes to reach another,
+  by the rule `--move` and `--where` follow), `rewriteForMoves`, `partUris`
+  and `onlyExports`. `ImportSortData.unterminatedAt` is the line of a
+  directive that never ends, and `sortPubspec` takes `onUnsortable:` (#137,
+  #139, #140, #151, #160, #279)
+* Each release from 3.0.0 on carries a signed Sigstore SLSA provenance
+  attestation for the archive pub.dev serves. `SECURITY.md` says how to check
+  it (#187)
+
+### Fixes
+
+* An `import` line inside a triple-quoted string nested in the `${…}` of
+  another, the shape code generators write their templates in, was pulled out
+  of the string into the import block. That changed the program and added an
+  invalid `import '$uri';`. It stays in the string, for the sort, `--report`
+  and `--move` (#161, #183)
+* The sort turned a lone `\r` inside a multi-line string into `\n`, which
+  changed the string's value. It is kept (#149, #178)
+* A doc comment (`///`, `/** */`) between imports ended up right above the
+  first declaration, where the analyzer reads it as that declaration's
+  documentation. Under `--attach-comments`, a `// ignore_for_file:` between
+  imports was attached to an import, under a group header. Both now go above
+  the import block, a plain comment between them and the import or not (#164,
+  #185, #210, #223)
+* An annotation whose line held a raw string ending in a backslash, then a
+  comment or a `//` inside a string (`@Foo(r'\') // why (`), stayed behind
+  when its import moved, and annotated `main()` (#214, #222)
+* A directive followed by code or by a second directive on its line (`import
+  'a.dart' as a; class X {}`) is read up to its own `;`. The sort puts the
+  code on a line of its own below the block and sorts each directive, and
+  `--report`, `--deps` and `--move` see every URI (#256, #290)
+* Without `sort_exports`, an export header above an annotation or an attached
+  note was dropped, and a `--sort-exports` run added it back, so two configs
+  kept rewriting each other's output. It stays as written (#163, #186)
+* Blank lines piled up under a comment that sat between imports, and
+  `--group-by-folder` split one folder around a sub-folder named like a file
+  (`a/models.dart`, `a/models/user.dart`, `a/widgets.dart`). One blank line is
+  left, and each folder is one group (#165, #184)
+* `--attach-comments` was quadratic in a run of `//` lines below the imports:
+  20,000 lines took 19 s, which blocked format on save. It is linear (#162,
+  #182)
+* `--sort-pubspec` crashed with exit 255 on a pubspec holding a YAML `.inf` or
+  `.nan` (#150, #169)
+* `--sort-pubspec` failed every run with exit 1 on a valid pubspec where an
+  alias would sort above its anchor (`alpha: *v` above `zeta: &v ^1.0.0`), and
+  said the file could not be read or written. That section keeps its order,
+  with a warning, and the run exits 0. An anchor and its alias in one entry
+  sort as usual (#151, #175, #258, #290)
+* `part /* owner */ of 'main.dart';`, with a comment between `part` and `of`,
+  was read as a `part`, which made a phantom cycle in `--report` (#158, #168)
+* A package nested in a walked folder other than `packages/` (`src/server/`,
+  `test/fixtures/<pkg>/`) was not in the import graph: `--report` missed its
+  cycles and `--move` left its `package:` imports on the old path. It is in
+  the graph now, and its imports answer to its own pubspec. Inside a package,
+  `package:<its name>/` is its own `lib/`, also when the root or an outer
+  package has the same name (#147, #180, #199, #200, #211, #220)
+* `--report` missed some entry points: a top-level `main` that is indented,
+  on the line a `/* */` closes on, or after a one-line `/* */` (`/* legacy */
+  void main() …`). Their files, and what only they import, were reported as
+  unreachable. A `main(` at column 0 inside a class body no longer counts
+  (#189, #192, #201, #217, #218, #225)
+* `--move` across the `lib/` boundary wrote a relative URI that climbs into
+  `lib/` (`'../lib/src/testing/fakes.dart'`), which `avoid_relative_lib_imports`
+  flags. A file outside a `lib/` reaches it by `package:` (#145, #177)
+* In a run inside one package of a monorepo, a moved file's relative URI that
+  climbs above that package was left as written, and pointed at nothing. It is
+  re-aimed from the new folder (#146, #179)
+* A refused `--move` left behind the empty folders it made for `<to>`, so a
+  later move there was refused as taken. They are removed (#240, #244)
+* `--doctor --apply` exited 0 when it could not read the config file it was
+  to fix. It exits 1 (#194, #206)
+* The warning for a config that is not valid YAML put a stray `.` after the
+  parser's message (`earlier?. Using the defaults.`) (#213, #215)
+* The summaries said `Sorted 1 files` and `rewrote 1 file that point at it`.
+  A count of one is singular now (#159, #167)
+
+### Docs
+
+* `docs/agents.md`, on using tidy_imports from an AI agent: a block to paste
+  into `AGENTS.md` or `CLAUDE.md`, a Claude Code hook that sorts each file the
+  agent writes, the MCP setup for Claude Code, Cursor and VS Code, and what
+  each command tells the agent (#134, #230, #252, #253, #274, #292)
+* `docs/governance.md`, `docs/roadmap.md`, the security requirements and
+  assurance case in `docs/security.md`, and the vulnerability process in
+  `SECURITY.md`, for the OpenSSF Best Practices Silver level (#187)
+* An `include_files` entry takes a package it reaches whole, `tool/` and
+  `example/` too. The docs say so and point to `workspace:` for packages that
+  should be checked the same from the root and from inside (#191, #219)
+* The first `docs/library-api.md` example compiles and keeps a CRLF file's
+  line endings, and the `reportSarif` row has the real signature (#237, #238)
+* The `--report` example in the README and `docs/import-graph.md` is what the
+  binary prints (#243, #245)
+* `docs/cleanup.md`'s `--remove-duplicates` example and the list of run modes
+  in `docs/getting-started.md` match the CLI (#233, #234)
+
 ## 2.11.0 (2026-12-03)
 
 `--move` moves a Dart file and rewrites every import that points at it,

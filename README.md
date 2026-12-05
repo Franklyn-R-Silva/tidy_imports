@@ -94,7 +94,7 @@ your app imports:
 
 ```yaml
 dev_dependencies:
-  tidy_imports: ^2.11.0
+  tidy_imports: ^3.0.0
 ```
 
 ### Before
@@ -394,7 +394,7 @@ instead of the text.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/Franklyn-R-Silva/tidy_imports
-    rev: 'v2.11.0'
+    rev: 'v3.0.0'
     hooks:
       - id: dart-import-sorter      # sorts the staged Dart files
 ```
