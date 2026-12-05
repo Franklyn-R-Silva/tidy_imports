@@ -209,7 +209,7 @@ dart run tidy_imports --exit-if-changed --format=json
 {
   "schemaVersion": 1,
   "tool": "tidy_imports",
-  "version": "2.11.0",
+  "version": "3.0.0",
   "mode": "check",
   "ok": false,
   "changed": [

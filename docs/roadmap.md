@@ -6,9 +6,10 @@ promise; the issue tracker has the detail.
 
 ## 3.0.0
 
-Tracked in the [3.0.0 milestone](https://github.com/Franklyn-R-Silva/tidy_imports/milestone/22),
+Shipped on 2026-12-05; the [CHANGELOG](../CHANGELOG.md) lists every change.
+It was tracked in the [3.0.0 milestone](https://github.com/Franklyn-R-Silva/tidy_imports/milestone/22),
 with the plan in [#166](https://github.com/Franklyn-R-Silva/tidy_imports/issues/166).
-It makes the import graph the tool people and AI coding agents use to find,
+It made the import graph the tool people and AI coding agents use to find,
 understand and reorganise Dart files:
 
 - **A bug sweep** of 2.11.0: the sorter, the graph (`--report`, `--move`) and
