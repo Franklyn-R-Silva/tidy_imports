@@ -89,10 +89,11 @@ Following Saltzer and Schroeder:
 - **Fail-safe defaults.** The check modes write nothing; deleting an import is
   opt-in; a path outside the project is refused rather than followed; an
   unknown configuration key is reported, never silently obeyed.
-- **Complete mediation.** Every path argument (files, `--stdin`, `--move`)
-  goes through `projectRelative`, which normalises `..` and refuses what
-  lands outside the root; every directory walk goes through `_readDir`,
-  which does not follow links and skips a linked `lib/` (#69).
+- **Complete mediation.** Every path argument (files, `--stdin`, `--move`,
+  `--write`) goes through `projectRelative`, which normalises `..` and
+  refuses what lands outside the root; every directory walk goes through
+  `_readDir`, which does not follow links and skips a linked `lib/` (#69);
+  and `rewrite` never writes through a link.
 - **Open design.** All code and CI are public; no security depends on a
   secret.
 - **Separation of privilege.** A change needs a pull request with green
