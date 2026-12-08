@@ -5679,12 +5679,15 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
       for (final path in written) {
         expect(result.stdout, contains('Wrote $path'));
       }
-      // The block is the one docs/agents.md gives to paste.
+      // The block and the hook are the ones docs/agents.md gives to paste.
       final docs = File('docs/agents.md').readAsStringSync();
       final block =
           RegExp(r'```markdown\n(.*?)```', dotAll: true).firstMatch(docs)![1]!;
       expect(at('AGENTS.md').readAsStringSync(),
           '<!-- tidy_imports:agent -->\n$block<!-- /tidy_imports:agent -->\n');
+      final hook = RegExp(r'^ *"command": ("f=.*")$', multiLine: true)
+          .firstMatch(docs)![1]!;
+      expect(jsonDecode(hook), sortHook);
       final settings =
           jsonDecode(at('.claude/settings.json').readAsStringSync());
       expect(settings, {
