@@ -3270,6 +3270,25 @@ ignored_files:
       expect(answers.last['result'], isEmpty);
     });
 
+    test('an id that is not a string or an integer is refused (#332)',
+        () async {
+      final answers = await session([
+        // Infinity, which cannot be written back: it stopped the server.
+        '{"jsonrpc":"2.0","id":1e400,"method":"ping"}',
+        // Past 64 bits: it came back as 12345678901234567000.0.
+        '{"jsonrpc":"2.0","id":12345678901234567890,"method":"ping"}',
+        '{"jsonrpc":"2.0","id":1.5,"method":"ping"}',
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'ping'},
+      ]);
+
+      expect([
+        for (final a in answers) (a['error'] as Map?)?['code']
+      ], [
+        -32600, -32600, -32600, null, //
+      ]);
+      expect([for (final a in answers) a['id']], [null, null, null, 2]);
+    });
+
     test('--mcp takes no other option', () {
       final result = run(['--mcp', '--flat']);
 
@@ -3808,6 +3827,26 @@ tidy_imports:
           reason: 'the rename and the first rewrites ran before the write '
               'that failed, and left the tree half moved');
     }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
+
+    test('a folder it cannot list is one error line (#337)', () {
+      at('tool/x/t.dart', 'void t() {}\n');
+      final locked = Directory('${temp.path}/tool/x/secret')..createSync();
+      Process.runSync('chmod', ['000', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+
+      final result = run(['--move', 'tool/x', 'tool/y', '--format=json']);
+
+      expect(result.exitCode, 1, reason: '${result.stderr}');
+      expect(result.stderr, startsWith('Error: could not list /tool/x/secret'));
+      expect((result.stderr as String).trim().split('\n'), hasLength(1));
+      final document = jsonDecode(result.stdout as String) as Map;
+      expect((document['errors'] as List).single,
+          startsWith('could not list /tool/x/secret'));
+      expect(at('tool/x/t.dart').existsSync(), isTrue);
+    },
+        // Windows has no chmod, and root lists a 000 directory anyway.
+        skip: Platform.isWindows ||
+            Process.runSync('id', ['-u']).stdout.toString().trim() == '0');
 
     test('moves a folder with all it holds, each file rewritten once (#140)',
         () {
