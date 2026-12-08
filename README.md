@@ -8,6 +8,7 @@
   <a href="https://pub.dev/packages/tidy_imports/score"><img src="https://img.shields.io/pub/likes/tidy_imports" alt="likes"></a>
   <a href="https://dart.dev"><img src="https://img.shields.io/badge/Dart-%3E%3D3.0.0-blue" alt="Dart SDK"></a>
   <a href="https://github.com/Franklyn-R-Silva/tidy_imports/actions/workflows/test.yml"><img src="https://github.com/Franklyn-R-Silva/tidy_imports/actions/workflows/test.yml/badge.svg" alt="CI"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/Franklyn-R-Silva/tidy_imports"><img src="https://api.scorecard.dev/projects/github.com/Franklyn-R-Silva/tidy_imports/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://www.bestpractices.dev/projects/17138"><img src="https://www.bestpractices.dev/projects/17138/badge" alt="OpenSSF Best Practices"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
 </p>
