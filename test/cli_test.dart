@@ -3809,6 +3809,26 @@ tidy_imports:
               'that failed, and left the tree half moved');
     }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
 
+    test('a folder it cannot list is one error line (#337)', () {
+      at('tool/x/t.dart', 'void t() {}\n');
+      final locked = Directory('${temp.path}/tool/x/secret')..createSync();
+      Process.runSync('chmod', ['000', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+
+      final result = run(['--move', 'tool/x', 'tool/y', '--format=json']);
+
+      expect(result.exitCode, 1, reason: '${result.stderr}');
+      expect(result.stderr, startsWith('Error: could not list /tool/x/secret'));
+      expect((result.stderr as String).trim().split('\n'), hasLength(1));
+      final document = jsonDecode(result.stdout as String) as Map;
+      expect((document['errors'] as List).single,
+          startsWith('could not list /tool/x/secret'));
+      expect(at('tool/x/t.dart').existsSync(), isTrue);
+    },
+        // Windows has no chmod, and root lists a 000 directory anyway.
+        skip: Platform.isWindows ||
+            Process.runSync('id', ['-u']).stdout.toString().trim() == '0');
+
     test('moves a folder with all it holds, each file rewritten once (#140)',
         () {
       at('lib/features/auth/user.dart',
