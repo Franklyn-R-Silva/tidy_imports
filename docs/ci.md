@@ -308,7 +308,8 @@ is false. The server speaks JSON-RPC 2.0, one message per line, with the
 `initialize` handshake of MCP 2024-11-05, 2025-06-18 and 2025-11-25. A client
 that asks for 2025-03-26, which requires JSON-RPC batches, is answered with
 2025-11-25. A message without `"jsonrpc": "2.0"`, a batch, or a request whose
-`id` is `null` is an `Invalid request` error. Protocol messages are the whole
+`id` is neither a string nor an integer (`null`, `1.5`, or one past 64 bits)
+is an `Invalid request` error. Protocol messages are the whole
 of stdout; what the modes say on stderr goes to stderr.
 
 ## pre-commit
