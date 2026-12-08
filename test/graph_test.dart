@@ -541,6 +541,18 @@ void main() {
 
       expect(uris, ['real.dart']);
     });
+
+    test('reads a uri written as adjacent strings as one (#336)', () {
+      expect(
+        directiveUris([
+          "import 'src/' 'b.dart';",
+          "import 'c/' /* d */ 'd.dart';",
+          "export 'e/'",
+          '    "e.dart";',
+        ]),
+        ['src/b.dart', 'c/d.dart', 'e/e.dart'],
+      );
+    });
   });
 
   group('rewriteForMoves, one move (#106)', () {
@@ -556,6 +568,24 @@ void main() {
             moves: {from: to},
             packageName: 'app',
             packages: packages);
+
+    test('rewrites a uri written as adjacent strings as one (#336)', () {
+      expect(
+        move([
+          "import 'auth/' 'user.dart';",
+          "import 'package:app/auth/'",
+          "    'user.dart' as u; // why",
+          '',
+          'void main() {}',
+        ], file: 'lib/main.dart'),
+        [
+          "import 'core/user.dart';",
+          "import 'package:app/core/user.dart' as u; // why",
+          '',
+          'void main() {}',
+        ],
+      );
+    });
 
     test('an importer keeps the form each URI was written in', () {
       expect(

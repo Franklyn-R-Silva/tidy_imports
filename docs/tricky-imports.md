@@ -34,6 +34,11 @@ import 'stub.dart'
     if (dart.library.js_interop) 'web_impl.dart';
 ```
 
+**A URI written as adjacent strings**, `import 'src/' 'b.dart';`, is one URI,
+`src/b.dart`, as Dart reads it. It is sorted by it and read as an edge by
+`--report`, and `--move`, `--relative-imports` and `--package-imports` write it
+back as one string.
+
 **A trailing comment** — line or block, even a block that runs on to the next
 line. Sorted normally, with the comment kept where it was; a path quoted inside
 it is never read as an import, never rewritten, and never becomes an edge in

@@ -1895,6 +1895,31 @@ void main() {}
       );
     });
 
+    test('rewrites a uri written as adjacent strings as one (#336)', () {
+      expect(
+        sortPackaged([
+          "import 'package:z/z.dart';",
+          "import 'src/' 'b.dart';",
+          "import 'c/'",
+          "    'd.dart' show D;",
+          "import 'dart:io';",
+        ], 'x.dart'),
+        "import 'dart:io';\n\n"
+        "import 'package:z/z.dart';\n\n"
+        "import 'package:demo/c/d.dart' show D;\n"
+        "import 'package:demo/src/b.dart';\n\n"
+        'void main() {}\n',
+      );
+      expect(
+        sortImports(["import 'package:demo/' 'b.dart';", '', 'void main() {}'],
+                'demo',
+                options: SortOptions(noComments: true, relativeImports: true),
+                libRelativePath: 'x.dart')
+            .sortedFile,
+        "import 'b.dart';\n\nvoid main() {}\n",
+      );
+    });
+
     test('resolves a sibling and a ./ path', () {
       expect(
         sortPackaged(
