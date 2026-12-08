@@ -223,7 +223,8 @@ path under the folder that does not exist yet, such as a `part` build_runner
 has not generated, points under `<to>` too. `<to>` must
 not exist and cannot be inside `<from>`. A folder that holds a `pubspec.yaml`
 is a package and is not moved, nor is one that holds no Dart file the run
-walks. Under `--diff` every file in the folder shows up as a git rename.
+walks. A subfolder it cannot list is one `Error: could not list` line, exit 1,
+nothing moved. Under `--diff` every file in the folder shows up as a git rename.
 
 ### Several moves at once: `--moves`
 
