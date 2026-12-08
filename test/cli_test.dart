@@ -2186,6 +2186,20 @@ tidy_imports:
       expect(result.stdout, contains('class '), reason: 'dead.dart is dashed');
     });
 
+    test('--format=mermaid warns past 50,000 characters too (#348)', () {
+      // Long paths pass Mermaid's maxTextSize well before its 500 edges.
+      for (var i = 0; i < 300; i++) {
+        libFile('${'long_name_' * 19}$i.dart')
+            .writeAsStringSync('class A$i {}\n');
+      }
+
+      final result = run(['--report', '--format=mermaid']);
+
+      expect(result.exitCode, 0);
+      expect((result.stdout as String).length, greaterThan(50000));
+      expect(result.stderr, contains('characters is past the 50000 Mermaid'));
+    });
+
     test('--format=dot prints a digraph', () {
       writeProject();
 

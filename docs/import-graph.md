@@ -336,8 +336,8 @@ flowchart LR
 
 Ids follow path order, so the same graph always prints the same text and a diff
 of two reports shows exactly what changed. Mermaid stops drawing past 500
-edges — the run warns you on stderr; narrow it with a pattern
-(`"lib/features/auth/"`) or switch to DOT.
+edges or 50,000 characters (long paths reach that first) — the run warns you
+on stderr; narrow it with a pattern (`"lib/features/auth/"`) or switch to DOT.
 
 Tests, tools and examples are left out of the drawing, since they would bury
 the architecture — but they still count as importers, so a file only a test

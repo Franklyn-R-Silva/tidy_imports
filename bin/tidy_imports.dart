@@ -1767,21 +1767,26 @@ int _report(
         forbidden: forbidden.toSet(),
       ));
     case 'mermaid':
-      final edges = drawnEdges(graph, drawn);
-      if (edges > mermaidEdgeLimit) {
-        _warn('$edges edges is past the $mermaidEdgeLimit '
-            'Mermaid draws by default — GitHub shows an error box instead of '
-            'the diagram. Narrow it with a pattern (e.g. "lib/features/auth/"), '
-            'or use --format=dot.');
-      }
-      stdout.write(toMermaid(
+      final mermaid = toMermaid(
         graph,
         nodes: drawn,
         unreachable: dead.toSet(),
         featureDepth: featureDepth,
         cycles: cycles,
         forbidden: forbidden.toSet(),
-      ));
+      );
+      final edges = drawnEdges(graph, drawn);
+      final past = edges > mermaidEdgeLimit
+          ? '$edges edges is past the $mermaidEdgeLimit'
+          : mermaid.length > mermaidTextLimit
+              ? '${mermaid.length} characters is past the $mermaidTextLimit'
+              : null;
+      if (past != null) {
+        _warn('$past Mermaid draws by default — GitHub shows an error box '
+            'instead of the diagram. Narrow it with a pattern (e.g. '
+            '"lib/features/auth/"), or use --format=dot.');
+      }
+      stdout.write(mermaid);
     default:
       _printReport(
         graph,
