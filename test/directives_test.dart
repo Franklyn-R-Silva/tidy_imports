@@ -3132,6 +3132,25 @@ void g() {}
       );
     });
 
+    test('past a library directive, an annotation moves with its import (#343)',
+        () {
+      final result = twice([
+        'library;',
+        '',
+        "@Deprecated('use b2')",
+        "import 'package:b/b.dart';",
+        "import 'package:a/a.dart';",
+      ]);
+
+      expect(
+        result.sortedFile,
+        "library;\n\n// Package imports:\nimport 'package:a/a.dart';\n"
+        "@Deprecated('use b2')\nimport 'package:b/b.dart';\n",
+        reason: 'only with no library directive is the annotation on the '
+            "first import the library's own",
+      );
+    });
+
     test('an annotation above the first directive stays on top', () {
       final result = twice([
         "@TestOn('vm')",

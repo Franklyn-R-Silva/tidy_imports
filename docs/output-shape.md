@@ -182,7 +182,9 @@ library such as `mockito`, use a [custom tier](#custom-tiers).
 would switch the lint suppression off. So does an annotation, with every blank
 line and comment (`//`, `///` or `/* */`) between it and the import: Dart
 attaches it to the import past them, and left behind, it would annotate
-whatever follows the block. A **plain** note above an import, `//` or `/* */`
+whatever follows the block. Only one above the first import stays on top, where
+`test` reads a `@TestOn` as the library's own, and only when no `library`
+directive comes first. A **plain** note above an import, `//` or `/* */`
 on one line or several, is a different question, and the answer is
 `--attach-comments` (or `attach_comments: true`):
 
@@ -201,7 +203,7 @@ Four comments are never attached, in either mode:
 
 | Comment | Where it stays | Why |
 |---|---|---|
-| The note above the **first** directive | On top | It is the file's header — a licence, an authorship note |
+| The note above the **first** import, unless a `library` directive comes first | On top | It is the file's header — a licence, an authorship note |
 | `// ignore_for_file:` | On top, above the block when it sat between imports, a plain comment under it or not | It applies to the whole file |
 | `///` and `/** */` doc comments, unless under an annotation | Where they are; above the block when they sat between imports, a plain comment under them or not | They document a declaration, never a directive. Left below the block, one would document the first declaration |
 | A note above a group header (`// Project imports:`) | Below the block | It sits above the group, not above an import |
