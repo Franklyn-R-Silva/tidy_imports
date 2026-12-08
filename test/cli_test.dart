@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 
 // Project imports:
 import 'package:tidy_imports/src/files.dart' as files;
+import 'package:tidy_imports/src/setup.dart' show sortHook;
 import 'package:tidy_imports/tidy_imports.dart' as tidy;
 
 /// End-to-end tests for `bin/tidy_imports.dart`.
@@ -6036,6 +6037,261 @@ feature_notes:
         expect(result.stderr, contains(error));
       });
     }
+  });
+
+  group('--setup-agent (#300)', () {
+    File at(String path) => File('${temp.path}/$path');
+    Map<String, Object?> document(ProcessResult result) =>
+        jsonDecode(result.stdout as String) as Map<String, Object?>;
+    List<String> changed(ProcessResult result) => [
+          for (final entry in document(result)['changed'] as List)
+            (entry as Map)['path'] as String,
+        ];
+    const written = ['AGENTS.md', '.claude/settings.json', '.mcp.json'];
+
+    test('says what it would write, and writes it with --apply', () {
+      final preview = run(['--setup-agent']);
+
+      expect(preview.exitCode, 0, reason: '${preview.stderr}');
+      for (final path in written) {
+        expect(preview.stdout, contains('Would write $path:\n'));
+        expect(at(path).existsSync(), isFalse, reason: path);
+      }
+      expect(preview.stdout, contains('+## Dart imports (tidy_imports)\n'));
+
+      final result = run(['--setup-agent', '--apply']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      for (final path in written) {
+        expect(result.stdout, contains('Wrote $path'));
+      }
+      // The block and the hook are the ones docs/agents.md gives to paste.
+      final docs = File('docs/agents.md').readAsStringSync();
+      final block =
+          RegExp(r'```markdown\n(.*?)```', dotAll: true).firstMatch(docs)![1]!;
+      expect(at('AGENTS.md').readAsStringSync(),
+          '<!-- tidy_imports:agent -->\n$block<!-- /tidy_imports:agent -->\n');
+      final hook = RegExp(r'^ *"command": ("f=.*")$', multiLine: true)
+          .firstMatch(docs)![1]!;
+      expect(jsonDecode(hook), sortHook);
+      final settings =
+          jsonDecode(at('.claude/settings.json').readAsStringSync());
+      expect(settings, {
+        'hooks': {
+          'PostToolUse': [
+            {
+              'matcher': 'Edit|Write',
+              'hooks': [
+                {'type': 'command', 'command': sortHook},
+              ],
+            },
+          ],
+        },
+      });
+      expect(jsonDecode(at('.mcp.json').readAsStringSync()), {
+        'mcpServers': {
+          'tidy_imports': {
+            'command': 'dart',
+            'args': ['run', 'tidy_imports', '--mcp'],
+          },
+        },
+      });
+    });
+
+    test('a second run changes nothing', () {
+      expect(run(['--setup-agent', '--apply']).exitCode, 0);
+      final before = {
+        for (final path in written) path: at(path).readAsStringSync()
+      };
+
+      final again = run(['--setup-agent', '--apply', '--format=json']);
+
+      expect(again.exitCode, 0, reason: '${again.stderr}');
+      expect(document(again)['mode'], 'setup-agent');
+      expect(changed(again), isEmpty);
+      for (final path in written) {
+        expect(at(path).readAsStringSync(), before[path], reason: path);
+      }
+      expect(run(['--setup-agent', '--exit-if-changed']).exitCode, 0);
+    });
+
+    test('merges into the files there, and keeps what they hold', () {
+      at('CLAUDE.md').writeAsStringSync('# Notes\r\n\r\nBe kind.\r\n');
+      const settings = '{\n'
+          '    "permissions": {\n'
+          '        "allow": [\n'
+          '            "Bash(git status)"\n'
+          '        ]\n'
+          '    },\n'
+          '    "hooks": {\n'
+          '        "PostToolUse": [\n'
+          '            {\n'
+          '                "matcher": "Bash",\n'
+          '                "hooks": [\n'
+          '                    {\n'
+          '                        "type": "command",\n'
+          '                        "command": "true"\n'
+          '                    }\n'
+          '                ]\n'
+          '            }\n'
+          '        ]\n'
+          '    }\n'
+          '}\n';
+      at('.claude/settings.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(settings);
+      // Another server, and one that runs tidy_imports under its own name.
+      const mcp = '{\n'
+          '  "mcpServers": {\n'
+          '    "other": {\n'
+          '      "command": "other"\n'
+          '    },\n'
+          '    "imports": {\n'
+          '      "command": "dart",\n'
+          '      "args": [\n'
+          '        "run",\n'
+          '        "tidy_imports",\n'
+          '        "--mcp"\n'
+          '      ]\n'
+          '    }\n'
+          '  }\n'
+          '}\n';
+      at('.mcp.json').writeAsStringSync(mcp);
+
+      final result = run(['--setup-agent', '--apply', '--write', 'CLAUDE.md']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stderr, isEmpty);
+      expect(at('AGENTS.md').existsSync(), isFalse);
+      expect(
+          at('CLAUDE.md').readAsStringSync(),
+          allOf(
+              startsWith('# Notes\r\n\r\nBe kind.\r\n\r\n'
+                  '<!-- tidy_imports:agent -->\r\n'),
+              endsWith('<!-- /tidy_imports:agent -->\r\n')));
+      // In the file's four spaces, after the hook it had, which is kept.
+      final merged = at('.claude/settings.json').readAsStringSync();
+      final kept = settings.substring(0, settings.lastIndexOf('            }'));
+      expect(
+          merged,
+          startsWith('$kept            },\n            {\n'
+              '                "matcher": "Edit|Write",\n'));
+      expect((jsonDecode(merged) as Map)['permissions'], {
+        'allow': ['Bash(git status)']
+      });
+      expect(at('.mcp.json').readAsStringSync(), mcp);
+      expect(result.stdout, contains('.mcp.json is up to date'));
+    });
+
+    test('leaves the hook and the block 3.0 had people paste, and says so', () {
+      // No marker lines, and the hook from before #299.
+      const pasted = '# Agents\n\n## Dart imports (tidy_imports)\n\n'
+          '- After editing Dart files, run `dart run tidy_imports <files>`.\n';
+      at('AGENTS.md').writeAsStringSync(pasted);
+      final settings = jsonEncode({
+        'hooks': {
+          'PostToolUse': [
+            {
+              'matcher': 'Edit|Write',
+              'hooks': [
+                {
+                  'type': 'command',
+                  'command':
+                      r'''f=$(jq -r '.tool_input.file_path'); case "$f" in *.dart) dart run tidy_imports "$f" ;; esac''',
+                },
+              ],
+            },
+          ],
+        },
+      });
+      at('.claude/settings.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(settings);
+
+      final result = run(['--setup-agent', '--apply']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stderr,
+          contains('Warning: AGENTS.md has a "## Dart imports (tidy_imports)" '
+              'section outside the'));
+      expect(
+          result.stderr,
+          contains('Warning: .claude/settings.json has a PostToolUse hook '
+              'that runs tidy_imports, but not the one --setup-agent writes, '
+              'so it was left as it is.'));
+      expect(result.stdout, isNot(contains('up to date')));
+      expect(result.stdout, contains('Wrote .mcp.json'));
+      expect(at('AGENTS.md').readAsStringSync(), pasted);
+      expect(at('.claude/settings.json').readAsStringSync(), settings);
+      // The block it cannot vouch for fails the check.
+      expect(run(['--setup-agent', '--exit-if-changed']).exitCode, 1);
+    });
+
+    test('--dry-run writes nothing, and the JSON holds each diff', () {
+      final result =
+          run(['--setup-agent', '--apply', '--dry-run', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(changed(result), written);
+      for (final entry in document(result)['changed'] as List) {
+        expect((entry as Map)['diff'], startsWith('--- a/${entry['path']}\n'));
+      }
+      for (final path in written) {
+        expect(at(path).existsSync(), isFalse, reason: path);
+      }
+      expect(Directory('${temp.path}/.claude').existsSync(), isFalse);
+    });
+
+    test('--exit-if-changed fails on a stale block and writes nothing', () {
+      at('AGENTS.md').writeAsStringSync(
+          '<!-- tidy_imports:agent -->\nold\n<!-- /tidy_imports:agent -->\n');
+
+      final result = run(['--setup-agent', '--exit-if-changed']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr,
+          contains('the tidy_imports block in AGENTS.md is out of date'));
+      expect(at('AGENTS.md').readAsStringSync(), contains('\nold\n'));
+      expect(at('.mcp.json').existsSync(), isFalse);
+    });
+
+    test('a file that does not parse stops it before anything is written', () {
+      at('.mcp.json').writeAsStringSync('{"mcpServers": {,}}\n');
+
+      final result = run(['--setup-agent', '--apply']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr, startsWith('Error: .mcp.json is not valid JSON'));
+      expect(result.stderr, contains('nothing was written'));
+      expect(at('AGENTS.md').existsSync(), isFalse);
+      expect(at('.claude/settings.json').existsSync(), isFalse);
+    });
+
+    test('writes nothing outside the project or through a link', () {
+      final outside = Directory.systemTemp.createTempSync('tidy_setup_link_');
+      addTearDown(() => outside.deleteSync(recursive: true));
+
+      final above = run(['--setup-agent', '--apply', '--write', '../A.md']);
+      expect(above.exitCode, 1);
+      expect(above.stderr, contains('writes only inside the project'));
+
+      try {
+        Link('${temp.path}/.claude').createSync(outside.path);
+      } on FileSystemException {
+        markTestSkipped('this platform does not allow creating a link here');
+        return;
+      }
+      final linked = run(['--setup-agent', '--apply']);
+
+      expect(linked.exitCode, 1);
+      expect(
+          linked.stderr,
+          startsWith('Error: .claude/settings.json is outside the project or '
+              'reached through a link'));
+      expect(outside.listSync(), isEmpty);
+      expect(at('AGENTS.md').existsSync(), isFalse);
+    });
   });
 
   group('--sort-pubspec', () {

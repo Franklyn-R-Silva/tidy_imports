@@ -23,6 +23,7 @@ import 'package:tidy_imports/src/files.dart' as files;
 import 'package:tidy_imports/src/graph.dart';
 import 'package:tidy_imports/src/graph_export.dart';
 import 'package:tidy_imports/src/pubspec_sort.dart' as pubspec_sort;
+import 'package:tidy_imports/src/setup.dart';
 import 'package:tidy_imports/src/sort.dart' as sort;
 import 'package:tidy_imports/src/version.dart' as version;
 
@@ -87,6 +88,7 @@ Future<void> main(List<String> args) async {
     ..addOption('since', valueHelp: 'git-ref')
     ..addFlag('map', negatable: false)
     ..addOption('write', valueHelp: 'file')
+    ..addFlag('setup-agent', negatable: false)
     ..addFlag('mcp', negatable: false);
 
   // A typo in a flag is the same kind of mistake as a typo in a file pattern,
@@ -277,6 +279,12 @@ Future<void> main(List<String> args) async {
         '--write <file>.');
     exit(1);
   }
+  // Unlike --map's, its block is not the only thing it would print.
+  if (argResults['setup-agent'] == true && writeTo == '-') {
+    _error('--setup-agent --write names the instructions file to write, so '
+        'it takes no -. Without --apply, it prints what it would write.');
+    exit(1);
+  }
 
   final currentPath = Directory.current.path;
 
@@ -316,6 +324,16 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
   final packageName = declaredName;
+
+  // --setup-agent writes the files an agent reads (#300), and reads no config.
+  if (argResults['setup-agent'] == true) {
+    exit(_setupAgent(
+      currentPath,
+      writeTo: writeTo,
+      write: argResults['apply'] == true && !dryRun && !exitOnChange,
+      check: exitOnChange,
+    ));
+  }
 
   // pubspec.lock may be absent in pub workspaces / monorepos where a
   // root-level lock file is used instead. Fall back to empty dependencies
@@ -1312,6 +1330,14 @@ const _modes = <_Mode>[
     files: false,
     formats: {'text', 'json'},
     takes: {..._configOptions, 'exit-if-changed', 'feature-depth', 'write'},
+  ),
+  (
+    flag: 'setup-agent',
+    does: 'sets up an AI agent',
+    json: 'setup-agent',
+    files: false,
+    formats: {'text', 'json'},
+    takes: {'apply', 'dry-run', 'exit-if-changed', 'write'},
   ),
 ];
 
@@ -3271,6 +3297,109 @@ int _map(
     return 1;
   }
   stdout.writeln('${'✔'.green()} Wrote the map to $writeTo');
+  return 0;
+}
+
+/// `--setup-agent` (#300): the block of instructions in [writeTo]
+/// (`AGENTS.md` by default) between its marker lines, the hook that sorts
+/// each Dart file Claude Code writes in `.claude/settings.json`, and the MCP
+/// server in `.mcp.json`. Says what it would write, and writes it under
+/// [write]; under [check], exits 1 when the block is out of date. Every file
+/// is read and edited before the first is written, so one that does not parse
+/// stops the run with nothing written. Returns the exit code.
+int _setupAgent(
+  String currentPath, {
+  required String? writeTo,
+  required bool write,
+  required bool check,
+}) {
+  final instructions = writeTo ?? 'AGENTS.md';
+  final edits = [
+    (instructions, putInstructions),
+    ('.claude/settings.json', addHook),
+    ('.mcp.json', addMcpServer),
+  ];
+  final writes = <(String, File, String)>[];
+  var stale = false;
+  for (final (name, edit) in edits) {
+    // Only inside the project, and through no link, which could lead out.
+    final path = files.projectRelative(currentPath, name, mustExist: false);
+    var linked = false;
+    var at = currentPath;
+    for (final segment in path?.split('/') ?? const <String>[]) {
+      at = '$at/$segment';
+      linked = linked || FileSystemEntity.isLinkSync(at);
+    }
+    if (path == null || path.isEmpty || linked) {
+      _error('$name is outside the project or reached through a link, and '
+          '--setup-agent writes only inside the project. Nothing was '
+          'written.');
+      return 1;
+    }
+    final file = File('$currentPath/$path');
+    final String? before;
+    try {
+      before = file.existsSync() ? file.readAsStringSync() : null;
+    } on FileSystemException catch (e) {
+      _error('could not read $path: ${e.osError?.message ?? e.message}');
+      return 1;
+    }
+    final Edit edited;
+    try {
+      edited = edit(before);
+    } on FormatException catch (e) {
+      _error('$path ${e.message}. Fix it by hand; nothing was written.');
+      return 1;
+    }
+    final (:text, :relaid, :differs) = edited;
+    // A block pasted by hand is not one --exit-if-changed can vouch for.
+    if (name == instructions && (text != null || differs != null)) {
+      stale = true;
+    }
+    if (differs != null) {
+      _warn('$path $differs.');
+      continue;
+    }
+    if (text == null) {
+      stdout.writeln('${'✔'.green()} $path is up to date');
+      continue;
+    }
+    if (relaid) {
+      _warn('$path is laid out otherwise than tidy_imports writes JSON, so '
+          'adding the entry lays out the rest of it again too.');
+    }
+    final diff = unifiedDiff(before ?? '', text, path);
+    _add('changed', {'path': path, 'diff': diff});
+    if (!write) stdout.write('Would write $path:\n$diff');
+    writes.add((path, file, text));
+  }
+
+  // What the check found, not what went wrong: not in the JSON errors.
+  if (check && stale) {
+    stderr.writeln('🚨 the tidy_imports block in $instructions is out of '
+        'date. Run `dart run tidy_imports --setup-agent --apply'
+        '${writeTo == null ? '' : ' --write $writeTo'}`.');
+    return 1;
+  }
+  if (!write) {
+    if (writes.isNotEmpty) {
+      stdout.writeln('Nothing was written: --setup-agent --apply writes it.');
+    }
+    return 0;
+  }
+  for (final (path, file, text) in writes) {
+    try {
+      file.parent.createSync(recursive: true);
+      // rewrite keeps a byte order mark, and reads the file first.
+      file.existsSync()
+          ? files.rewrite(file, text)
+          : file.writeAsStringSync(text);
+    } on FileSystemException catch (e) {
+      _error('could not write $path: ${e.osError?.message ?? e.message}');
+      return 1;
+    }
+    stdout.writeln('${'✔'.green()} Wrote $path');
+  }
   return 0;
 }
 

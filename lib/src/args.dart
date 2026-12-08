@@ -92,6 +92,7 @@ Run modes
                                  each other. Sorts nothing.
       --apply                    With --doctor: write the keys it suggests
                                  into tidy_imports.yaml or the pubspec block.
+                                 With --setup-agent: write its files.
                                  With --dry-run too, say what it would write.
       --report                   Read the project's own import graph and say
                                  what it found: files that import each other,
@@ -195,6 +196,19 @@ Run modes
                                  lines in <file>, or at its end; - prints it.
                                  With --exit-if-changed, exit 1 instead when
                                  that block is out of date.
+                                 With --setup-agent: the instructions file,
+                                 AGENTS.md by default.
+      --setup-agent              Say what it would write to set up an AI
+                                 agent, and write it with --apply: the block
+                                 of instructions in AGENTS.md between its
+                                 marker lines, the hook that sorts each Dart
+                                 file Claude Code writes in
+                                 .claude/settings.json, and the MCP server in
+                                 .mcp.json. Keeps what the files hold, and
+                                 leaves a hook or a server that runs
+                                 tidy_imports as it is. With
+                                 --exit-if-changed, exit 1 when the block is
+                                 out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
                                  --where, --find, --map, --affected and
                                  --move as MCP
@@ -257,6 +271,7 @@ Examples
   dart run tidy_imports --affected --since=origin/main  # tests to run
   dart run tidy_imports --find UserRepository --from lib/main.dart
   dart run tidy_imports --map --write AGENTS.md  # a map for agents
+  dart run tidy_imports --setup-agent --apply    # instructions, hook, MCP
   claude mcp add tidy_imports -- dart run tidy_imports --mcp
 
 More
