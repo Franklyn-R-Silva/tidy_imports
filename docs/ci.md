@@ -186,6 +186,8 @@ jobs:
 
 Under `--remove-unused` a failing `dart fix` exits with whatever code `dart fix`
 returned, so a broken analysis stays distinguishable from an unsorted file.
+Under `--add-missing`, a `dart analyze` that prints no report is an error and
+exit 1; its own exit code, 3 when it finds errors, is not.
 
 Every user error is one line on stderr — never a stack trace. An option or a
 `--format` the run's mode does not take is one: refused, never ignored, so a
@@ -238,6 +240,7 @@ dart run tidy_imports --exit-if-changed --format=json
 | `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, the config file `--doctor --apply` wrote. Not yet a file only `dart fix` changed under `--remove-unused` |
 | `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |
 | `skipped` | A sort, a check or a dry run: each file left alone, as `{"path", "reason"}`. The reason is `generated` |
+| `added`, `notAdded` | Under `--add-missing` only. `added`: each name that got an import, `{"path", "line", "name", "target", "directive"}`: the file and line the analyzer reported it on, the project file the import reaches and the import line. `notAdded`: each other name, `{"path", "line", "name", "reason", "candidates"}`, `candidates` the files that declare it, none or several. The files are in `changed` too |
 | `where` | `--where`: `{"path", "uri", "package", "member", "directive"}`. `uri` is `null` for a file outside every `lib/`, `member` is `null` for the root package, and `directive` is `null` without `--from`. `changed` is empty |
 | `find` | `--find`: one entry per declaration, `{"name", "kind", "path", "declaredIn", "line", "uri", "package", "member", "exportedBy", "directive"}`. `kind` is `class`, `mixin`, `enum`, `extension`, `extension type`, `typedef`, `function`, `getter`, `setter` or `variable`. `path` is the file to import: the library, for a name declared in a part. `declaredIn` is the file `line` is in, the part or `path`. `exportedBy` lists the project files that export `path` and let the name through. `uri`, `member` and `directive` are as in `where`; `directive` is also `null` when `--from` is `path` or a part of it, and from another part it is the line for that part's library, with a warning. A name declared nowhere is in `errors`. `changed` is empty |
 | `moved` | `--move` and `--moves`: each file that moved, as `{"from", "to"}`, with the rename's `"diff"` under `--diff`. A folder lists every file in it. Empty when the move was refused |
@@ -290,6 +293,7 @@ JSON document, so it reads the config and the files fresh on every call:
 | `file_deps` | `--deps` on `paths`, with `depth`: a whole number or `"all"` | no |
 | `where` | `--where` on `query`, with `from` | no |
 | `find_name` | `--find` on `names`, with `from` | no |
+| `add_missing_imports` | `--add-missing` on `files`, or on the project | yes |
 | `project_map` | `--map`, the Markdown under `map` | no |
 | `affected_tests` | `--affected` on `paths`, or `--since` the git ref `since` | no |
 | `move_files` | `--move` of a file or a folder from `from` to `to`, or one `--moves` run of the `[from, to]` pairs in `moves`, all or nothing; `dry_run` is true unless set to false, and adds `--diff` | yes |

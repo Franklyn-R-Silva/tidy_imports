@@ -66,6 +66,10 @@ is a dependency swap.
   names the file that declares a class, mixin, enum, extension, typedef,
   function or variable, the barrel that exports it, and the import line to
   paste, without the misses and false hits of a grep.
+- **The imports you forgot** — [`--add-missing`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#adding-the-imports-the-analyzer-finds-missing---add-missing)
+  asks `dart analyze` which names are undefined and imports the one project
+  file that declares each, so an agent fixes them all in one run instead of
+  one at a time.
 - **The tests a change reaches** — [`--affected`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#the-tests-a-change-reaches---affected)
   names the tests that reach the files you changed, or the files changed
   since a git ref, each with the reason, so CI and agents run those instead of
@@ -343,6 +347,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--attach-comments` | A note above an import moves with it |
 | `--remove-duplicates` | Drop an import written twice |
 | `--remove-unused` | Run `dart fix --code=unused_import` first |
+| `--add-missing` | Import the project file that declares each name `dart analyze` reports as undefined, when exactly one does |
 | `--sort-pubspec` | Sort the dependency sections of `pubspec.yaml`, and of each package whose files the run covers |
 | `-e`, `--emojis` · `--no-comments` · `--no-blank-lines` | Shape the labels and spacing |
 | `--no-separate-relative-imports` | Drop the blank line `dart format` 3.13+ writes (on by default) |

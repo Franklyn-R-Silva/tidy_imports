@@ -82,6 +82,7 @@ with one `Error:` line, so nothing is ignored in silence:
 | `--where <uri-or-path>` | [The file a `package:` URI names](getting-started.md#finding-a-file-and-the-import-that-reaches-it), or a path's `package:` URI, with its package. Writes nothing |
 | `--from <file>` | With `--where`: read a relative URI from `<file>`, or print the import `<file>` needs to reach the path or `package:` URI. With `--find`: print the import `<file>` needs to use the name |
 | `--find <name>...` | [The file that declares each public top-level name](getting-started.md#finding-where-a-name-is-declared---find), with its kind, line, `package:` URI and the files that export it. Exit 1 when one is declared nowhere. Writes nothing |
+| `--add-missing` | With a sort: [import the project file that declares each name `dart analyze` reports as undefined](getting-started.md#adding-the-imports-the-analyzer-finds-missing---add-missing), when exactly one does, then sort. Lists every other name with the reason. Runs `dart analyze` on the run's files, so the project has to resolve |
 | `--move <from> <to>` | [Move a Dart file or a folder](getting-started.md#moving-a-file) and rewrite every import, export and part that points at it, then sort the files it touched. With `--dry-run` (and `--diff`), write nothing |
 | `--moves <file>` | [Several moves in one run](getting-started.md#several-moves-at-once---moves), all or nothing: one `<from> <to>` pair a line (or a `--move` line `--report` prints), `#` for a comment, `-` for stdin |
 | `--deps <path>...` | [One file's neighbourhood](import-graph.md#one-file---deps): the project files and packages it imports, the files that import it, the tests that reach it and its cycle. Writes nothing |
@@ -90,7 +91,7 @@ with one `Error:` line, so nothing is ignored in silence:
 | `--since=<git-ref>` | With `--affected`: read the changed files from git instead, everything since the commit `<git-ref>` and `HEAD` share, uncommitted and untracked files included |
 | `--map` | [A short Markdown map of the project](import-graph.md#a-map-of-the-project---map): packages, entry points, features, the most imported files, rules, and how many cycles, dead files and forbidden imports `--report` finds. Sorts nothing |
 | `--write <file>` | With `--map`: put the map between its two marker lines in `<file>`, or at its end; `-` prints it. With `--exit-if-changed`, write nothing and exit 1 when that block is out of date |
-| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where`, `--find`, `--map`, `--affected` and `--move` as tools. Takes no other option |
+| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where`, `--find`, `--add-missing`, `--map`, `--affected` and `--move` as tools. Takes no other option |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |
 | `-v`, `--version` | Print the version |

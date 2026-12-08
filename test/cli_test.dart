@@ -3049,11 +3049,13 @@ ignored_files:
   group('--mcp (#142)', () {
     /// One session as an MCP client runs it: each of [requests] a line on
     /// stdin, then stdin closed. The answers, one per line of stdout.
-    Future<List<Map<String, Object?>>> session(List<Object> requests) async {
+    Future<List<Map<String, Object?>>> session(List<Object> requests,
+        {Map<String, String>? environment}) async {
       final process = await Process.start(
         Platform.resolvedExecutable,
         ['run', cli, '--mcp'],
         workingDirectory: temp.path,
+        environment: environment,
       );
       final lines = process.stdout
           .transform(utf8.decoder)
@@ -3185,6 +3187,7 @@ ignored_files:
         'file_deps',
         'where',
         'find_name',
+        'add_missing_imports',
         'project_map',
         'affected_tests',
         'move_files',
@@ -3393,6 +3396,46 @@ ignored_files:
       expect((nowhere['result'] as Map)['isError'], true);
       expect(document(nowhere)['errors'],
           ['no project file declares Nowhere at its top level.']);
+    });
+
+    test('add_missing_imports answers with --add-missing\'s document (#297)',
+        () async {
+      libFile('a.dart').writeAsStringSync('class Foo {}\n');
+      final file = libFile('b.dart')..writeAsStringSync('var foo = Foo();\n');
+      // The analyzer's report, recorded: no tool call runs it here.
+      final analyzed = File('${temp.path}/analyze.json')
+        ..writeAsStringSync(jsonEncode({
+          'version': 1,
+          'diagnostics': [
+            {
+              'code': 'undefined_function',
+              'location': {
+                'file': 'lib/b.dart',
+                'range': {
+                  'start': {'offset': 10, 'line': 1, 'column': 11},
+                  'end': {'offset': 13},
+                },
+              },
+            },
+          ],
+        }));
+
+      final [added] = await session([
+        call(1, 'add_missing_imports', {
+          'files': ['lib/b.dart'],
+        }),
+      ], environment: {
+        'TIDY_IMPORTS_ANALYZE_REPORT': analyzed.path
+      });
+
+      expect((added['result'] as Map)['isError'], false);
+      // lib/main.dart writes package: imports, so this one is too.
+      expect((document(added)['added'] as List).single['directive'],
+          "import 'package:demo/a.dart';");
+      expect(
+          file.readAsStringSync(),
+          "// Project imports:\nimport 'package:demo/a.dart';\n\n"
+          'var foo = Foo();\n');
     });
 
     test('--mcp takes no other option', () {
@@ -5854,6 +5897,176 @@ $deps''');
             'on a file the next real run would change');
     expect(result.stderr, contains('Unused imports found'));
     expect(file.readAsStringSync(), unused);
+  });
+
+  group('--add-missing (#297)', () {
+    // What `dart analyze --format=json` reports, recorded: the run reads it
+    // from here instead of running the analyzer.
+    late File analyzed;
+    setUp(() => analyzed = File('${temp.path}/analyze.json'));
+
+    /// Records that the analyzer reports each of [names] as undefined where
+    /// it is first written in lib/b.dart.
+    void analyzerSays(List<String> names) {
+      final lines = libFile('b.dart').readAsLinesSync();
+      Map<String, Object> at(String name) {
+        final line = lines.indexWhere((line) => line.contains(name));
+        return {
+          'code': 'undefined_identifier',
+          'location': {
+            'file': 'lib/b.dart',
+            'range': {
+              'start': {
+                'offset': 0,
+                'line': line + 1,
+                'column': lines[line].indexOf(name) + 1,
+              },
+              'end': {'offset': name.length},
+            },
+          },
+        };
+      }
+
+      analyzed.writeAsStringSync(jsonEncode({
+        'version': 1,
+        'diagnostics': [for (final name in names) at(name)],
+      }));
+    }
+
+    ProcessResult addMissing([List<String> args = const []]) => Process.runSync(
+          Platform.resolvedExecutable,
+          ['run', cli, '--add-missing', ...args],
+          workingDirectory: temp.path,
+          environment: {'TIDY_IMPORTS_ANALYZE_REPORT': analyzed.path},
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+
+    const uses = "import 'dart:io';\n\nvoid run() => print([Foo(), stdin]);\n";
+
+    test('imports the one project file that declares a name, then sorts', () {
+      libFile('a.dart').writeAsStringSync('class Foo {}\n');
+      final file = libFile('b.dart')..writeAsStringSync(uses);
+      analyzerSays(['Foo']);
+
+      final result = addMissing();
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(file.readAsStringSync(), '''
+// Dart imports:
+import 'dart:io';
+
+// Project imports:
+import 'a.dart';
+
+void run() => print([Foo(), stdin]);
+''');
+      expect(result.stdout, contains("lib/b.dart:3  Foo  import 'a.dart';"));
+    });
+
+    test('writes the import in the form the flags ask for', () {
+      libFile('src/a.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('class Foo {}\n');
+      final file = libFile('b.dart')..writeAsStringSync(uses);
+      analyzerSays(['Foo']);
+
+      expect(addMissing(['--package-imports']).exitCode, 0);
+      expect(file.readAsStringSync(),
+          contains("import 'package:demo/src/a.dart';\n"));
+
+      file.writeAsStringSync(uses);
+      expect(addMissing(['--relative-imports']).exitCode, 0);
+      expect(file.readAsStringSync(), contains("import 'src/a.dart';\n"));
+    });
+
+    test('lists a name several files or none declare, and adds nothing', () {
+      libFile('a.dart').writeAsStringSync('class Foo {}\n');
+      libFile('c.dart').writeAsStringSync('class Foo {}\n');
+      final file = libFile('b.dart')
+        ..writeAsStringSync('void run() => [Foo(), Bar()];\n');
+      analyzerSays(['Foo', 'Bar']);
+
+      final result = addMissing(['--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(file.readAsStringSync(), 'void run() => [Foo(), Bar()];\n');
+      final document = jsonDecode(result.stdout as String) as Map;
+      expect(document['added'], isEmpty);
+      expect(document['changed'], isEmpty);
+      expect(document['notAdded'], [
+        {
+          'path': 'lib/b.dart',
+          'line': 1,
+          'name': 'Foo',
+          'reason': '2 project files declare Foo: import the one you mean',
+          'candidates': ['lib/a.dart', 'lib/c.dart'],
+        },
+        {
+          'path': 'lib/b.dart',
+          'line': 1,
+          'name': 'Bar',
+          'reason': 'no project file declares Bar at its top level: it may '
+              "be a package's, an extension member or a typo",
+          'candidates': [],
+        },
+      ]);
+    });
+
+    test('--dry-run --diff writes nothing, and the JSON lists the import', () {
+      libFile('a.dart').writeAsStringSync('class Foo {}\n');
+      final file = libFile('b.dart')..writeAsStringSync(uses);
+      analyzerSays(['Foo']);
+
+      final result = addMissing(['--dry-run', '--diff', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(file.readAsStringSync(), uses);
+      final document = jsonDecode(result.stdout as String) as Map;
+      expect(document['mode'], 'dry-run');
+      expect(document['added'], [
+        {
+          'path': 'lib/b.dart',
+          'line': 3,
+          'name': 'Foo',
+          'target': 'lib/a.dart',
+          'directive': "import 'a.dart';",
+        },
+      ]);
+      final changed = (document['changed'] as List).single as Map;
+      expect(changed['path'], 'lib/b.dart');
+      expect(changed['diff'], contains("+import 'a.dart';"));
+    });
+
+    test('a second run adds nothing', () {
+      libFile('a.dart').writeAsStringSync('class Foo {}\n');
+      final file = libFile('b.dart')..writeAsStringSync(uses);
+      analyzerSays(['Foo']);
+      expect(addMissing().exitCode, 0);
+      final once = file.readAsStringSync();
+
+      // A report from before the import, read again: nothing twice.
+      analyzerSays(['Foo']);
+      final result = addMissing(['--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(file.readAsStringSync(), once);
+      final document = jsonDecode(result.stdout as String) as Map;
+      expect(document['changed'], isEmpty);
+      expect((document['notAdded'] as List).single['reason'],
+          startsWith('it imports lib/a.dart already'));
+    });
+
+    test('a report that is not the analyzer\'s stops the run', () {
+      final file = libFile('b.dart')..writeAsStringSync(uses);
+      analyzed.writeAsStringSync('Analyzing demo...\n');
+
+      final result = addMissing();
+
+      expect(result.exitCode, 1);
+      expect(result.stderr, contains('`dart analyze` gave no report'));
+      expect(file.readAsStringSync(), uses);
+    });
   });
 
   group('config diagnostics', () {

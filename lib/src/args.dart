@@ -145,6 +145,12 @@ Run modes
                                  files that export it; a part's under its
                                  library. Exit 1 when one is declared
                                  nowhere. Writes nothing.
+      --add-missing              With a sort: run `dart analyze` on the
+                                 files, and import the project file that
+                                 declares each undefined name, when exactly
+                                 one does; list the other names with the
+                                 reason. Needs a project that resolves
+                                 (dart pub get).
       --move <from> <to>         Move the Dart file or the folder <from> to
                                  <to>, both paths from the project root, and
                                  rewrite every import, export and part that
@@ -191,8 +197,8 @@ Run modes
                                  With --exit-if-changed, exit 1 instead when
                                  that block is out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
-                                 --where, --find, --map, --affected and
-                                 --move as MCP
+                                 --where, --find, --add-missing, --map,
+                                 --affected and --move as MCP
                                  tools on stdin and stdout, for an AI agent.
                                  Each tool answers with its mode's
                                  --format=json document.
@@ -250,6 +256,7 @@ Examples
   dart run tidy_imports --moves moves.txt --dry-run --diff
   dart run tidy_imports --affected --since=origin/main  # tests to run
   dart run tidy_imports --find UserRepository --from lib/main.dart
+  dart run tidy_imports --add-missing lib/main.dart  # imports it forgot
   dart run tidy_imports --map --write AGENTS.md  # a map for agents
   claude mcp add tidy_imports -- dart run tidy_imports --mcp
 
