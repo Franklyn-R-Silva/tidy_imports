@@ -92,6 +92,7 @@ Run modes
                                  each other. Sorts nothing.
       --apply                    With --doctor: write the keys it suggests
                                  into tidy_imports.yaml or the pubspec block.
+                                 With --setup-agent: write its files.
                                  With --dry-run too, say what it would write.
       --report                   Read the project's own import graph and say
                                  what it found: files that import each other,
@@ -125,9 +126,9 @@ Run modes
                                  instead of the text — what changed or would
                                  change, the warnings and the errors — and
                                  nothing else on stdout.
-      --feature-depth=<n>        With --report or --map: how many folders
-                                 under lib/ make a feature (lib/src/ is
-                                 looked through). Default 1;
+      --feature-depth=<n>        With --report, --map or --place: how many
+                                 folders under lib/ make a feature (lib/src/
+                                 is looked through). Default 1;
                                  lib/features/<name>/ wants 2.
       --where <uri-or-path>      The project file a package: URI names, with its
                                  package; or, given a path, its package: URI.
@@ -145,6 +146,15 @@ Run modes
                                  files that export it; a part's under its
                                  library. Exit 1 when one is declared
                                  nowhere. Writes nothing.
+      --place <file-name>        The folder for a new file, from where the
+                                 project keeps the files with its suffix, the
+                                 last _word of the name: each feature's own
+                                 folder written * (lib/features/*/data/), and
+                                 how many of them it holds. Exit 1 when no
+                                 folder holds 3 of them or more and two in
+                                 every three. Writes nothing.
+      --feature <folder>         With --place: the full path in that feature
+                                 (lib/features/cart).
       --move <from> <to>         Move the Dart file or the folder <from> to
                                  <to>, both paths from the project root, and
                                  rewrite every import, export and part that
@@ -195,9 +205,22 @@ Run modes
                                  lines in <file>, or at its end; - prints it.
                                  With --exit-if-changed, exit 1 instead when
                                  that block is out of date.
+                                 With --setup-agent: the instructions file,
+                                 AGENTS.md by default.
+      --setup-agent              Say what it would write to set up an AI
+                                 agent, and write it with --apply: the block
+                                 of instructions in AGENTS.md between its
+                                 marker lines, the hook that sorts each Dart
+                                 file Claude Code writes in
+                                 .claude/settings.json, and the MCP server in
+                                 .mcp.json. Keeps what the files hold, and
+                                 leaves a hook or a server that runs
+                                 tidy_imports as it is. With
+                                 --exit-if-changed, exit 1 when the block is
+                                 out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
-                                 --where, --find, --map, --affected and
-                                 --move as MCP
+                                 --where, --find, --place, --map, --affected
+                                 and --move as MCP
                                  tools on stdin and stdout, for an AI agent.
                                  Each tool answers with its mode's
                                  --format=json document.
@@ -256,7 +279,9 @@ Examples
   dart run tidy_imports --moves moves.txt --dry-run --diff
   dart run tidy_imports --affected --since=origin/main  # tests to run
   dart run tidy_imports --find UserRepository --from lib/main.dart
+  dart run tidy_imports --place cart_repository.dart --feature lib/features/cart
   dart run tidy_imports --map --write AGENTS.md  # a map for agents
+  dart run tidy_imports --setup-agent --apply    # instructions, hook, MCP
   claude mcp add tidy_imports -- dart run tidy_imports --mcp
 
 More

@@ -125,6 +125,16 @@ void main() {
         'lib/b.dart',
       },
     ),
+    'place': (
+      ['--place=a_page.dart'],
+      {
+        ...config,
+        '--feature-depth=2',
+        '--feature=lib/x',
+        '--format=text',
+        '--format=json',
+      },
+    ),
     'affected': (
       ['--affected', 'lib/a.dart'],
       {
@@ -142,6 +152,17 @@ void main() {
         ...config,
         '--exit-if-changed',
         '--feature-depth=2',
+        '--write=MAP.md',
+        '--format=text',
+        '--format=json',
+      },
+    ),
+    'setup-agent': (
+      ['--setup-agent'],
+      {
+        '--apply',
+        '--dry-run',
+        '--exit-if-changed',
         '--write=MAP.md',
         '--format=text',
         '--format=json',
@@ -233,6 +254,7 @@ void main() {
       '--diff': '--diff shows what --dry-run or --exit-if-changed would change',
       '--format=github': '--format=github marks the files that need sorting',
       '--doctor --dry-run': '--dry-run shows what --doctor --apply would write',
+      '--setup-agent --write -': '--setup-agent --write names the instructions',
     };
     final results =
         await runAll([for (final line in needs.keys) line.split(' ')]);

@@ -17,9 +17,44 @@ those instructions in a file the agent reads at the start of a session:
 This page gives a block to paste there, a hook that sorts each file the agent
 writes, and what each command tells the agent.
 
+## All of it in one command: `--setup-agent`
+
+```sh
+dart run tidy_imports --setup-agent          # what it would write
+dart run tidy_imports --setup-agent --apply  # write it
+```
+
+It writes, from the folder that holds `pubspec.yaml`:
+
+- the [block for the agent's instructions](#a-block-for-the-agents-instructions)
+  into `AGENTS.md`, between two marker lines (`--write CLAUDE.md` picks
+  another file). A run after an upgrade replaces the block in place, and
+  leaves the rest of the file as it is;
+- the [hook that sorts every file the agent writes](#sort-every-file-the-agent-writes)
+  into `.claude/settings.json`;
+- the [MCP server](#as-mcp-tools) into `.mcp.json`, Claude Code's project
+  file.
+
+Each one goes beside what the file already holds, and a second run changes
+nothing. A hook or a server that runs tidy_imports another way, such as the
+hook this page gave up to 3.0, is left as it is with a warning: delete it and
+run again for the current one. So is a block pasted by hand, with no marker
+lines: delete it, or put `<!-- tidy_imports:agent -->` and
+`<!-- /tidy_imports:agent -->` around it, and run again.
+A JSON file keeps its indent and line ending; when the rest of it would be
+laid out another way too, such as a file written on one line, a warning says
+so, and the diff shows it. A file that does not parse, or one outside the
+project or reached through a link, is an `Error:`, and then nothing is
+written. `--dry-run` with `--apply` writes nothing either, and
+`--format=json` puts each file and its diff in `changed`.
+
+`--setup-agent --exit-if-changed` writes nothing and fails when the block is
+out of date, after an upgrade added a flag, so CI can say so.
+
 ## A block for the agent's instructions
 
-Paste it into the instructions file, under its own heading:
+Paste it into the instructions file, under its own heading, or let
+`--setup-agent` write it:
 
 ```markdown
 ## Dart imports (tidy_imports)
@@ -45,6 +80,10 @@ Paste it into the instructions file, under its own heading:
   the import that reaches it, run
   `dart run tidy_imports --find <Name> --from <the file you are editing>`.
   Do not grep for it.
+- Before creating a Dart file, run
+  `dart run tidy_imports --place <file name> --feature <its feature folder>`
+  and put it where it says. If it exits 1, the layout has no clear answer:
+  ask.
 - Before deleting a Dart file, run `dart run tidy_imports --report`. Delete it
   only if it is listed under the files no entry point reaches.
 - Before you finish, run `dart run tidy_imports --report --since=HEAD`
@@ -67,8 +106,8 @@ date.
 
 An agent that speaks the Model Context Protocol can call tidy_imports as
 tools instead of through a shell: `sort_imports`, `check_imports`,
-`import_report`, `file_deps`, `where`, `find_name`, `project_map`,
-`affected_tests` and `move_files`.
+`import_report`, `file_deps`, `where`, `find_name`, `place_file`,
+`project_map`, `affected_tests` and `move_files`.
 In Claude Code:
 
 ```sh
@@ -91,13 +130,15 @@ In VS Code, put it in `.vscode/mcp.json`. Its key is `servers`, not the
 ```
 
 The `mcpServers` form, and what each tool runs, are in
-[an MCP server](ci.md#an-mcp-server---mcp).
+[an MCP server](ci.md#an-mcp-server---mcp). `--setup-agent` writes it into
+Claude Code's `.mcp.json`; Cursor's `.cursor/mcp.json` and VS Code's file are
+yours to add.
 
 ## Sort every file the agent writes
 
 A hook runs a command after each tool call, so the agent never has to
 remember the first line of the block. In Claude Code, put it in
-`.claude/settings.json`:
+`.claude/settings.json`, or let `--setup-agent` add it there:
 
 ```json
 {
@@ -140,6 +181,7 @@ files a person writes: see [format on save](editors.md#format-on-save).
 | [`--affected <path>...`](import-graph.md#the-tests-a-change-reaches---affected) | The tests that reach the changed files, each with the reason. `--since=<git-ref>` reads the changed files from git, `--format=paths` prints one test a line | It walks the same graph as `--deps`. A file that is not Dart, such as `pubspec.yaml`, selects every test of its package. It cannot see a test that reaches a file by reflection or by code generation |
 | [`--where <uri-or-path>`](getting-started.md#finding-a-file-and-the-import-that-reaches-it) | The file a `package:` URI names, or a path's `package:` URI. With `--from <file>`, the import line that file needs, in the form the project writes | Always. It resolves URIs the way `--move` rewrites them, workspace members included |
 | [`--find <name>...`](getting-started.md#finding-where-a-name-is-declared---find) | The file that declares each public top-level name, with its kind and line, the files that export it, and with `--from <file>` the import line that file needs | It reads the text, not the types: it finds where `User` is declared, never which `User` a line of code means, and all of them when several files declare one. A part's names are its library's. It does not read members of a class or names from pub packages |
+| [`--place <file-name>`](getting-started.md#where-a-new-file-goes---place) | The folder for a new file, from where the project keeps the files with its suffix (`_repository`, `_page`), and how many of them are there. `--feature <folder>` gives the full path | Only as far as its count: it is the project's habit, not a rule. It answers only when one folder holds 3 of those files or more and two in every three, and exits 1 otherwise. `lib/features/<name>/` needs `feature_depth: 2` |
 | [`--report`](import-graph.md) | Import cycles, imports a `forbidden_imports` rule forbids, files no entry point reaches, dependencies nothing imports. [`--since=<git-ref>`](import-graph.md#what-a-change-adds---since) says only what a change added and fixed | Cycles and forbidden imports: always. Files no entry point reaches: read them before deleting, since build_runner, reflection and dynamic loading are invisible to it, see [what counts as an entry point](import-graph.md#what-counts-as-an-entry-point). A dependency nothing imports may be a font, a code generator or a plugin used without an import |
 | [`--map`](import-graph.md#a-map-of-the-project---map) | A short Markdown map of the project, with the main public names of each feature and the line `feature_notes` in the config gives it. `--write AGENTS.md` keeps it between two marker lines in that file | Always. Its Health line counts cycles, dead files and forbidden imports; `--report` has the details |
 | [`--format=json`](ci.md#json-for-scripts-and-agents) | One JSON document on stdout instead of the text, with the same exit code | Always. Read it instead of the text, whose wording changes between releases |

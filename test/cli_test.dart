@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 
 // Project imports:
 import 'package:tidy_imports/src/files.dart' as files;
+import 'package:tidy_imports/src/setup.dart' show sortHook;
 import 'package:tidy_imports/tidy_imports.dart' as tidy;
 
 /// End-to-end tests for `bin/tidy_imports.dart`.
@@ -3187,6 +3188,7 @@ ignored_files:
         'file_deps',
         'where',
         'find_name',
+        'place_file',
         'project_map',
         'affected_tests',
         'move_files',
@@ -3194,6 +3196,7 @@ ignored_files:
       expect(tools['move_files']['annotations'],
           {'readOnlyHint': false, 'destructiveHint': true});
       expect(tools['file_deps']['annotations'], {'readOnlyHint': true});
+      expect(tools['place_file']['annotations'], {'readOnlyHint': true});
       expect(tools['file_deps']['inputSchema']['required'], ['paths']);
       expect(tools.values.map((t) => t['inputSchema']['additionalProperties']),
           everyElement(false));
@@ -3400,6 +3403,24 @@ ignored_files:
       expect((nowhere['result'] as Map)['isError'], true);
       expect(document(nowhere)['errors'],
           ['no project file declares Nowhere at its top level.']);
+    });
+
+    test('place_file answers with --place\'s document (#302)', () async {
+      for (final name in ['a_test.dart', 'b_test.dart']) {
+        File('${temp.path}/test/$name').writeAsStringSync('');
+      }
+      final [placed, nowhere] = await session([
+        call(1, 'place_file', {'name': 'c_test.dart'}),
+        call(2, 'place_file', {'name': 'c_widget.dart', 'feature': 'lib'}),
+      ]);
+
+      expect((placed['result'] as Map)['isError'], false);
+      expect((document(placed)['place'] as Map)['path'], 'test/c_test.dart');
+      expect((nowhere['result'] as Map)['isError'], true);
+      expect(document(nowhere)['errors'], [
+        'no project file is named *_widget.dart, so the layout suggests no '
+            'folder for c_widget.dart.',
+      ]);
     });
 
     test('--mcp takes no other option', () {
@@ -4619,6 +4640,148 @@ User  typedef  lib/legacy/user.dart:1
       (
         ['--find', 'User', '--from', '../elsewhere.dart'],
         'Error: --from takes a file inside the project',
+      ),
+    ]) {
+      test('refuses ${args.join(' ')}', () {
+        final result = run(args);
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, isEmpty);
+        expect(result.stderr, startsWith(error));
+      });
+    }
+  });
+
+  group('--place (#302)', () {
+    void write(String path) =>
+        File('${temp.path}/$path').createSync(recursive: true);
+
+    // Repositories in each feature's data/, models in a member's features,
+    // services in one folder, blocs split evenly, pages split unevenly. A fake
+    // of each repository and a page object under the test folders, which are
+    // no place for the real file: the counts below leave them out.
+    setUp(() {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\nworkspace:\n  - packages/core\n');
+      File('${temp.path}/packages/core/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: shop_core\n');
+      for (final feature in ['cart', 'order', 'user']) {
+        write('lib/features/$feature/data/${feature}_repository.dart');
+        write('test/fakes/fake_${feature}_repository.dart');
+        write('lib/features/$feature/bloc/${feature}_bloc.dart');
+        write('lib/blocs/${feature}_list_bloc.dart');
+        write('lib/services/${feature}_service.dart');
+        write('packages/core/lib/src/$feature/${feature}_model.dart');
+      }
+      write('lib/features/cart/cart_page.dart');
+      write('lib/features/user/user_page.dart');
+      write('lib/features/order/view/order_page.dart');
+      write('integration_test/pages/login_page.dart');
+    });
+
+    test('gives the folder and the count, and the path in a feature', () {
+      final folder =
+          run(['--place', 'wish_repository.dart', '--feature-depth=2']);
+      final path = run([
+        '--place',
+        'wish_repository.dart',
+        '--feature-depth=2',
+        '--feature',
+        'lib/features/wish/',
+      ]);
+      final one = run(['--place', 'push_service.dart']);
+
+      expect(folder.exitCode, 0, reason: '${folder.stderr}');
+      expect(folder.stdout, '''
+lib/features/*/data/
+  3 of 3 *_repository.dart files are in lib/features/*/data/
+''');
+      expect(path.stdout, '''
+lib/features/wish/data/wish_repository.dart
+  3 of 3 *_repository.dart files are in lib/features/*/data/
+''');
+      // Files in one feature keep its folder, which is the whole answer.
+      expect(one.exitCode, 0, reason: '${one.stderr}');
+      expect(one.stdout, startsWith('lib/services/push_service.dart\n'));
+    });
+
+    test('answers in the --format=json envelope, in a workspace member', () {
+      final result = run([
+        '--place=wish_model.dart',
+        '--feature=packages/core/lib/src/wish',
+        '--format=json',
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect(json['mode'], 'place');
+      expect(json['place'], {
+        'name': 'wish_model.dart',
+        'suffix': '_model',
+        'files': 3,
+        'folder': 'packages/core/lib/src/*/',
+        'path': 'packages/core/lib/src/wish/wish_model.dart',
+        'folders': [
+          {'folder': 'packages/core/lib/src/*/', 'files': 3},
+        ],
+      });
+    });
+
+    test('a tie or a split suggests nothing, and exit 1', () {
+      final tie = run(['--place', 'x_bloc.dart', '--feature-depth=2']);
+      final split =
+          run(['--place', 'x_page.dart', '--feature-depth=2', '--format=json']);
+
+      expect(tie.exitCode, 1);
+      expect(tie.stdout, isEmpty);
+      expect(
+          tie.stderr,
+          'Error: no clear folder for *_bloc.dart: 3 in lib/blocs/, 3 in '
+          'lib/features/*/bloc/. --place names one that holds 3 of them or '
+          'more and two in every three.\n');
+      expect(split.exitCode, 1);
+      final json = jsonDecode(split.stdout as String) as Map;
+      expect((json['place'] as Map)['folder'], isNull);
+      expect((json['place'] as Map)['folders'], [
+        {'folder': 'lib/features/*/', 'files': 2},
+        {'folder': 'lib/features/order/view/', 'files': 1},
+      ]);
+    });
+
+    test('says the --feature-depth that finds the pattern', () {
+      final result = run(['--place', 'wish_repository.dart']);
+
+      expect(result.exitCode, 1);
+      expect(
+          result.stderr,
+          endsWith(' At --feature-depth=2, 3 of 3 are in '
+              'lib/features/*/data/.\n'));
+    });
+
+    test('warns that --feature does not move a one-folder answer', () {
+      final result =
+          run(['--place', 'push_service.dart', '--feature', 'lib/cart']);
+
+      expect(result.exitCode, 0);
+      expect(result.stderr, contains('--feature does not change where'));
+    });
+
+    for (final (args, error) in [
+      (
+        ['--place', 'x_widget.dart'],
+        'Error: no project file is named *_widget.dart',
+      ),
+      (['--place', 'main.dart'], 'Error: --place takes the name of a Dart'),
+      (['--place', 'cart_repository'], 'Error: --place takes the name of'),
+      (
+        [
+          '--place',
+          'x_repository.dart',
+          '--feature-depth=2',
+          '--feature=lib/x'
+        ],
+        'Error: --feature takes a folder in lib/features/,',
       ),
     ]) {
       test('refuses ${args.join(' ')}', () {
@@ -6044,6 +6207,261 @@ feature_notes:
         expect(result.stderr, contains(error));
       });
     }
+  });
+
+  group('--setup-agent (#300)', () {
+    File at(String path) => File('${temp.path}/$path');
+    Map<String, Object?> document(ProcessResult result) =>
+        jsonDecode(result.stdout as String) as Map<String, Object?>;
+    List<String> changed(ProcessResult result) => [
+          for (final entry in document(result)['changed'] as List)
+            (entry as Map)['path'] as String,
+        ];
+    const written = ['AGENTS.md', '.claude/settings.json', '.mcp.json'];
+
+    test('says what it would write, and writes it with --apply', () {
+      final preview = run(['--setup-agent']);
+
+      expect(preview.exitCode, 0, reason: '${preview.stderr}');
+      for (final path in written) {
+        expect(preview.stdout, contains('Would write $path:\n'));
+        expect(at(path).existsSync(), isFalse, reason: path);
+      }
+      expect(preview.stdout, contains('+## Dart imports (tidy_imports)\n'));
+
+      final result = run(['--setup-agent', '--apply']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      for (final path in written) {
+        expect(result.stdout, contains('Wrote $path'));
+      }
+      // The block and the hook are the ones docs/agents.md gives to paste.
+      final docs = File('docs/agents.md').readAsStringSync();
+      final block =
+          RegExp(r'```markdown\n(.*?)```', dotAll: true).firstMatch(docs)![1]!;
+      expect(at('AGENTS.md').readAsStringSync(),
+          '<!-- tidy_imports:agent -->\n$block<!-- /tidy_imports:agent -->\n');
+      final hook = RegExp(r'^ *"command": ("f=.*")$', multiLine: true)
+          .firstMatch(docs)![1]!;
+      expect(jsonDecode(hook), sortHook);
+      final settings =
+          jsonDecode(at('.claude/settings.json').readAsStringSync());
+      expect(settings, {
+        'hooks': {
+          'PostToolUse': [
+            {
+              'matcher': 'Edit|Write',
+              'hooks': [
+                {'type': 'command', 'command': sortHook},
+              ],
+            },
+          ],
+        },
+      });
+      expect(jsonDecode(at('.mcp.json').readAsStringSync()), {
+        'mcpServers': {
+          'tidy_imports': {
+            'command': 'dart',
+            'args': ['run', 'tidy_imports', '--mcp'],
+          },
+        },
+      });
+    });
+
+    test('a second run changes nothing', () {
+      expect(run(['--setup-agent', '--apply']).exitCode, 0);
+      final before = {
+        for (final path in written) path: at(path).readAsStringSync()
+      };
+
+      final again = run(['--setup-agent', '--apply', '--format=json']);
+
+      expect(again.exitCode, 0, reason: '${again.stderr}');
+      expect(document(again)['mode'], 'setup-agent');
+      expect(changed(again), isEmpty);
+      for (final path in written) {
+        expect(at(path).readAsStringSync(), before[path], reason: path);
+      }
+      expect(run(['--setup-agent', '--exit-if-changed']).exitCode, 0);
+    });
+
+    test('merges into the files there, and keeps what they hold', () {
+      at('CLAUDE.md').writeAsStringSync('# Notes\r\n\r\nBe kind.\r\n');
+      const settings = '{\n'
+          '    "permissions": {\n'
+          '        "allow": [\n'
+          '            "Bash(git status)"\n'
+          '        ]\n'
+          '    },\n'
+          '    "hooks": {\n'
+          '        "PostToolUse": [\n'
+          '            {\n'
+          '                "matcher": "Bash",\n'
+          '                "hooks": [\n'
+          '                    {\n'
+          '                        "type": "command",\n'
+          '                        "command": "true"\n'
+          '                    }\n'
+          '                ]\n'
+          '            }\n'
+          '        ]\n'
+          '    }\n'
+          '}\n';
+      at('.claude/settings.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(settings);
+      // Another server, and one that runs tidy_imports under its own name.
+      const mcp = '{\n'
+          '  "mcpServers": {\n'
+          '    "other": {\n'
+          '      "command": "other"\n'
+          '    },\n'
+          '    "imports": {\n'
+          '      "command": "dart",\n'
+          '      "args": [\n'
+          '        "run",\n'
+          '        "tidy_imports",\n'
+          '        "--mcp"\n'
+          '      ]\n'
+          '    }\n'
+          '  }\n'
+          '}\n';
+      at('.mcp.json').writeAsStringSync(mcp);
+
+      final result = run(['--setup-agent', '--apply', '--write', 'CLAUDE.md']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stderr, isEmpty);
+      expect(at('AGENTS.md').existsSync(), isFalse);
+      expect(
+          at('CLAUDE.md').readAsStringSync(),
+          allOf(
+              startsWith('# Notes\r\n\r\nBe kind.\r\n\r\n'
+                  '<!-- tidy_imports:agent -->\r\n'),
+              endsWith('<!-- /tidy_imports:agent -->\r\n')));
+      // In the file's four spaces, after the hook it had, which is kept.
+      final merged = at('.claude/settings.json').readAsStringSync();
+      final kept = settings.substring(0, settings.lastIndexOf('            }'));
+      expect(
+          merged,
+          startsWith('$kept            },\n            {\n'
+              '                "matcher": "Edit|Write",\n'));
+      expect((jsonDecode(merged) as Map)['permissions'], {
+        'allow': ['Bash(git status)']
+      });
+      expect(at('.mcp.json').readAsStringSync(), mcp);
+      expect(result.stdout, contains('.mcp.json is up to date'));
+    });
+
+    test('leaves the hook and the block 3.0 had people paste, and says so', () {
+      // No marker lines, and the hook from before #299.
+      const pasted = '# Agents\n\n## Dart imports (tidy_imports)\n\n'
+          '- After editing Dart files, run `dart run tidy_imports <files>`.\n';
+      at('AGENTS.md').writeAsStringSync(pasted);
+      final settings = jsonEncode({
+        'hooks': {
+          'PostToolUse': [
+            {
+              'matcher': 'Edit|Write',
+              'hooks': [
+                {
+                  'type': 'command',
+                  'command':
+                      r'''f=$(jq -r '.tool_input.file_path'); case "$f" in *.dart) dart run tidy_imports "$f" ;; esac''',
+                },
+              ],
+            },
+          ],
+        },
+      });
+      at('.claude/settings.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(settings);
+
+      final result = run(['--setup-agent', '--apply']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stderr,
+          contains('Warning: AGENTS.md has a "## Dart imports (tidy_imports)" '
+              'section outside the'));
+      expect(
+          result.stderr,
+          contains('Warning: .claude/settings.json has a PostToolUse hook '
+              'that runs tidy_imports, but not the one --setup-agent writes, '
+              'so it was left as it is.'));
+      expect(result.stdout, isNot(contains('up to date')));
+      expect(result.stdout, contains('Wrote .mcp.json'));
+      expect(at('AGENTS.md').readAsStringSync(), pasted);
+      expect(at('.claude/settings.json').readAsStringSync(), settings);
+      // The block it cannot vouch for fails the check.
+      expect(run(['--setup-agent', '--exit-if-changed']).exitCode, 1);
+    });
+
+    test('--dry-run writes nothing, and the JSON holds each diff', () {
+      final result =
+          run(['--setup-agent', '--apply', '--dry-run', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(changed(result), written);
+      for (final entry in document(result)['changed'] as List) {
+        expect((entry as Map)['diff'], startsWith('--- a/${entry['path']}\n'));
+      }
+      for (final path in written) {
+        expect(at(path).existsSync(), isFalse, reason: path);
+      }
+      expect(Directory('${temp.path}/.claude').existsSync(), isFalse);
+    });
+
+    test('--exit-if-changed fails on a stale block and writes nothing', () {
+      at('AGENTS.md').writeAsStringSync(
+          '<!-- tidy_imports:agent -->\nold\n<!-- /tidy_imports:agent -->\n');
+
+      final result = run(['--setup-agent', '--exit-if-changed']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr,
+          contains('the tidy_imports block in AGENTS.md is out of date'));
+      expect(at('AGENTS.md').readAsStringSync(), contains('\nold\n'));
+      expect(at('.mcp.json').existsSync(), isFalse);
+    });
+
+    test('a file that does not parse stops it before anything is written', () {
+      at('.mcp.json').writeAsStringSync('{"mcpServers": {,}}\n');
+
+      final result = run(['--setup-agent', '--apply']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr, startsWith('Error: .mcp.json is not valid JSON'));
+      expect(result.stderr, contains('nothing was written'));
+      expect(at('AGENTS.md').existsSync(), isFalse);
+      expect(at('.claude/settings.json').existsSync(), isFalse);
+    });
+
+    test('writes nothing outside the project or through a link', () {
+      final outside = Directory.systemTemp.createTempSync('tidy_setup_link_');
+      addTearDown(() => outside.deleteSync(recursive: true));
+
+      final above = run(['--setup-agent', '--apply', '--write', '../A.md']);
+      expect(above.exitCode, 1);
+      expect(above.stderr, contains('writes only inside the project'));
+
+      try {
+        Link('${temp.path}/.claude').createSync(outside.path);
+      } on FileSystemException {
+        markTestSkipped('this platform does not allow creating a link here');
+        return;
+      }
+      final linked = run(['--setup-agent', '--apply']);
+
+      expect(linked.exitCode, 1);
+      expect(
+          linked.stderr,
+          startsWith('Error: .claude/settings.json is outside the project or '
+              'reached through a link'));
+      expect(outside.listSync(), isEmpty);
+      expect(at('AGENTS.md').existsSync(), isFalse);
+    });
   });
 
   group('--sort-pubspec', () {

@@ -23,6 +23,7 @@ import 'package:tidy_imports/src/files.dart' as files;
 import 'package:tidy_imports/src/graph.dart';
 import 'package:tidy_imports/src/graph_export.dart';
 import 'package:tidy_imports/src/pubspec_sort.dart' as pubspec_sort;
+import 'package:tidy_imports/src/setup.dart';
 import 'package:tidy_imports/src/sort.dart' as sort;
 import 'package:tidy_imports/src/version.dart' as version;
 
@@ -83,10 +84,13 @@ Future<void> main(List<String> args) async {
     ..addOption('where', valueHelp: 'uri-or-path')
     ..addOption('from', valueHelp: 'file')
     ..addFlag('find', negatable: false)
+    ..addOption('place', valueHelp: 'file-name')
+    ..addOption('feature', valueHelp: 'folder')
     ..addFlag('affected', negatable: false)
     ..addOption('since', valueHelp: 'git-ref')
     ..addFlag('map', negatable: false)
     ..addOption('write', valueHelp: 'file')
+    ..addFlag('setup-agent', negatable: false)
     ..addFlag('mcp', negatable: false);
 
   // A typo in a flag is the same kind of mistake as a typo in a file pattern,
@@ -152,6 +156,7 @@ Future<void> main(List<String> args) async {
       if (name == 'deps') 'deps': [],
       if (name == 'where') 'where': null,
       if (name == 'find') 'find': [],
+      if (name == 'place') 'place': null,
       if (name == 'affected') 'affected': [],
       if (name == 'map') 'map': null,
       if (name == 'map') 'features': [],
@@ -242,6 +247,7 @@ Future<void> main(List<String> args) async {
     _error('--find takes the names to look up: --find UserRepository.');
     exit(1);
   }
+  final place = argResults['place'] as String?;
   // --affected's files are the positional paths, or git's under --since.
   final affected = argResults['affected'] == true;
   final since = argResults['since'] as String?;
@@ -275,6 +281,12 @@ Future<void> main(List<String> args) async {
   if (map && exitOnChange && (writeTo == null || writeTo == '-')) {
     _error('--map --exit-if-changed checks the map in a file, so it needs '
         '--write <file>.');
+    exit(1);
+  }
+  // Unlike --map's, its block is not the only thing it would print.
+  if (argResults['setup-agent'] == true && writeTo == '-') {
+    _error('--setup-agent --write names the instructions file to write, so '
+        'it takes no -. Without --apply, it prints what it would write.');
     exit(1);
   }
 
@@ -316,6 +328,16 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
   final packageName = declaredName;
+
+  // --setup-agent writes the files an agent reads (#300), and reads no config.
+  if (argResults['setup-agent'] == true) {
+    exit(_setupAgent(
+      currentPath,
+      writeTo: writeTo,
+      write: argResults['apply'] == true && !dryRun && !exitOnChange,
+      check: exitOnChange,
+    ));
+  }
 
   // pubspec.lock may be absent in pub workspaces / monorepos where a
   // root-level lock file is used instead. Fall back to empty dependencies
@@ -487,7 +509,13 @@ Future<void> main(List<String> args) async {
   final Map<String, File> dartFiles;
   try {
     members = _workspaceMembers(currentPath, pubspecYaml['workspace']);
-    if (report || deps || where != null || find || affected || map) {
+    if (report ||
+        deps ||
+        where != null ||
+        find ||
+        place != null ||
+        affected ||
+        map) {
       // A graph mode reads the project its own way (_importers), and threw
       // the sorter's walk away. A bad pattern still stops it here.
       files.compilePatterns(config.includeFiles, 'include_files entry');
@@ -589,6 +617,18 @@ Future<void> main(List<String> args) async {
       featureDepth: featureDepth,
       sharedFolder: config.sharedFolder,
       since: since,
+    ));
+  }
+
+  if (place != null) {
+    exit(_place(
+      currentPath,
+      packageName,
+      place,
+      argResults['feature'] as String?,
+      includeFiles: config.includeFiles,
+      members: members,
+      depth: featureDepth,
     ));
   }
 
@@ -1298,6 +1338,14 @@ const _modes = <_Mode>[
     takes: {..._configOptions, 'relative-imports', 'package-imports', 'from'},
   ),
   (
+    flag: 'place',
+    does: 'suggests the folder for a new file',
+    json: 'place',
+    files: false,
+    formats: {'text', 'json'},
+    takes: {..._configOptions, 'feature-depth', 'feature'},
+  ),
+  (
     flag: 'affected',
     does: 'lists the tests a change reaches',
     json: 'affected',
@@ -1312,6 +1360,14 @@ const _modes = <_Mode>[
     files: false,
     formats: {'text', 'json'},
     takes: {..._configOptions, 'exit-if-changed', 'feature-depth', 'write'},
+  ),
+  (
+    flag: 'setup-agent',
+    does: 'sets up an AI agent',
+    json: 'setup-agent',
+    files: false,
+    formats: {'text', 'json'},
+    takes: {'apply', 'dry-run', 'exit-if-changed', 'write'},
   ),
 ];
 
@@ -3066,6 +3122,153 @@ List<String>? _lines(String currentPath, String path) {
   }
 }
 
+/// `--place` (#302): the folder for a new file named [nameArg], from where
+/// the project keeps the files that share its suffix, the last `_word` of the
+/// name. Their folders are grouped with each one's feature at [depth] written
+/// `*`, so `lib/features/*/data/` is the `data/` of every feature; a group in
+/// one feature keeps its real folder. The largest group is the answer when it
+/// holds 3 of those files or more and two in every three; with [featureArg],
+/// the full path in that feature. No file is read, only their paths. Returns
+/// the exit code: 1, with the groups, when no group is that clear, since a
+/// guess would put the file in the wrong place with the tool's authority.
+int _place(
+  String currentPath,
+  String packageName,
+  String nameArg,
+  String? featureArg, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required int depth,
+}) {
+  final name = nameArg.split(RegExp(r'[/\\]')).last;
+  final stem = name.endsWith('.dart') ? name.substring(0, name.length - 5) : '';
+  final cut = stem.lastIndexOf('_');
+  if (cut < 0 || cut == stem.length - 1) {
+    _error('--place takes the name of a Dart file with a suffix, the last '
+        '_word of the name: --place cart_repository.dart.');
+    return 1;
+  }
+  final suffix = stem.substring(cut);
+  final pattern = '*$suffix.dart';
+
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  // The packages are all featureOf needs: it cuts a path at its lib/.
+  final graph = ImportGraph(const {}, packages: {
+    '': packageName,
+    ..._subPackages(currentPath, scanned.keys, members, apps: true),
+  });
+  // A fake or a page object under test/ is no place for the real file.
+  final testFolders =
+      suffix == '_test' ? const <String>[] : _testFolders(graph.packages.keys);
+  final paths = [
+    for (final path in scanned.keys)
+      if (_relative(currentPath, path) case final file
+          when file.endsWith('$suffix.dart') &&
+              !testFolders.any(file.startsWith))
+        file,
+  ];
+
+  // The groups at [depth], the largest first.
+  List<({String folder, int files})> rank(int depth) {
+    final groups = <String, List<String>>{};
+    for (final file in paths) {
+      final folder = file.substring(0, file.lastIndexOf('/') + 1);
+      final feature = graph.featureOf(file, depth);
+      // Null outside every lib/, and the lib/ itself for a file in no feature.
+      final key = feature == null || feature == graph.featureOf(file, 0)
+          ? folder
+          : '${feature.substring(0, feature.lastIndexOf('/'))}/*'
+              '${folder.substring(feature.length)}';
+      (groups[key] ??= []).add(folder);
+    }
+    return [
+      for (final MapEntry(key: key, value: folders) in groups.entries)
+        (
+          folder: folders.toSet().length == 1 ? folders.first : key,
+          files: folders.length,
+        ),
+    ]..sort((a, b) => a.files != b.files
+        ? b.files.compareTo(a.files)
+        : a.folder.compareTo(b.folder));
+  }
+
+  bool clear(List<({String folder, int files})> ranked) =>
+      ranked.isNotEmpty &&
+      ranked.first.files >= 3 &&
+      ranked.first.files * 3 >= paths.length * 2;
+
+  final ranked = rank(depth);
+  final top = clear(ranked) ? ranked.first : null;
+  String? path;
+  if (top != null) {
+    final star = top.folder.indexOf('/*/');
+    if (star < 0) {
+      path = '${top.folder}$name';
+      if (featureArg != null) {
+        _warn('the $pattern files are in one folder, not one per feature, so '
+            '--feature does not change where $name goes.');
+      }
+    } else if (featureArg != null) {
+      final parent = top.folder.substring(0, star + 1);
+      final feature =
+          files.projectRelative(currentPath, featureArg, mustExist: false);
+      if (feature == null ||
+          !feature.startsWith(parent) ||
+          feature.length == parent.length ||
+          feature.substring(parent.length).contains('/')) {
+        _error('--feature takes a folder in $parent, where each feature '
+            'keeps its $pattern files, and $featureArg is not one.');
+        return 1;
+      }
+      path = '$feature${top.folder.substring(star + 2)}$name';
+    }
+  }
+
+  _json?['place'] = {
+    'name': name,
+    'suffix': suffix,
+    'files': paths.length,
+    'folder': top?.folder,
+    'path': path,
+    'folders': [
+      for (final group in ranked)
+        {'folder': group.folder, 'files': group.files},
+    ],
+  };
+  if (top != null) {
+    stdout
+      ..writeln(path ?? top.folder)
+      ..writeln('  ${top.files} of ${paths.length} $pattern files are in '
+          '${top.folder}');
+    return 0;
+  }
+  if (paths.isEmpty) {
+    _error('no project file is named $pattern, so the layout suggests no '
+        'folder for $name.');
+    return 1;
+  }
+  final among = [
+    for (final group in ranked.take(3)) '${group.files} in ${group.folder}',
+    if (ranked.length > 3) '…',
+  ].join(', ');
+  // `lib/features/<name>/` at depth 1 is one feature: say the depth that
+  // finds the pattern, as --report says the depth that splits it.
+  final deeper = rank(depth + 1);
+  final hint = clear(deeper)
+      ? ' At --feature-depth=${depth + 1}, ${deeper.first.files} of '
+          '${paths.length} are in ${deeper.first.folder}.'
+      : '';
+  _error('no clear folder for $pattern: $among. --place names one that '
+      'holds 3 of them or more and two in every three.$hint');
+  return 1;
+}
+
 /// The lines around the block `--map --write` owns in a file (#138).
 const _mapStart = '<!-- tidy_imports:map -->';
 const _mapEnd = '<!-- /tidy_imports:map -->';
@@ -3275,6 +3478,109 @@ int _map(
     return 1;
   }
   stdout.writeln('${'✔'.green()} Wrote the map to $writeTo');
+  return 0;
+}
+
+/// `--setup-agent` (#300): the block of instructions in [writeTo]
+/// (`AGENTS.md` by default) between its marker lines, the hook that sorts
+/// each Dart file Claude Code writes in `.claude/settings.json`, and the MCP
+/// server in `.mcp.json`. Says what it would write, and writes it under
+/// [write]; under [check], exits 1 when the block is out of date. Every file
+/// is read and edited before the first is written, so one that does not parse
+/// stops the run with nothing written. Returns the exit code.
+int _setupAgent(
+  String currentPath, {
+  required String? writeTo,
+  required bool write,
+  required bool check,
+}) {
+  final instructions = writeTo ?? 'AGENTS.md';
+  final edits = [
+    (instructions, putInstructions),
+    ('.claude/settings.json', addHook),
+    ('.mcp.json', addMcpServer),
+  ];
+  final writes = <(String, File, String)>[];
+  var stale = false;
+  for (final (name, edit) in edits) {
+    // Only inside the project, and through no link, which could lead out.
+    final path = files.projectRelative(currentPath, name, mustExist: false);
+    var linked = false;
+    var at = currentPath;
+    for (final segment in path?.split('/') ?? const <String>[]) {
+      at = '$at/$segment';
+      linked = linked || FileSystemEntity.isLinkSync(at);
+    }
+    if (path == null || path.isEmpty || linked) {
+      _error('$name is outside the project or reached through a link, and '
+          '--setup-agent writes only inside the project. Nothing was '
+          'written.');
+      return 1;
+    }
+    final file = File('$currentPath/$path');
+    final String? before;
+    try {
+      before = file.existsSync() ? file.readAsStringSync() : null;
+    } on FileSystemException catch (e) {
+      _error('could not read $path: ${e.osError?.message ?? e.message}');
+      return 1;
+    }
+    final Edit edited;
+    try {
+      edited = edit(before);
+    } on FormatException catch (e) {
+      _error('$path ${e.message}. Fix it by hand; nothing was written.');
+      return 1;
+    }
+    final (:text, :relaid, :differs) = edited;
+    // A block pasted by hand is not one --exit-if-changed can vouch for.
+    if (name == instructions && (text != null || differs != null)) {
+      stale = true;
+    }
+    if (differs != null) {
+      _warn('$path $differs.');
+      continue;
+    }
+    if (text == null) {
+      stdout.writeln('${'✔'.green()} $path is up to date');
+      continue;
+    }
+    if (relaid) {
+      _warn('$path is laid out otherwise than tidy_imports writes JSON, so '
+          'adding the entry lays out the rest of it again too.');
+    }
+    final diff = unifiedDiff(before ?? '', text, path);
+    _add('changed', {'path': path, 'diff': diff});
+    if (!write) stdout.write('Would write $path:\n$diff');
+    writes.add((path, file, text));
+  }
+
+  // What the check found, not what went wrong: not in the JSON errors.
+  if (check && stale) {
+    stderr.writeln('🚨 the tidy_imports block in $instructions is out of '
+        'date. Run `dart run tidy_imports --setup-agent --apply'
+        '${writeTo == null ? '' : ' --write $writeTo'}`.');
+    return 1;
+  }
+  if (!write) {
+    if (writes.isNotEmpty) {
+      stdout.writeln('Nothing was written: --setup-agent --apply writes it.');
+    }
+    return 0;
+  }
+  for (final (path, file, text) in writes) {
+    try {
+      file.parent.createSync(recursive: true);
+      // rewrite keeps a byte order mark, and reads the file first.
+      file.existsSync()
+          ? files.rewrite(file, text)
+          : file.writeAsStringSync(text);
+    } on FileSystemException catch (e) {
+      _error('could not write $path: ${e.osError?.message ?? e.message}');
+      return 1;
+    }
+    stdout.writeln('${'✔'.green()} Wrote $path');
+  }
   return 0;
 }
 
@@ -4836,6 +5142,33 @@ final _tools = <String, _Tool>{
           if (_string(a, 'from') case final from?) '--from=$from',
           '--',
           ..._strings(a, 'names'),
+        ],
+  ),
+  'place_file': (
+    description: 'Suggest the folder for a new Dart file from where the '
+        'project keeps the files that share its suffix, the last _word of '
+        'the name (_repository, _page, _bloc): the folder, with each '
+        'feature\'s own written *, as in lib/features/*/data/, and how many '
+        'of those files it holds. Given "feature", the full path in that '
+        'feature. Ask it before you create a file. No folder that holds 3 of '
+        'them or more and two in every three is an error: the layout does '
+        'not say, so do not guess. Writes nothing.',
+    properties: {
+      'name': {
+        'type': 'string',
+        'description': 'The new file\'s name, such as cart_repository.dart.',
+      },
+      'feature': {
+        'type': 'string',
+        'description': 'The feature folder the file is for, from the project '
+            'root, such as lib/features/cart.',
+      },
+    },
+    required: ['name'],
+    writes: false,
+    args: (a) => [
+          '--place=${_string(a, 'name', required: true)}',
+          if (_string(a, 'feature') case final feature?) '--feature=$feature',
         ],
   ),
   'project_map': (
