@@ -156,6 +156,7 @@ Future<void> main(List<String> args) async {
       if (name == 'find') 'find': [],
       if (name == 'affected') 'affected': [],
       if (name == 'map') 'map': null,
+      if (name == 'map') 'features': [],
       'changed': [],
       if (modes.isEmpty) ...{
         'unchanged': 0,
@@ -701,6 +702,8 @@ Future<void> main(List<String> args) async {
       reportRoots: config.reportRoots,
       forbiddenImports: config.forbiddenImports,
       featureDepth: featureDepth,
+      featureNotes: config.featureNotes,
+      sayIssues: sayIssues,
       // - is stdout, as for --moves -: it made a file named - (#277).
       writeTo: writeTo == '-' ? null : writeTo,
       check: exitOnChange,
@@ -2969,19 +2972,8 @@ int _find(
   final fromFile = fromArg == null ? null : _fromFile(currentPath, fromArg);
   if (fromArg != null && fromFile == null) return 1;
 
-  // Only a `part` points at a part file: importing or exporting one does not
-  // compile. So the files that point at it part it.
   final importers = graph.importers;
-  String library(String part) {
-    var file = part;
-    final seen = {file};
-    while (declared[file]?.isPart ?? false) {
-      final owners = [...?importers[file]]..sort();
-      if (owners.isEmpty || !seen.add(owners.first)) break;
-      file = owners.first;
-    }
-    return file;
-  }
+  String library(String part) => _libraryOf(part, declared, importers);
 
   // A part cannot hold an import: it goes in the library the part is of.
   final from = fromFile == null ? null : library(fromFile);
@@ -3065,6 +3057,25 @@ int _find(
   return code;
 }
 
+/// The library [part] belongs to: the file that parts it, up a chain of parts
+/// too, or [part] itself when it is none. Only a `part` points at a part
+/// file, since importing or exporting one does not compile, so the files that
+/// point at it in [importers] part it.
+String _libraryOf(
+  String part,
+  Map<String, ({List<Declaration> declarations, bool isPart})> declared,
+  Map<String, Set<String>> importers,
+) {
+  var file = part;
+  final seen = {file};
+  while (declared[file]?.isPart ?? false) {
+    final owners = [...?importers[file]]..sort();
+    if (owners.isEmpty || !seen.add(owners.first)) break;
+    file = owners.first;
+  }
+  return file;
+}
+
 /// The lines of the project file [path], decoded as [_readGraph] decodes
 /// them, or null when it cannot be read.
 List<String>? _lines(String currentPath, String path) {
@@ -3084,9 +3095,11 @@ const _mapEnd = '<!-- /tidy_imports:map -->';
 /// `--map`: a short Markdown outline of the project, for a person or an agent
 /// starting on it (#138): its packages, entry points, features, most imported
 /// files, `forbidden_imports` rules and the count of `--report`'s findings.
-/// Read from the graph `--report` reads, so the counts agree with it. Printed,
-/// or put between the markers of [writeTo], which [check] only compares.
-/// Returns the exit code.
+/// Read from the graph `--report` reads, so the counts agree with it. Under
+/// each feature, its note from [featureNotes] and its main public names
+/// (#301). Printed, or put between the markers of [writeTo], which [check]
+/// only compares. A note for a feature the map does not show goes to
+/// [sayIssues]. Returns the exit code.
 int _map(
   String currentPath,
   String packageName,
@@ -3097,6 +3110,8 @@ int _map(
   required List<String> reportRoots,
   required List<ForbiddenImport> forbiddenImports,
   required int featureDepth,
+  required Map<String, String> featureNotes,
+  required void Function(List<String> issues) sayIssues,
   required String? writeTo,
   required bool check,
 }) {
@@ -3107,7 +3122,9 @@ int _map(
     _error(_unlistable(currentPath, e));
     return 1;
   }
-  final read = _readGraph(currentPath, packageName, scanned, members);
+  final declared = <String, ({List<Declaration> declarations, bool isPart})>{};
+  final read = _readGraph(currentPath, packageName, scanned, members,
+      declarations: declared);
   if (read == null) return 1;
   final (:graph, :directives, :mains, :packages) = read;
 
@@ -3157,6 +3174,33 @@ int _map(
       scope: directives.keys.where(inScope).toSet(), top: 10);
   String code(String text) => '`$text`';
 
+  final shown = {for (final feature in features) feature.name};
+  sayIssues([
+    for (final folder in featureNotes.keys)
+      if (!shown.contains(folder))
+        'option `feature_notes` has a note for `$folder`, which is no feature '
+            'the map shows at feature_depth $featureDepth. Ignoring it.',
+  ]);
+  final names = _mainNames(graph, declared, featureDepth, inScope);
+  // What each feature holds, after the table: its note, and its main names.
+  final holds = [
+    for (final feature in features)
+      if ((featureNotes[feature.name], names[feature.name])
+          case (final note, final held) when note != null || held != null) ...[
+        '- **${feature.name}**${note == null ? '' : ': $note'}',
+        if (held != null) '  ${held.map(code).join(', ')}',
+      ],
+  ];
+  _json?['features'] = [
+    for (final feature in features)
+      {
+        'name': feature.name,
+        'files': feature.files,
+        'names': names[feature.name] ?? const <String>[],
+        'note': featureNotes[feature.name],
+      },
+  ];
+
   final block = [
     _mapStart,
     '## Project map (tidy_imports)',
@@ -3173,6 +3217,7 @@ int _map(
         '| ${feature.name} | ${feature.files} | '
             '${imports[feature.name]?.join(', ') ?? '—'} | '
             '${feature.instability?.toStringAsFixed(2) ?? '—'} |',
+      if (holds.isNotEmpty) ...['', ...holds],
     ],
     if (mostImported.isNotEmpty) ...[
       '',
@@ -3356,6 +3401,62 @@ int _setupAgent(
     stdout.writeln('${'✔'.green()} Wrote $path');
   }
   return 0;
+}
+
+/// The kinds of declaration `--map` names under a feature: what a reader
+/// looks for first, not its variables.
+const _mapKinds = {
+  'class',
+  'mixin',
+  'enum',
+  'extension',
+  'extension type',
+  'typedef',
+  'function',
+};
+
+/// The main public names of each feature at [depth] that has one, at most 5
+/// (#301): the names of [declared] files in [scope], ranked by how many files
+/// outside the feature import the file that declares them, then by how many
+/// import it at all (a barrel's files rank by their use inside), then by
+/// name. A part's names rank by its library's importers. `main` and names
+/// with a `$`, which generated code writes, are left out.
+Map<String, List<String>> _mainNames(
+  ImportGraph graph,
+  Map<String, ({List<Declaration> declarations, bool isPart})> declared,
+  int depth,
+  bool Function(String file) scope,
+) {
+  final importers = graph.importers;
+  final byFeature = <String, List<(String, int, int)>>{};
+  for (final MapEntry(key: file, value: (:declarations, isPart: _))
+      in declared.entries) {
+    final feature = graph.featureOf(file, depth);
+    if (feature == null || !scope(file)) continue;
+    final users = importers[_libraryOf(file, declared, importers)] ?? const {};
+    final outside =
+        users.where((user) => graph.featureOf(user, depth) != feature).length;
+    for (final declaration in declarations) {
+      final name = declaration.name;
+      if (_mapKinds.contains(declaration.kind) &&
+          name != 'main' &&
+          !name.contains(r'$')) {
+        (byFeature[feature] ??= []).add((name, outside, users.length));
+      }
+    }
+  }
+  return {
+    for (final MapEntry(key: feature, value: candidates) in byFeature.entries)
+      feature: {
+        for (final (name, _, _) in candidates
+          ..sort((a, b) => a.$2 != b.$2
+              ? b.$2.compareTo(a.$2)
+              : a.$3 != b.$3
+                  ? b.$3.compareTo(a.$3)
+                  : a.$1.compareTo(b.$1)))
+          name,
+      }.take(5).toList(),
+  };
 }
 
 /// The `test/` and `integration_test/` folders of the packages in [dirs],
@@ -4864,11 +4965,13 @@ final _tools = <String, _Tool>{
   ),
   'project_map': (
     description: 'A short Markdown map of the project: its packages, entry '
-        'points, features and what each imports, the most imported files, '
+        'points, features with what each imports, its main public names and '
+        'its note from the config, the most imported files, '
         'the forbidden_imports rules and the count of import cycles, dead '
         'files and forbidden imports. Read it before working on an unfamiliar '
         'project. Writes nothing. Returns the JSON document of --map, the '
-        'Markdown under "map".',
+        'Markdown under "map" and each feature\'s names and note under '
+        '"features".',
     properties: {},
     required: [],
     writes: false,

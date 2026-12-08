@@ -185,11 +185,13 @@ Run modes
                                  findings added and those fixed;
                                  --exit-if-changed fails on added ones alone.
       --map                      Print a short Markdown map of the project:
-                                 packages, entry points, features, the most
-                                 imported files, forbidden_imports rules and
-                                 how many cycles, dead files and forbidden
-                                 imports --report finds. For people and AI
-                                 agents new to the code.
+                                 packages, entry points, features with their
+                                 main public names and their feature_notes
+                                 line from the config, the most imported
+                                 files, forbidden_imports rules and how many
+                                 cycles, dead files and forbidden imports
+                                 --report finds. For people and AI agents
+                                 new to the code.
       --write <file>             With --map: put the map between its marker
                                  lines in <file>, or at its end; - prints it.
                                  With --exit-if-changed, exit 1 instead when
