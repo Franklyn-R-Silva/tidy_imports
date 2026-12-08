@@ -243,6 +243,7 @@ void main() {
       '--diff': '--diff shows what --dry-run or --exit-if-changed would change',
       '--format=github': '--format=github marks the files that need sorting',
       '--doctor --dry-run': '--dry-run shows what --doctor --apply would write',
+      '--setup-agent --write -': '--setup-agent --write names the instructions',
     };
     final results =
         await runAll([for (final line in needs.keys) line.split(' ')]);

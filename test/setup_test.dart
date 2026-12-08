@@ -10,11 +10,12 @@ import 'package:tidy_imports/src/setup.dart';
 void main() {
   group('addHook', () {
     test('writes a new settings file with the hook', () {
-      final added = addHook(null)!;
+      final added = addHook(null);
 
       expect(added.relaid, isFalse);
+      expect(added.differs, isNull);
       expect(added.text, endsWith('}\n'));
-      expect(jsonDecode(added.text), {
+      expect(jsonDecode(added.text!), {
         'hooks': {
           'PostToolUse': [
             {
@@ -36,7 +37,7 @@ void main() {
           '  }\n'
           '}';
 
-      final added = addHook(before)!;
+      final added = addHook(before);
 
       expect(added.relaid, isFalse);
       expect(
@@ -47,14 +48,33 @@ void main() {
       expect(added.text, endsWith('}'));
     });
 
-    test('leaves a hook that runs tidy_imports as it is', () {
-      final once = addHook(null)!.text;
+    test('is up to date when the hook is there', () {
+      expect(addHook(addHook(null).text),
+          (text: null, relaid: false, differs: null));
+    });
 
-      expect(addHook(once), isNull);
+    test('leaves another hook that runs tidy_imports, and says so', () {
+      // The hook docs/agents.md gave up to 3.0, before #299.
+      const old =
+          r'''f=$(jq -r '.tool_input.file_path'); case "$f" in *.dart) dart run tidy_imports "$f" ;; esac''';
+      final edited = addHook(jsonEncode({
+        'hooks': {
+          'PostToolUse': [
+            {
+              'matcher': 'Edit|Write',
+              'hooks': [
+                {'type': 'command', 'command': old},
+              ],
+            },
+          ],
+        },
+      }));
+
+      expect(edited.text, isNull);
       expect(
-          addHook('{"hooks": {"PostToolUse": [{"hooks": [{"type": '
-              '"command", "command": "dart run tidy_imports"}]}]}}'),
-          isNull);
+          edited.differs,
+          startsWith(
+              'has a PostToolUse hook that runs tidy_imports, but not '));
     });
 
     test('refuses what is not a settings file', () {
@@ -83,7 +103,7 @@ void main() {
           '\t}\r\n'
           '}\r\n';
 
-      final added = addMcpServer(before)!;
+      final added = addMcpServer(before);
 
       expect(added.relaid, isFalse);
       expect(
@@ -106,24 +126,60 @@ void main() {
     });
 
     test('says when the rest of the file is laid out again', () {
-      final added = addMcpServer('{"mcpServers": {}}\n')!;
+      final added = addMcpServer('{"mcpServers": {}}\n');
 
       expect(added.relaid, isTrue);
-      expect((jsonDecode(added.text) as Map)['mcpServers'],
+      expect((jsonDecode(added.text!) as Map)['mcpServers'],
           contains('tidy_imports'));
     });
 
-    test('leaves a server that runs tidy_imports as it is', () {
-      expect(addMcpServer(addMcpServer(null)!.text), isNull);
+    test('is up to date when a server runs dart run tidy_imports --mcp', () {
+      const upToDate = (text: null, relaid: false, differs: null);
+      expect(addMcpServer(addMcpServer(null).text), upToDate);
+      // Under another name, with the keys `claude mcp add` writes.
       expect(
-          addMcpServer('{"mcpServers": {"imports": {"command": "dart", '
-              '"args": ["run", "tidy_imports", "--mcp"]}}}'),
-          isNull);
+          addMcpServer('{"mcpServers": {"imports": {"type": "stdio", '
+              '"command": "dart", "args": ["run", "tidy_imports", "--mcp"], '
+              '"env": {}}}}'),
+          upToDate);
+    });
+
+    test('leaves another server that runs tidy_imports, and says so', () {
+      final edited = addMcpServer('{"mcpServers": {"tidy_imports": '
+          '{"command": "dart", "args": ["pub", "global", "run", '
+          '"tidy_imports", "--mcp"]}}}');
+
+      expect(edited.text, isNull);
+      expect(edited.differs, startsWith('has an MCP server that runs '));
     });
 
     test('refuses an mcpServers that is not an object', () {
       expect(() => addMcpServer('{"mcpServers": []}'),
           throwsA(isA<FormatException>()));
+    });
+  });
+
+  group('putInstructions', () {
+    final block = '$agentStart\n$agentInstructions$agentEnd';
+
+    test('writes the block, then replaces only the block', () {
+      expect(putInstructions(null).text, '$block\n');
+      expect(putInstructions('# Notes\n').text, '# Notes\n\n$block\n');
+      expect(putInstructions('top\n$agentStart\nold\n$agentEnd\nend\n').text,
+          'top\n$block\nend\n');
+      expect(putInstructions('$block\n'),
+          (text: null, relaid: false, differs: null));
+    });
+
+    test('leaves a block pasted by hand, and says so', () {
+      final pasted = '# Notes\n\n$agentInstructions';
+
+      for (final before in [pasted, '$pasted\n$block\n']) {
+        final edited = putInstructions(before);
+        expect(edited.text, isNull, reason: before);
+        expect(edited.differs,
+            startsWith('has a "## Dart imports (tidy_imports)" section '));
+      }
     });
   });
 

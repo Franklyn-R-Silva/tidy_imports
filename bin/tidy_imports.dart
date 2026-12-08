@@ -271,6 +271,12 @@ Future<void> main(List<String> args) async {
         '--write <file>.');
     exit(1);
   }
+  // Unlike --map's, its block is not the only thing it would print.
+  if (argResults['setup-agent'] == true && writeTo == '-') {
+    _error('--setup-agent --write names the instructions file to write, so '
+        'it takes no -. Without --apply, it prints what it would write.');
+    exit(1);
+  }
 
   final currentPath = Directory.current.path;
 
@@ -2978,12 +2984,6 @@ int _setupAgent(
   required bool check,
 }) {
   final instructions = writeTo ?? 'AGENTS.md';
-  ({String text, bool relaid})? putInstructions(String? before) {
-    final after = putBlock(before ?? '',
-        '$agentStart\n$agentInstructions$agentEnd', agentStart, agentEnd);
-    return after == before ? null : (text: after, relaid: false);
-  }
-
   final edits = [
     (instructions, putInstructions),
     ('.claude/settings.json', addHook),
@@ -3014,26 +3014,34 @@ int _setupAgent(
       _error('could not read $path: ${e.osError?.message ?? e.message}');
       return 1;
     }
-    final ({String text, bool relaid})? after;
+    final Edit edited;
     try {
-      after = edit(before);
+      edited = edit(before);
     } on FormatException catch (e) {
       _error('$path ${e.message}. Fix it by hand; nothing was written.');
       return 1;
     }
-    if (after == null) {
+    final (:text, :relaid, :differs) = edited;
+    // A block pasted by hand is not one --exit-if-changed can vouch for.
+    if (name == instructions && (text != null || differs != null)) {
+      stale = true;
+    }
+    if (differs != null) {
+      _warn('$path $differs.');
+      continue;
+    }
+    if (text == null) {
       stdout.writeln('${'✔'.green()} $path is up to date');
       continue;
     }
-    if (after.relaid) {
+    if (relaid) {
       _warn('$path is laid out otherwise than tidy_imports writes JSON, so '
           'adding the entry lays out the rest of it again too.');
     }
-    stale = stale || name == instructions;
-    final diff = unifiedDiff(before ?? '', after.text, path);
+    final diff = unifiedDiff(before ?? '', text, path);
     _add('changed', {'path': path, 'diff': diff});
     if (!write) stdout.write('Would write $path:\n$diff');
-    writes.add((path, file, after.text));
+    writes.add((path, file, text));
   }
 
   // What the check found, not what went wrong: not in the JSON errors.

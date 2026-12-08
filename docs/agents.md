@@ -35,8 +35,12 @@ It writes, from the folder that holds `pubspec.yaml`:
 - the [MCP server](#as-mcp-tools) into `.mcp.json`, Claude Code's project
   file.
 
-Each one goes beside what the file already holds. A hook or a server that
-runs tidy_imports already is left as it is, so a second run changes nothing.
+Each one goes beside what the file already holds, and a second run changes
+nothing. A hook or a server that runs tidy_imports another way, such as the
+hook this page gave up to 3.0, is left as it is with a warning: delete it and
+run again for the current one. So is a block pasted by hand, with no marker
+lines: delete it, or put `<!-- tidy_imports:agent -->` and
+`<!-- /tidy_imports:agent -->` around it, and run again.
 A JSON file keeps its indent and line ending; when the rest of it would be
 laid out another way too, such as a file written on one line, a warning says
 so, and the diff shows it. A file that does not parse, or one outside the

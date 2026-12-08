@@ -5794,6 +5794,51 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
       expect(result.stdout, contains('.mcp.json is up to date'));
     });
 
+    test('leaves the hook and the block 3.0 had people paste, and says so', () {
+      // No marker lines, and the hook from before #299.
+      const pasted = '# Agents\n\n## Dart imports (tidy_imports)\n\n'
+          '- After editing Dart files, run `dart run tidy_imports <files>`.\n';
+      at('AGENTS.md').writeAsStringSync(pasted);
+      final settings = jsonEncode({
+        'hooks': {
+          'PostToolUse': [
+            {
+              'matcher': 'Edit|Write',
+              'hooks': [
+                {
+                  'type': 'command',
+                  'command':
+                      r'''f=$(jq -r '.tool_input.file_path'); case "$f" in *.dart) dart run tidy_imports "$f" ;; esac''',
+                },
+              ],
+            },
+          ],
+        },
+      });
+      at('.claude/settings.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(settings);
+
+      final result = run(['--setup-agent', '--apply']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stderr,
+          contains('Warning: AGENTS.md has a "## Dart imports (tidy_imports)" '
+              'section outside the'));
+      expect(
+          result.stderr,
+          contains('Warning: .claude/settings.json has a PostToolUse hook '
+              'that runs tidy_imports, but not the one --setup-agent writes, '
+              'so it was left as it is.'));
+      expect(result.stdout, isNot(contains('up to date')));
+      expect(result.stdout, contains('Wrote .mcp.json'));
+      expect(at('AGENTS.md').readAsStringSync(), pasted);
+      expect(at('.claude/settings.json').readAsStringSync(), settings);
+      // The block it cannot vouch for fails the check.
+      expect(run(['--setup-agent', '--exit-if-changed']).exitCode, 1);
+    });
+
     test('--dry-run writes nothing, and the JSON holds each diff', () {
       final result =
           run(['--setup-agent', '--apply', '--dry-run', '--format=json']);

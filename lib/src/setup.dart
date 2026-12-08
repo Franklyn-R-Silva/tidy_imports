@@ -29,6 +29,10 @@ const agentInstructions = '''
 - To write an import of a project file, run
   `dart run tidy_imports --where <file> --from <the file you are editing>` and
   use the line it prints.
+- To find where a class, function or other top-level name is declared, and
+  the import that reaches it, run
+  `dart run tidy_imports --find <Name> --from <the file you are editing>`.
+  Do not grep for it.
 - Before deleting a Dart file, run `dart run tidy_imports --report`. Delete it
   only if it is listed under the files no entry point reaches.
 - `dart run tidy_imports --exit-if-changed` must pass before you finish.
@@ -67,11 +71,41 @@ String putBlock(String before, String block, String start, String end) {
           : '$before${before.endsWith('\n') ? '' : nl}$nl$text$nl';
 }
 
+/// What `--setup-agent` makes of a file: the [text] to write, or null when it
+/// leaves the file as it is; whether that text lays out the rest of the file
+/// again too ([relaid]: a one-line JSON file, a `1e3`); and, for a file left
+/// as it is that is not up to date, what in it [differs].
+typedef Edit = ({String? text, bool relaid, String? differs});
+
+/// [before], the text of the instructions file or null when there is none,
+/// with [agentInstructions] between the [agentStart] and [agentEnd] lines.
+/// A block pasted by hand, with no marker lines, is left as it is: a second
+/// one beside it would have the agent read both. Throws a [FormatException]
+/// when the file has one of the marker lines without the other.
+Edit putInstructions(String? before) {
+  final after = putBlock(before ?? '',
+      '$agentStart\n$agentInstructions$agentEnd', agentStart, agentEnd);
+  final heading =
+      RegExp(r'^## Dart imports \(tidy_imports\)\r?$', multiLine: true);
+  if (heading.allMatches(after).length > 1) {
+    return (
+      text: null,
+      relaid: false,
+      differs: 'has a "## Dart imports (tidy_imports)" section outside the '
+          '$agentStart and $agentEnd lines, pasted by hand, so it was left as '
+          'it is. Delete that section, or put the two lines around it, and '
+          'run again',
+    );
+  }
+  return (text: after == before ? null : after, relaid: false, differs: null);
+}
+
 /// [before], the text of a Claude Code `.claude/settings.json` or null when
-/// there is none, with [sortHook] added to its `PostToolUse` hooks. Null when
-/// one of them runs tidy_imports already: that one is left as it is.
-({String text, bool relaid})? addHook(String? before) =>
-    _editJson(before, (root) {
+/// there is none, with [sortHook] added to its `PostToolUse` hooks, unless it
+/// is there already. Another hook that runs tidy_imports, such as the one
+/// docs/agents.md gave before #299, is left as it is, and [Edit.differs] says
+/// so.
+Edit addHook(String? before) => _editJson(before, 'a PostToolUse hook', (root) {
       final hooks = root['hooks'] ??= <String, Object?>{};
       if (hooks is! Map<String, Object?>) {
         throw const FormatException('has a "hooks" that is not an object');
@@ -81,7 +115,9 @@ String putBlock(String before, String block, String start, String end) {
         throw const FormatException(
             'has a "hooks.PostToolUse" that is not a list');
       }
-      if (jsonEncode(post).contains('tidy_imports')) return false;
+      // A JSON string equal to the hook, quotes included.
+      if (jsonEncode(post).contains(jsonEncode(sortHook))) return false;
+      if (jsonEncode(post).contains('tidy_imports')) return null;
       post.add({
         'matcher': 'Edit|Write',
         'hooks': [
@@ -92,15 +128,21 @@ String putBlock(String before, String block, String start, String end) {
     });
 
 /// [before], the text of a `.mcp.json` or null when there is none, with an
-/// MCP server for tidy_imports in its `mcpServers`. Null when a server there
-/// runs tidy_imports already: that one is left as it is.
-({String text, bool relaid})? addMcpServer(String? before) =>
-    _editJson(before, (root) {
+/// MCP server for tidy_imports in its `mcpServers`, unless one runs
+/// `dart run tidy_imports --mcp` already, whatever its name and other keys.
+/// Another server that runs tidy_imports is left as it is, and
+/// [Edit.differs] says so.
+Edit addMcpServer(String? before) => _editJson(before, 'an MCP server', (root) {
       final servers = root['mcpServers'] ??= <String, Object?>{};
       if (servers is! Map<String, Object?>) {
         throw const FormatException('has a "mcpServers" that is not an object');
       }
-      if (jsonEncode(servers).contains('tidy_imports')) return false;
+      bool current(Object? server) =>
+          server is Map &&
+          server['command'] == 'dart' &&
+          jsonEncode(server['args']) == '["run","tidy_imports","--mcp"]';
+      if (servers.values.any(current)) return false;
+      if (jsonEncode(servers).contains('tidy_imports')) return null;
       servers['tidy_imports'] = {
         'command': 'dart',
         'args': ['run', 'tidy_imports', '--mcp'],
@@ -108,13 +150,14 @@ String putBlock(String before, String block, String start, String end) {
       return true;
     });
 
-/// [before], a JSON object or null for a new file, as [add] changes it, or
-/// null when [add] has nothing to add. Written back in the file's indent,
-/// line ending and final line break; `relaid` says that the rest of the file
-/// changes too, being laid out another way (a one-line file, a `1e3`).
-({String text, bool relaid})? _editJson(
+/// [before], a JSON object or null for a new file, as [add] changes it. [add]
+/// returns true when it added the entry, false when the entry is there
+/// already, and null when [what] that runs tidy_imports is there, but another
+/// one. Written back in the file's indent, line ending and final line break.
+Edit _editJson(
   String? before,
-  bool Function(Map<String, Object?> root) add,
+  String what,
+  bool? Function(Map<String, Object?> root) add,
 ) {
   final Object? root;
   try {
@@ -133,6 +176,15 @@ String putBlock(String before, String block, String start, String end) {
       '${JsonEncoder.withIndent(indent).convert(root).replaceAll('\n', nl)}$last';
 
   final kept = before == null || encode() == before;
-  if (!add(root)) return null;
-  return (text: encode(), relaid: !kept);
+  return switch (add(root)) {
+    true => (text: encode(), relaid: !kept, differs: null),
+    false => (text: null, relaid: false, differs: null),
+    null => (
+        text: null,
+        relaid: false,
+        differs: 'has $what that runs tidy_imports, but not the one '
+            '--setup-agent writes, so it was left as it is. Delete it and run '
+            'again to add the current one',
+      ),
+  };
 }
