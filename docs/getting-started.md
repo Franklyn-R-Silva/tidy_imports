@@ -67,8 +67,9 @@ Write patterns with **forward slashes on every platform**, Windows included —
 paths are normalised before matching. An argument that names an existing file
 is the exception: it matches that file alone, whichever separator it is
 written with, so an editor or a git hook can hand over the path as it is. With
-no pattern, the whole project is sorted. To leave files out permanently, use
-[`ignored_files`](configuration.md#the-configuration-block).
+no pattern, the whole project is sorted. An empty one (`""`, a script's unset
+variable) would match every file, so it is an error. To leave files out
+permanently, use [`ignored_files`](configuration.md#the-configuration-block).
 
 ### Directories scanned
 
