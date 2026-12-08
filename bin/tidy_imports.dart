@@ -13,6 +13,7 @@ import 'package:yaml/yaml.dart';
 import 'package:tidy_imports/src/args.dart' as local_args;
 import 'package:tidy_imports/src/config.dart';
 import 'package:tidy_imports/src/config_edit.dart';
+import 'package:tidy_imports/src/declarations.dart';
 import 'package:tidy_imports/src/dependencies.dart';
 import 'package:tidy_imports/src/diff.dart';
 import 'package:tidy_imports/src/doctor.dart';
@@ -80,6 +81,7 @@ Future<void> main(List<String> args) async {
     ..addOption('depth', valueHelp: 'n|all')
     ..addOption('where', valueHelp: 'uri-or-path')
     ..addOption('from', valueHelp: 'file')
+    ..addFlag('find', negatable: false)
     ..addFlag('affected', negatable: false)
     ..addOption('since', valueHelp: 'git-ref')
     ..addFlag('map', negatable: false)
@@ -148,6 +150,7 @@ Future<void> main(List<String> args) async {
       if (name == 'move') 'moved': [],
       if (name == 'deps') 'deps': [],
       if (name == 'where') 'where': null,
+      if (name == 'find') 'find': [],
       if (name == 'affected') 'affected': [],
       if (name == 'map') 'map': null,
       'changed': [],
@@ -232,6 +235,11 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
   final where = argResults['where'] as String?;
+  final find = argResults['find'] == true;
+  if (find && argResults.rest.isEmpty) {
+    _error('--find takes the names to look up: --find UserRepository.');
+    exit(1);
+  }
   // --affected's files are the positional paths, or git's under --since.
   final affected = argResults['affected'] == true;
   final since = argResults['since'] as String?;
@@ -471,7 +479,7 @@ Future<void> main(List<String> args) async {
   final Map<String, File> dartFiles;
   try {
     members = _workspaceMembers(currentPath, pubspecYaml['workspace']);
-    if (report || deps || where != null || affected || map) {
+    if (report || deps || where != null || find || affected || map) {
       // A graph mode reads the project its own way (_importers), and threw
       // the sorter's walk away. A bad pattern still stops it here.
       files.compilePatterns(config.includeFiles, 'include_files entry');
@@ -593,7 +601,7 @@ Future<void> main(List<String> args) async {
     ));
   }
 
-  if (where != null) {
+  if (where != null || find) {
     // The directive's form: the typed flag, else the config, else (null) what
     // the project already writes. A config with both gets neither, and two
     // typed flags have been refused by now, so both on means one was typed.
@@ -618,19 +626,30 @@ Future<void> main(List<String> args) async {
     final form = own ?? config;
     final relativeImports = resolve('relative-imports', form.relativeImports);
     final packageImports = resolve('package-imports', form.packageImports);
-    exit(_where(
-      currentPath,
-      packageName,
-      where,
-      fromArg,
-      includeFiles: config.includeFiles,
-      members: members,
-      package: relativeImports && packageImports
-          ? argResults.wasParsed('package-imports')
-          : packageImports
-              ? true
-              : (relativeImports ? false : null),
-    ));
+    final package = relativeImports && packageImports
+        ? argResults.wasParsed('package-imports')
+        : packageImports
+            ? true
+            : (relativeImports ? false : null);
+    exit(where != null
+        ? _where(
+            currentPath,
+            packageName,
+            where,
+            fromArg,
+            includeFiles: config.includeFiles,
+            members: members,
+            package: package,
+          )
+        : _find(
+            currentPath,
+            packageName,
+            argResults.rest,
+            fromArg,
+            includeFiles: config.includeFiles,
+            members: members,
+            package: package,
+          ));
   }
 
   if (affected) {
@@ -1257,6 +1276,14 @@ const _modes = <_Mode>[
     files: false,
     formats: {'text', 'json'},
     // The two that choose the form of the directive it writes.
+    takes: {..._configOptions, 'relative-imports', 'package-imports', 'from'},
+  ),
+  (
+    flag: 'find',
+    does: 'looks up where names are declared',
+    json: 'find',
+    files: true,
+    formats: {'text', 'json'},
     takes: {..._configOptions, 'relative-imports', 'package-imports', 'from'},
   ),
   (
@@ -2245,7 +2272,8 @@ void _printMetrics(
 /// files that declare a `main()` and the sub-packages, as directory -> name.
 /// Null, once every file it could not read is said, when one could not be
 /// read: a graph missing a node is missing every edge that left it.
-/// [apps] is what [_subPackages] takes.
+/// [apps] is what [_subPackages] takes. [declarations], when given, gets what
+/// each file declares at its top level, read in the same pass (#296).
 ({
   ImportGraph graph,
   Map<String, List<String>> directives,
@@ -2257,6 +2285,7 @@ void _printMetrics(
   Map<String, File> scanned,
   List<String> members, {
   bool apps = false,
+  Map<String, ({List<Declaration> declarations, bool isPart})>? declarations,
 }) {
   final directives = <String, List<String>>{};
   final mains = <String>{};
@@ -2276,6 +2305,7 @@ void _printMetrics(
     }
     directives[path] = sort.directiveUris(lines);
     if (sort.declaresMain(lines)) mains.add(path);
+    declarations?[path] = topLevelDeclarations(lines);
   }
 
   if (unreadable.isNotEmpty) {
@@ -2444,24 +2474,8 @@ int _where(
   if (read == null) return 1;
   final (:graph, :directives, mains: _, :packages) = read;
 
-  final from = fromArg == null
-      ? null
-      : files.projectRelative(currentPath, fromArg, mustExist: false);
-  if (fromArg != null && from == null) {
-    _error('--from takes a file inside the project, and $fromArg is '
-        'outside it.');
-    return 1;
-  }
-  // Read as a file, a folder's last name stood for a file in the folder
-  // above, and the directive was wrong in every file of it (#247).
-  if (from != null &&
-      (RegExp(r'[/\\]$').hasMatch(fromArg!) ||
-          FileSystemEntity.isDirectorySync('$currentPath/$from'))) {
-    _error('--from takes a file, and $fromArg is a folder. Name the file the '
-        'directive goes in; a new one works too '
-        '(${from.isEmpty ? '' : '$from/'}new.dart).');
-    return 1;
-  }
+  final from = fromArg == null ? null : _fromFile(currentPath, fromArg);
+  if (fromArg != null && from == null) return 1;
 
   final asPath = query.startsWith('package:')
       ? null
@@ -2495,53 +2509,21 @@ int _where(
     return 1;
   }
 
-  final dir = packages.keys.fold(
-    '',
-    (found, d) => d.length > found.length && path.startsWith('$d/') ? d : found,
-  );
-  final name = graph.packages[dir]!;
-  final lib = libraryRoot(path, graph.packages);
-  final uri =
-      lib == null ? null : 'package:$name/${path.substring(lib.length)}';
+  final (:dir, :name, :uri) = _packageOf(path, graph);
 
   // --from was ignored for a package: URI (#265).
   String? directive;
   if (from != null) {
-    // The form the project writes between these two folders, or else
-    // between any two files of one lib/; relative on a tie, as Effective Dart
-    // prefers. It only decides where both forms reach the file.
-    String folder(String file) => file.substring(0, file.lastIndexOf('/') + 1);
-    int lean(bool Function(String file, String target) counts) {
-      var lean = 0;
-      for (final MapEntry(key: file, value: uris) in directives.entries) {
-        final own = libraryRoot(file, graph.packages);
-        for (final written in uris) {
-          final target = resolveUri(written,
-              from: file, packageName: packageName, packages: packages);
-          if (own == null ||
-              target == null ||
-              libraryRoot(target, graph.packages) != own ||
-              !counts(file, target)) {
-            continue;
-          }
-          lean += written.startsWith('package:') ? 1 : -1;
-        }
-      }
-      return lean;
-    }
-
-    final here = lean((file, target) =>
-        folder(file) == folder(from) && folder(target) == folder(path));
-    final written = sort.importUri(from, path,
+    directive = _importLine(from, path,
+        directives: directives,
+        graph: graph,
         packageName: packageName,
-        packages: packages,
-        package: package ?? (here != 0 ? here : lean((_, __) => true)) > 0);
-    if (written == null) {
+        package: package);
+    if (directive == null) {
       _error('$path is outside every lib/, so no import in $from, under '
           'lib/, reaches it: Dart stops a relative path at lib/.');
       return 1;
     }
-    directive = "import '$written';";
   }
 
   _json?['where'] = {
@@ -2559,6 +2541,220 @@ int _where(
     _ => '${uri ?? '$path has no package: URI, being outside lib/'}  $about',
   });
   return 0;
+}
+
+/// [fromArg], the file `--from` names, as a path from the project root; null
+/// once an error says why it names none: it is outside the project, or a
+/// folder.
+String? _fromFile(String currentPath, String fromArg) {
+  final from = files.projectRelative(currentPath, fromArg, mustExist: false);
+  if (from == null) {
+    _error('--from takes a file inside the project, and $fromArg is '
+        'outside it.');
+    return null;
+  }
+  // Read as a file, a folder's last name stood for a file in the folder
+  // above, and the directive was wrong in every file of it (#247).
+  if (RegExp(r'[/\\]$').hasMatch(fromArg) ||
+      FileSystemEntity.isDirectorySync('$currentPath/$from')) {
+    _error('--from takes a file, and $fromArg is a folder. Name the file the '
+        'directive goes in; a new one works too '
+        '(${from.isEmpty ? '' : '$from/'}new.dart).');
+    return null;
+  }
+  return from;
+}
+
+/// The package the project file [path] is in, by its directory in [graph]
+/// ('' for the root) and its name, and the `package:` URI of [path], null
+/// outside every `lib/`.
+({String dir, String name, String? uri}) _packageOf(
+    String path, ImportGraph graph) {
+  final dir = graph.packages.keys.fold(
+    '',
+    (found, d) => d.length > found.length && path.startsWith('$d/') ? d : found,
+  );
+  final name = graph.packages[dir]!;
+  final lib = libraryRoot(path, graph.packages);
+  return (
+    dir: dir,
+    name: name,
+    uri: lib == null ? null : 'package:$name/${path.substring(lib.length)}',
+  );
+}
+
+/// The import line [from] needs to reach [path], both project files read
+/// into [directives] and [graph]: in the form [package] asks for, or, when it
+/// is null, the form the project writes between these two folders, or else
+/// between any two files of one `lib/`; relative on a tie, as Effective Dart
+/// prefers. That form only decides where both reach the file. Null from a
+/// file under `lib/` to one outside every `lib/`, which no URI reaches.
+String? _importLine(
+  String from,
+  String path, {
+  required Map<String, List<String>> directives,
+  required ImportGraph graph,
+  required String packageName,
+  required bool? package,
+}) {
+  String folder(String file) => file.substring(0, file.lastIndexOf('/') + 1);
+  int lean(bool Function(String file, String target) counts) {
+    var lean = 0;
+    for (final MapEntry(key: file, value: uris) in directives.entries) {
+      final own = libraryRoot(file, graph.packages);
+      for (final written in uris) {
+        final target = resolveUri(written,
+            from: file, packageName: packageName, packages: graph.packages);
+        if (own == null ||
+            target == null ||
+            libraryRoot(target, graph.packages) != own ||
+            !counts(file, target)) {
+          continue;
+        }
+        lean += written.startsWith('package:') ? 1 : -1;
+      }
+    }
+    return lean;
+  }
+
+  final here = lean((file, target) =>
+      folder(file) == folder(from) && folder(target) == folder(path));
+  final written = sort.importUri(from, path,
+      packageName: packageName,
+      packages: graph.packages,
+      package: package ?? (here != 0 ? here : lean((_, __) => true)) > 0);
+  return written == null ? null : "import '$written';";
+}
+
+/// `--find` (#296): the project files that declare each of [names] at their
+/// top level, a part's names under the library that owns it, which is the
+/// file to import. Each with its kind, line and `package:` URI, the project
+/// files that export it (its barrels), and with [fromArg] the import line
+/// that file needs, as `--where --from` gives it, in the form [package] asks
+/// for. Every match when there are several. Returns the exit code: 1 when a
+/// name is declared nowhere.
+int _find(
+  String currentPath,
+  String packageName,
+  List<String> names,
+  String? fromArg, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required bool? package,
+}) {
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  final declared = <String, ({List<Declaration> declarations, bool isPart})>{};
+  final read = _readGraph(currentPath, packageName, scanned, members,
+      apps: true, declarations: declared);
+  if (read == null) return 1;
+  final (:graph, :directives, mains: _, packages: _) = read;
+
+  final from = fromArg == null ? null : _fromFile(currentPath, fromArg);
+  if (fromArg != null && from == null) return 1;
+
+  // Only a `part` points at a part file: importing or exporting one does not
+  // compile. So the files that point at it part it.
+  final importers = graph.importers;
+  String library(String part) {
+    var file = part;
+    final seen = {file};
+    while (declared[file]?.isPart ?? false) {
+      final owners = [...?importers[file]]..sort();
+      if (owners.isEmpty || !seen.add(owners.first)) break;
+      file = owners.first;
+    }
+    return file;
+  }
+
+  // The barrels of [file] that pass [name] on. Only the files that point at
+  // it are read again, not the project.
+  List<String> exporters(String file, String name) => [
+        for (final other in [...?importers[file]]..sort())
+          if (_lines(currentPath, other) case final lines?
+              when sort.exportUris(lines, name).any((uri) =>
+                  resolveUri(uri,
+                      from: other,
+                      packageName: packageName,
+                      packages: graph.packages) ==
+                  file))
+            other,
+      ];
+
+  var code = 0;
+  var printed = 0;
+  for (final name in {...names}) {
+    final found = [
+      for (final MapEntry(key: file, value: (:declarations, isPart: _))
+          in declared.entries)
+        for (final declaration in declarations)
+          if (declaration.name == name) (file, declaration),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    if (found.isEmpty) {
+      _error(name.startsWith('_')
+          ? '$name is private, and --find reads public names only.'
+          : 'no project file declares $name at its top level.');
+      code = 1;
+      continue;
+    }
+    for (final (file, declaration) in found) {
+      final path = library(file);
+      final at = _packageOf(path, graph);
+      final exportedBy = exporters(path, name);
+      final directive = from == null || from == path
+          ? null
+          : _importLine(from, path,
+              directives: directives,
+              graph: graph,
+              packageName: packageName,
+              package: package);
+      _add('find', {
+        'name': name,
+        'kind': declaration.kind,
+        'path': path,
+        'declaredIn': file,
+        'line': declaration.line,
+        'uri': at.uri,
+        'package': at.name,
+        'member': at.dir.isEmpty ? null : at.dir,
+        'exportedBy': exportedBy,
+        'directive': directive,
+      });
+
+      if (printed++ > 0) stdout.writeln();
+      stdout.writeln('$name  ${declaration.kind}  $file:${declaration.line}');
+      if (file != path) stdout.writeln('  part of $path');
+      if (at.uri != null) stdout.writeln('  ${at.uri}');
+      for (final barrel in exportedBy) {
+        stdout.writeln('  exported by $barrel');
+      }
+      if (from == null) continue;
+      stdout.writeln(switch (directive) {
+        final line? => '  import for $from:\n    $line',
+        _ when from == path => '  $from declares it: no import needed',
+        _ => '  no import in $from, under lib/, reaches it: Dart stops a '
+            'relative path at lib/',
+      });
+    }
+  }
+  return code;
+}
+
+/// The lines of the project file [path], decoded as [_readGraph] decodes
+/// them, or null when it cannot be read.
+List<String>? _lines(String currentPath, String path) {
+  try {
+    return const LineSplitter().convert(utf8.decode(
+        File('$currentPath/$path').readAsBytesSync(),
+        allowMalformed: true));
+  } on FileSystemException {
+    return null;
+  }
 }
 
 /// The lines around the block `--map --write` owns in a file (#138).
@@ -4051,6 +4247,37 @@ final _tools = <String, _Tool>{
     args: (a) => [
           '--where=${_string(a, 'query', required: true)}',
           if (_string(a, 'from') case final from?) '--from=$from',
+        ],
+  ),
+  'find_name': (
+    description: 'Find the project files that declare a public top-level '
+        'name: a class, mixin, enum, extension, extension type, typedef, '
+        'function, getter or variable. Each match has its kind, file, line '
+        'and package: URI, the project files that export it, and given '
+        '"from", the import line "from" needs to use it, relative or '
+        'package: as the project writes them. Use it instead of grep before '
+        'you import a name. A part\'s names are its library\'s. A name '
+        'declared nowhere is an error. Writes nothing.',
+    properties: {
+      'names': {
+        'type': 'array',
+        'items': {'type': 'string'},
+        'minItems': 1,
+        'description': 'The names to look up, such as UserRepository.',
+      },
+      'from': {
+        'type': 'string',
+        'description': 'The Dart file the import goes in, from the project '
+            'root.',
+      },
+    },
+    required: ['names'],
+    writes: false,
+    args: (a) => [
+          '--find',
+          if (_string(a, 'from') case final from?) '--from=$from',
+          '--',
+          ..._strings(a, 'names'),
         ],
   ),
   'project_map': (

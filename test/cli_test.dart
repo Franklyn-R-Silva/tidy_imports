@@ -3184,6 +3184,7 @@ ignored_files:
         'import_report',
         'file_deps',
         'where',
+        'find_name',
         'project_map',
         'affected_tests',
         'move_files',
@@ -3363,6 +3364,35 @@ ignored_files:
         -32600, -32600, -32600, null, //
       ]);
       expect([for (final a in answers) a['id']], [null, null, null, 2]);
+    });
+
+    test('find_name answers with --find\'s document (#296)', () async {
+      final [found, nowhere] = await session([
+        call(1, 'find_name', {
+          'names': ['main'],
+          'from': 'test/z_test.dart',
+        }),
+        call(2, 'find_name', {
+          'names': ['Nowhere']
+        }),
+      ]);
+
+      expect((found['result'] as Map)['isError'], false);
+      expect((document(found)['find'] as List).single, {
+        'name': 'main',
+        'kind': 'function',
+        'path': 'lib/main.dart',
+        'declaredIn': 'lib/main.dart',
+        'line': 4,
+        'uri': 'package:demo/main.dart',
+        'package': 'demo',
+        'member': null,
+        'exportedBy': [],
+        'directive': "import 'package:demo/main.dart';",
+      });
+      expect((nowhere['result'] as Map)['isError'], true);
+      expect(document(nowhere)['errors'],
+          ['no project file declares Nowhere at its top level.']);
     });
 
     test('--mcp takes no other option', () {
@@ -4397,6 +4427,174 @@ tidy_imports:
         expect(result.exitCode, 1);
         expect(result.stdout, isEmpty);
         expect(result.stderr, contains(error));
+      });
+    }
+  });
+
+  group('--find (#296)', () {
+    void write(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    // A workspace member, a part, a barrel that shows one name, and a name
+    // declared twice, in comments and strings too.
+    setUp(() {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\nworkspace:\n  - packages/core\n');
+      write('packages/core/pubspec.yaml', 'name: shop_core\n');
+      write('packages/core/lib/src/cart.dart',
+          '/// Not a class User {}.\nsealed class Cart {}\n');
+      write(
+          'lib/features/auth/data/user_repository.dart',
+          "part 'user_repository.g.dart';\n"
+              '\n'
+              '// class UserDto {}\n'
+              'abstract class UserRepository {}\n');
+      write('lib/features/auth/data/user_repository.g.dart',
+          "part of 'user_repository.dart';\n\nclass UserDto {}\n");
+      write('lib/features/auth/auth.dart',
+          "export 'data/user_repository.dart' show UserRepository;\n");
+      write('lib/features/home/home_page.dart',
+          "import '../auth/auth.dart';\n\nconst title = 'class User {}';\n");
+      write('lib/core/user.dart', 'class User {}\n');
+      write('lib/legacy/user.dart', 'typedef User = Object;\n');
+    });
+
+    test('gives the file, the line, the barrel and the import to paste', () {
+      List<String> find([List<String> more = const []]) => [
+            '--find',
+            'UserRepository',
+            '--from',
+            'lib/features/home/home_page.dart',
+            ...more,
+          ];
+
+      final result = run(find());
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, '''
+UserRepository  class  lib/features/auth/data/user_repository.dart:4
+  package:demo/features/auth/data/user_repository.dart
+  exported by lib/features/auth/auth.dart
+  import for lib/features/home/home_page.dart:
+    import '../auth/data/user_repository.dart';
+''');
+      // In the form --where --from gives, which a typed flag decides.
+      expect(
+          run(find(['--package-imports'])).stdout,
+          contains("    import 'package:demo/features/auth/data/"
+              "user_repository.dart';\n"));
+    });
+
+    test(
+        'a part\'s name is its library\'s, and a barrel that shows another '
+        'is none', () {
+      final result = run(['--find', 'UserDto']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, '''
+UserDto  class  lib/features/auth/data/user_repository.g.dart:3
+  part of lib/features/auth/data/user_repository.dart
+  package:demo/features/auth/data/user_repository.dart
+''');
+    });
+
+    test('a name declared twice gives both, and none in a comment or string',
+        () {
+      final result = run(['--find', 'User']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, '''
+User  class  lib/core/user.dart:1
+  package:demo/core/user.dart
+
+User  typedef  lib/legacy/user.dart:1
+  package:demo/legacy/user.dart
+''');
+    });
+
+    test('from the file that declares it, no import is needed', () {
+      final result = run(['--find', 'User', '--from', 'lib/core/user.dart']);
+
+      expect(result.stdout,
+          contains('  lib/core/user.dart declares it: no import needed\n'));
+    });
+
+    test('answers in the --format=json envelope, a member\'s names too', () {
+      final result = run([
+        '--find',
+        'Cart',
+        'UserDto',
+        '--from',
+        'lib/core/user.dart',
+        '--format=json',
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect(json['mode'], 'find');
+      expect(json['changed'], isEmpty);
+      expect(json['find'], [
+        {
+          'name': 'Cart',
+          'kind': 'class',
+          'path': 'packages/core/lib/src/cart.dart',
+          'declaredIn': 'packages/core/lib/src/cart.dart',
+          'line': 2,
+          'uri': 'package:shop_core/src/cart.dart',
+          'package': 'shop_core',
+          'member': 'packages/core',
+          'exportedBy': [],
+          'directive': "import 'package:shop_core/src/cart.dart';",
+        },
+        {
+          'name': 'UserDto',
+          'kind': 'class',
+          'path': 'lib/features/auth/data/user_repository.dart',
+          'declaredIn': 'lib/features/auth/data/user_repository.g.dart',
+          'line': 3,
+          'uri': 'package:demo/features/auth/data/user_repository.dart',
+          'package': 'demo',
+          'member': null,
+          'exportedBy': [],
+          'directive': "import '../features/auth/data/user_repository.dart';",
+        },
+      ]);
+    });
+
+    test('a name declared nowhere is one line, and exit 1', () {
+      final result = run(['--find', 'User', 'Nowhere']);
+
+      expect(result.exitCode, 1);
+      expect(result.stdout, startsWith('User  class  lib/core/user.dart:1\n'));
+      expect(result.stderr,
+          'Error: no project file declares Nowhere at its top level.\n');
+
+      final private = run(['--find', '_User', '--format=json']);
+      expect(private.exitCode, 1);
+      final json = jsonDecode(private.stdout as String) as Map;
+      expect(json['find'], isEmpty);
+      expect(json['errors'],
+          ['_User is private, and --find reads public names only.']);
+    });
+
+    for (final (args, error) in [
+      (['--find'], 'Error: --find takes the names to look up'),
+      (
+        ['--find', 'User', '--from', 'lib/core'],
+        'Error: --from takes a file, and lib/core is a folder.',
+      ),
+      (
+        ['--find', 'User', '--from', '../elsewhere.dart'],
+        'Error: --from takes a file inside the project',
+      ),
+    ]) {
+      test('refuses ${args.join(' ')}', () {
+        final result = run(args);
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, isEmpty);
+        expect(result.stderr, startsWith(error));
       });
     }
   });
