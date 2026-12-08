@@ -549,8 +549,9 @@ void main() {
           "import 'c/' /* d */ 'd.dart';",
           "export 'e/'",
           '    "e.dart";',
+          "import r'f/' r'f.dart';",
         ]),
-        ['src/b.dart', 'c/d.dart', 'e/e.dart'],
+        ['src/b.dart', 'c/d.dart', 'e/e.dart', 'f/f.dart'],
       );
     });
   });
@@ -575,12 +576,16 @@ void main() {
           "import 'auth/' 'user.dart';",
           "import 'package:app/auth/'",
           "    'user.dart' as u; // why",
+          "export 'auth/' // the folder",
+          "    'user.dart' show User;",
           '',
           'void main() {}',
         ], file: 'lib/main.dart'),
         [
           "import 'core/user.dart';",
           "import 'package:app/core/user.dart' as u; // why",
+          "export 'core/user.dart' // the folder",
+          '     show User;',
           '',
           'void main() {}',
         ],

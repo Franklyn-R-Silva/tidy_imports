@@ -1133,9 +1133,9 @@ final _uriPattern = RegExp(r"'([^']+)'" '|' r'"([^"]+)"');
 
 /// A run of [_uriPattern] strings with only whitespace, or a comment masked
 /// to it, between them: adjacent strings, which Dart reads as one, so
-/// `'src/' 'b.dart'` is `src/b.dart` (#336).
+/// `'src/' 'b.dart'` is `src/b.dart` (#336). A later one may be raw.
 final _uriRun = RegExp('(?:${_uriPattern.pattern})'
-    '(?:\\s*(?:${_uriPattern.pattern}))*');
+    '(?:\\s*r?(?:${_uriPattern.pattern}))*');
 
 /// The URI the run [match] of [_uriRun] names: its strings, joined.
 String _uriOf(RegExpMatch match) => [
@@ -1599,7 +1599,8 @@ _Directive _rewriteUris(
 /// The [lines] of one directive with each URI in its code passed through
 /// [rewrite], as [_rewriteUris] describes — or null when [rewrite] kept every
 /// one as written. A URI written as adjacent strings is written back as one
-/// string, on the line it began on (#336).
+/// string, on the line it began on, and a comment between them after it
+/// (#336).
 List<String>? _rewriteLines(
   List<String> lines,
   String? Function(String uri) rewrite,
@@ -1615,10 +1616,22 @@ List<String>? _rewriteLines(
   for (final match in _uriRun.allMatches(code)) {
     final replacement = rewrite(_uriOf(match));
     if (replacement == null) continue;
-    final quote = code[match.start];
+    // The gaps between the strings that hold a comment go after the new one,
+    // verbatim: a `//` keeps its line break, so the `;` stays out of it. The
+    // `r` of a raw string is that string's own.
+    final pieces = _uriPattern.allMatches(match[0]!).toList();
+    final notes = [
+      for (var i = 1; i < pieces.length; i++)
+        source
+            .substring(
+                match.start + pieces[i - 1].end, match.start + pieces[i].start)
+            .replaceFirst(RegExp(r'r$'), ''),
+    ].where((gap) => gap.trim().isNotEmpty).join();
+    // A `'` in the joined URI would close a single-quoted string.
+    final quote = replacement.contains("'") ? '"' : code[match.start];
     out
       ..write(source.substring(last, match.start))
-      ..write('$quote$replacement$quote');
+      ..write('$quote$replacement$quote$notes');
     last = match.end;
   }
   // Nothing rewritten: every match ends past 0.

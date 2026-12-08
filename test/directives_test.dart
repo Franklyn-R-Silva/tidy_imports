@@ -1902,11 +1902,17 @@ void main() {}
           "import 'src/' 'b.dart';",
           "import 'c/'",
           "    'd.dart' show D;",
+          "import 'e/' /* legacy */ 'f.dart';",
+          "import r'g/' r'h.dart';",
+          "import 'i/' \"it's.dart\";",
           "import 'dart:io';",
         ], 'x.dart'),
         "import 'dart:io';\n\n"
         "import 'package:z/z.dart';\n\n"
         "import 'package:demo/c/d.dart' show D;\n"
+        "import 'package:demo/e/f.dart' /* legacy */ ;\n"
+        "import r'package:demo/g/h.dart';\n"
+        'import "package:demo/i/it\'s.dart";\n'
         "import 'package:demo/src/b.dart';\n\n"
         'void main() {}\n',
       );
