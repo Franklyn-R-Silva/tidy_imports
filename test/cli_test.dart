@@ -2379,6 +2379,25 @@ dependencies:
       expect(result.stderr, contains('nothing to report'));
     });
 
+    test('--exit-if-changed with nothing in scope says why in errors (#340)',
+        () {
+      libFile('main.dart').writeAsStringSync('void main() {}\n');
+      final typo =
+          run(['--report', '--exit-if-changed', '--format=json', 'nomatch']);
+      Directory('${temp.path}/lib').deleteSync(recursive: true);
+      final empty = run(['--report', '--exit-if-changed', '--format=json']);
+
+      for (final (result, says) in [
+        (typo, 'no file in scope'),
+        (empty, 'nothing to check'),
+      ]) {
+        expect(result.exitCode, 1, reason: says);
+        final report = jsonDecode(result.stdout as String) as Map;
+        expect(report['ok'], false, reason: says);
+        expect((report['errors'] as List).single, contains(says));
+      }
+    });
+
     test('an unknown --format is an error line', () {
       final result = run(['--report', '--format=svg']);
 
