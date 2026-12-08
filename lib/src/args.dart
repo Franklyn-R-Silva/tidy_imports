@@ -136,7 +136,15 @@ Run modes
                                  URI, print the import <file> needs to reach
                                  it, relative or package: as
                                  --relative-imports, --package-imports or else
-                                 the project's own imports decide.
+                                 the project's own imports decide. With
+                                 --find: the import <file> needs to use it.
+      --find <name>...           The project files that declare each public
+                                 top-level name (class, mixin, enum,
+                                 extension, typedef, function, variable),
+                                 with the line, the package: URI and the
+                                 files that export it; a part's under its
+                                 library. Exit 1 when one is declared
+                                 nowhere. Writes nothing.
       --move <from> <to>         Move the Dart file or the folder <from> to
                                  <to>, both paths from the project root, and
                                  rewrite every import, export and part that
@@ -186,7 +194,8 @@ Run modes
                                  With --exit-if-changed, exit 1 instead when
                                  that block is out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
-                                 --where, --map, --affected and --move as MCP
+                                 --where, --find, --map, --affected and
+                                 --move as MCP
                                  tools on stdin and stdout, for an AI agent.
                                  Each tool answers with its mode's
                                  --format=json document.
@@ -244,6 +253,7 @@ Examples
   dart run tidy_imports --move lib/features/auth lib/features/account
   dart run tidy_imports --moves moves.txt --dry-run --diff
   dart run tidy_imports --affected --since=origin/main  # tests to run
+  dart run tidy_imports --find UserRepository --from lib/main.dart
   dart run tidy_imports --map --write AGENTS.md  # a map for agents
   claude mcp add tidy_imports -- dart run tidy_imports --mcp
 

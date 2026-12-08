@@ -71,7 +71,7 @@ with one `Error:` line, so nothing is ignored in silence:
 
 | Flag | What it does |
 |---|---|
-| `--dry-run` | Say what would change; write nothing. With `--doctor`, only beside `--apply`. `--report`, `--deps`, `--where`, `--affected` and `--map` write nothing anyway, and refuse it |
+| `--dry-run` | Say what would change; write nothing. With `--doctor`, only beside `--apply`. `--report`, `--deps`, `--where`, `--find`, `--affected` and `--map` write nothing anyway, and refuse it |
 | `--exit-if-changed` | Exit 1 if anything is unsorted — or, with `--report`, on any finding; with `--doctor`, on a conflict, a fight or an `analysis_options.yaml` it cannot read. Writes nothing |
 | `--diff` | With `--dry-run` or `--exit-if-changed`: print a unified diff of each file that would change, `pubspec.yaml` included under `--sort-pubspec` |
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
@@ -80,7 +80,8 @@ with one `Error:` line, so nothing is ignored in silence:
 | `--format=<text\|mermaid\|dot\|json\|sarif\|github\|paths>` | With `--report`: the output format, `github` and `paths` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request). With `--affected`: `paths` prints one test per line. With any other run but `--stdin`: `json` prints [one JSON document](ci.md#json-for-scripts-and-agents) instead of the text, and `text` is the default |
 | `--stdin=<path>` | Read the file at `<path>` from stdin, write it sorted to stdout, write nothing to disk — [for format on save](editors.md#format-on-save) |
 | `--where <uri-or-path>` | [The file a `package:` URI names](getting-started.md#finding-a-file-and-the-import-that-reaches-it), or a path's `package:` URI, with its package. Writes nothing |
-| `--from <file>` | With `--where`: read a relative URI from `<file>`, or print the import `<file>` needs to reach the path or `package:` URI |
+| `--from <file>` | With `--where`: read a relative URI from `<file>`, or print the import `<file>` needs to reach the path or `package:` URI. With `--find`: print the import `<file>` needs to use the name |
+| `--find <name>...` | [The file that declares each public top-level name](getting-started.md#finding-where-a-name-is-declared---find), with its kind, line, `package:` URI and the files that export it. Exit 1 when one is declared nowhere. Writes nothing |
 | `--move <from> <to>` | [Move a Dart file or a folder](getting-started.md#moving-a-file) and rewrite every import, export and part that points at it, then sort the files it touched. With `--dry-run` (and `--diff`), write nothing |
 | `--moves <file>` | [Several moves in one run](getting-started.md#several-moves-at-once---moves), all or nothing: one `<from> <to>` pair a line (or a `--move` line `--report` prints), `#` for a comment, `-` for stdin |
 | `--deps <path>...` | [One file's neighbourhood](import-graph.md#one-file---deps): the project files and packages it imports, the files that import it, the tests that reach it and its cycle. Writes nothing |
@@ -89,7 +90,7 @@ with one `Error:` line, so nothing is ignored in silence:
 | `--since=<git-ref>` | With `--affected`: read the changed files from git instead, everything since the commit `<git-ref>` and `HEAD` share, uncommitted and untracked files included. With `--report`: [only what changed](import-graph.md#what-a-change-adds---since) since that commit, the findings added and those fixed; `--exit-if-changed` fails on the added ones alone |
 | `--map` | [A short Markdown map of the project](import-graph.md#a-map-of-the-project---map): packages, entry points, features, the most imported files, rules, and how many cycles, dead files and forbidden imports `--report` finds. Sorts nothing |
 | `--write <file>` | With `--map`: put the map between its two marker lines in `<file>`, or at its end; `-` prints it. With `--exit-if-changed`, write nothing and exit 1 when that block is out of date |
-| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where`, `--map`, `--affected` and `--move` as tools. Takes no other option |
+| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where`, `--find`, `--map`, `--affected` and `--move` as tools. Takes no other option |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |
 | `-v`, `--version` | Print the version |

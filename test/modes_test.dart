@@ -113,6 +113,18 @@ void main() {
         '--format=json',
       },
     ),
+    'find': (
+      ['--find', 'A'],
+      {
+        ...config,
+        '--relative-imports',
+        '--package-imports',
+        '--from=lib/b.dart',
+        '--format=text',
+        '--format=json',
+        'lib/b.dart',
+      },
+    ),
     'affected': (
       ['--affected', 'lib/a.dart'],
       {
