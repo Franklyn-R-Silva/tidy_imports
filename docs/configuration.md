@@ -62,6 +62,7 @@ you type still win over both.
 | — | `report_roots` | `[]` | [Extra entry points](import-graph.md#what-counts-as-an-entry-point) for `--report` |
 | `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report` and `--map` |
 | — | `shared_folder` | none | Where `--report` suggests moving [a file several features import](import-graph.md#files-in-another-features-folder), such as `lib/core`: a folder inside a `lib/`, from the project root. `\` reads as `/`, and `.` and empty segments are dropped, so `./lib/core/` is `lib/core` |
+| — | `feature_notes` | `{}` | [One line `--map` prints under a feature](import-graph.md#a-map-of-the-project---map), by the feature's path from the project root as the map names it (`lib/features/cart`), read as `shared_folder` is. A line break in a note is a space. A note with no text, or for a feature the map does not show, is a warning, or an error under `--strict-config` |
 | — | `forbidden_imports` | `[]` | [Imports `--report` treats as findings](import-graph.md#imports-a-rule-forbids): `from` and `to` regexes on the project-relative path |
 | — | `ignored_dependencies` | `[]` | [Dependencies `--report` never flags](import-graph.md#checking-imports-against-pubspecyaml) |
 
@@ -128,6 +129,8 @@ tidy_imports:
     - /lib/app/bootstrap\.dart
   feature_depth: 1
   shared_folder: lib/core    # where code several features import goes
+  feature_notes:             # one line --map prints under each feature
+    lib/features/cart: Shopping cart, checkout and coupons.
   forbidden_imports:
     - from: /domain/         # no file under domain/
       to: /data/             # imports one under data/
