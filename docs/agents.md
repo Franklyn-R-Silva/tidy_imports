@@ -51,6 +51,9 @@ Paste it into the instructions file, under its own heading:
   reason: fix those by hand.
 - Before deleting a Dart file, run `dart run tidy_imports --report`. Delete it
   only if it is listed under the files no entry point reaches.
+- Before you finish, run `dart run tidy_imports --report --since=HEAD`
+  (`--since=origin/main` once you have committed) and fix each import cycle,
+  forbidden import or dead file it says your change added.
 - `dart run tidy_imports --exit-if-changed` must pass before you finish.
 - Add `--format=json` to any of these for one JSON document instead of text.
 ```
@@ -109,7 +112,7 @@ remember the first line of the block. In Claude Code, put it in
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(jq -r '.tool_input.file_path'); case \"$f\" in *.dart) dart run tidy_imports \"$f\" ;; esac"
+            "command": "f=$(jq -r '.tool_input.file_path'); case \"$f\" in *.dart) d=$f; until [ \"$d\" = \"$(dirname \"$d\")\" ]; do d=$(dirname \"$d\"); grep -Eqs '^[[:space:]]+tidy_imports:' \"$d/pubspec.yaml\" && cd \"$d\" && exec dart run tidy_imports \"$f\"; done ;; esac; exit 0"
           }
         ]
       }
@@ -118,14 +121,17 @@ remember the first line of the block. In Claude Code, put it in
 }
 ```
 
-The hook reads the path of the file from the tool call (it needs `jq`), and
-sorts it when it is a Dart file. A path tidy_imports leaves alone, such as a
-generated file or one outside the project, passes with exit 0. Start the
-agent in the folder that holds `pubspec.yaml`: anywhere else, such as a
-monorepo root with no pubspec, each write ends in an `Error:`. Any agent
-that runs a command after it writes a file can run the same one. An editor's
-format on save does the same for the files a person writes:
-see [format on save](editors.md#format-on-save).
+The hook reads the path of the file from the tool call (it needs `jq`). For a
+Dart file, it walks up from the file to the nearest `pubspec.yaml` that lists
+tidy_imports (an indented `tidy_imports:` line, as under `dev_dependencies:`)
+and sorts the file from that folder. So it works wherever the agent was
+started, a monorepo root with no `pubspec.yaml` included, and in a pub
+workspace where only the root lists tidy_imports it runs from the root, which
+sorts a member's file as that member. A file with no such `pubspec.yaml` above
+it, or one tidy_imports leaves alone, such as a generated file, passes with
+exit 0 and is not sorted. Any agent that runs a command after it writes a
+file can run the same one. An editor's format on save does the same for the
+files a person writes: see [format on save](editors.md#format-on-save).
 
 ## What each command tells the agent
 
@@ -139,7 +145,7 @@ see [format on save](editors.md#format-on-save).
 | [`--where <uri-or-path>`](getting-started.md#finding-a-file-and-the-import-that-reaches-it) | The file a `package:` URI names, or a path's `package:` URI. With `--from <file>`, the import line that file needs, in the form the project writes | Always. It resolves URIs the way `--move` rewrites them, workspace members included |
 | [`--find <name>...`](getting-started.md#finding-where-a-name-is-declared---find) | The file that declares each public top-level name, with its kind and line, the files that export it, and with `--from <file>` the import line that file needs | It reads the text, not the types: it finds where `User` is declared, never which `User` a line of code means, and all of them when several files declare one. A part's names are its library's. It does not read members of a class or names from pub packages |
 | [`--add-missing [<files>]`](getting-started.md#adding-the-imports-the-analyzer-finds-missing---add-missing) | Runs `dart analyze`, imports the project file that declares each undefined name, and sorts. Lists each name it did not add, with the reason and the candidates | The analyzer says what is missing, so it never adds an import to a file that compiles. It adds one only when exactly one project file declares the name; a name several files declare, a package's name or an extension member is left to the agent. The project has to resolve (`dart pub get`) |
-| [`--report`](import-graph.md) | Import cycles, imports a `forbidden_imports` rule forbids, files no entry point reaches, dependencies nothing imports | Cycles and forbidden imports: always. Files no entry point reaches: read them before deleting, since build_runner, reflection and dynamic loading are invisible to it, see [what counts as an entry point](import-graph.md#what-counts-as-an-entry-point). A dependency nothing imports may be a font, a code generator or a plugin used without an import |
+| [`--report`](import-graph.md) | Import cycles, imports a `forbidden_imports` rule forbids, files no entry point reaches, dependencies nothing imports. [`--since=<git-ref>`](import-graph.md#what-a-change-adds---since) says only what a change added and fixed | Cycles and forbidden imports: always. Files no entry point reaches: read them before deleting, since build_runner, reflection and dynamic loading are invisible to it, see [what counts as an entry point](import-graph.md#what-counts-as-an-entry-point). A dependency nothing imports may be a font, a code generator or a plugin used without an import |
 | [`--map`](import-graph.md#a-map-of-the-project---map) | A short Markdown map of the project. `--write AGENTS.md` keeps it between two marker lines in that file | Always. Its Health line counts cycles, dead files and forbidden imports; `--report` has the details |
 | [`--format=json`](ci.md#json-for-scripts-and-agents) | One JSON document on stdout instead of the text, with the same exit code | Always. Read it instead of the text, whose wording changes between releases |
 

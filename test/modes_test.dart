@@ -67,6 +67,7 @@ void main() {
         ...config,
         '--exit-if-changed',
         '--feature-depth=2',
+        '--since=main',
         '--format=text',
         '--format=mermaid',
         '--format=dot',

@@ -469,6 +469,72 @@ pattern: a gate that inspected nothing must not pass. Files named one by one
 that the report leaves out pass, as they do for the sort. See [CI](ci.md) for putting the Mermaid
 graph in the job summary, and the findings in code scanning.
 
+## What a change adds: `--since`
+
+A project with forty old cycles cannot turn on `--report --exit-if-changed`:
+it fails until every one is fixed. A reviewer wants to know what *this* pull
+request does to the architecture, not every finding the project has had for
+years. `--since=<git-ref>` answers both:
+
+```sh
+dart run tidy_imports --report --since=origin/main
+```
+
+```
+┏━━ What this change does to the import graph (since origin/main)
+┃  ✖ 1 new import cycle:
+┃     lib/features/cart/cart_page.dart → lib/features/home/home_page.dart → lib/features/cart/cart_page.dart
+┃  ! 1 new dependency between features:
+┃     lib/features/cart → lib/features/home
+┃  ✔ Fixed: 1 file no entry point reaches
+┃     lib/features/home/legacy_banner.dart
+┗━━ ✖ 1 new finding
+```
+
+It reads the project as it was at the commit `<git-ref>` and `HEAD` share —
+the branch point, as for [`--affected`](#the-tests-a-change-reaches---affected) —
+runs the same report there, and prints only the difference: what the change
+added, and, as information, what it fixed. Every kind the report has takes
+part: cycles, forbidden imports, files no entry point reaches, dev-only,
+unused and test-only dependencies, files in another feature's folder, and new
+dependencies between features at `--feature-depth`. The working tree is the
+"now": uncommitted and untracked files count.
+
+- **`--exit-if-changed` fails only on an added finding.** The old ones are
+  still there, in the full report without `--since`.
+- **A finding is the same when it names the same files**: a forbidden import
+  its two files, a dead or misplaced file its path, a dependency its package,
+  a coupling its two features. A cycle is new unless one cycle at the ref
+  already held all its files: one that grew, or merged two, is new; one that
+  shrank or split is not. It counts as fixed only when none of its files is in
+  a cycle any more.
+- **A renamed file's findings are new**, and the old path's are fixed: git's
+  rename detection is not read.
+- **The rules are today's.** `tidy_imports.yaml` (`forbidden_imports`,
+  `report_roots`, `feature_depth`, patterns and `ignored_files`) judges both
+  trees, so a new rule does not make the old code's violations new. Each tree
+  is checked against its own `pubspec.yaml`.
+- **Generated code git ignores** (`*.g.dart`, `injection.config.dart`) was
+  never committed, so it is taken from the working tree for both when the
+  file that owns or imports it was there at the ref: a cycle through it is
+  not new, and the part of a model the change adds is not an old dead file. A
+  git submodule's files are taken from the working tree too, so its findings
+  are neither new nor fixed.
+- `--format=json` keeps every key of the report, the whole project's, and
+  adds `since`: `ref`, `commit` and the findings `new` and `fixed`, each with
+  the keys `cycles`, `forbidden`, `unreachable`, `misplaced`, `dependencies`
+  and `coupling` written as the report writes them. `--format=sarif` carries
+  only the new ones, so code scanning marks what the pull request added. A
+  drawing cannot show a difference: `--format=mermaid` and `dot` are refused.
+- Nothing in the repository is written. git lists the tree and prints its
+  `.dart` files and pubspecs into a temporary folder, which is deleted before
+  the report is printed (a run killed meanwhile can leave it in the system's
+  temporary folder); the index, the worktrees and the working tree stay as
+  they are. A link, and a path that would leave that folder, are not
+  written. A ref git does not have is one `Error:` line and exit 1: a CI
+  clone needs `fetch-depth: 0` (see
+  [CI](ci.md#only-the-findings-a-pull-request-adds)).
+
 ## One file: `--deps`
 
 Before you change or delete a file, `--deps` gives its neighbourhood in the
