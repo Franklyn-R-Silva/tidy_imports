@@ -358,7 +358,9 @@ int _min(int a, int b) => a < b ? a : b;
 /// Three forms name a project file: a `package:` URI of the root package or
 /// of one of [packages], a path relative to [from], and a root-relative one.
 /// All go through the same segment walk, so `.`, `..` and empty segments mean
-/// the same thing in each; a URI climbing above the project is null.
+/// the same thing in each; a URI climbing above the project is null. A
+/// relative or root-relative URI in a file under a `lib/` never climbs out of
+/// that `lib/`.
 ///
 /// Root-relative means a leading `/`, which Dart resolves against the `lib/`
 /// of the importing file's own package — `export '/features/x.dart'` from
@@ -373,15 +375,26 @@ String? resolveUri(
 }) {
   if (uri.startsWith('dart:')) return null;
   if (uri.startsWith('http:') || uri.startsWith('https:')) return null;
+  // Dart decodes `%20` and the like before it looks for the file (#344).
+  try {
+    uri = Uri.decodeFull(uri);
+  } on ArgumentError {
+    // A `%` without two hex digits: read as written.
+  } on FormatException {
+    // Escapes that are not UTF-8: read as written.
+  }
 
   final List<String> base;
   final String rest;
+  var floor = 0;
   if (uri.startsWith('/')) {
     final root = libraryRoot(from, packages);
     // Outside a lib/ there is no package root to be relative to.
     if (root == null) return null;
     base = root.split('/')..removeLast();
     rest = uri.substring(1);
+    // `..` stops at the package here too: `/../b.dart` is lib/b.dart (#342).
+    floor = base.length;
   } else if (uri.startsWith('package:')) {
     final slash = uri.indexOf('/');
     if (slash < 0) return null;
@@ -410,6 +423,9 @@ String? resolveUri(
   } else {
     base = from.split('/')..removeLast();
     rest = uri;
+    // Dart resolves it against the file's `package:` URI, where `..` stops at
+    // the package: `../../b.dart` from lib/src/a.dart is lib/b.dart (#342).
+    floor = (libraryRoot(from, packages)?.split('/').length ?? 1) - 1;
   }
 
   final parts = [...base];
@@ -417,7 +433,7 @@ String? resolveUri(
     if (segment == '.' || segment.isEmpty) continue;
     if (segment == '..') {
       if (parts.isEmpty) return null;
-      parts.removeLast();
+      if (parts.length > floor) parts.removeLast();
       continue;
     }
     parts.add(segment);

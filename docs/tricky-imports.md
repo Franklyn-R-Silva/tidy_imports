@@ -47,6 +47,9 @@ import 'package:app/y.dart'; /* was 'package:app/old_y.dart' */
 **A double-quoted URI** holds whatever single quotes it likes:
 `import "it's.dart";` is sorted as `it's.dart`.
 
+**No space before the quote.** `import'dart:io';` is legal Dart. It is sorted
+and read as an edge like `import 'dart:io';`, and kept as written.
+
 **`// ignore:` above an import** travels with it. Sorting used to tear the
 comment off and leave it below the block, silently switching the lint
 suppression off. `// ignore_for_file:` applies to the whole file, so it stays
