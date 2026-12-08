@@ -9,7 +9,8 @@ other import, and each one has a test.
 **Imports `dart format` wrapped onto several lines**, usually because of a long
 `show` or `as` clause — since Dart 3.7 the tall style puts every name on a line
 of its own. They used to slide out of the sorted block and end up loose below
-the groups:
+the groups. There is no bound on the line count, so a `show` list of 600 names
+is read whole too:
 
 ```dart
 import 'package:flutter_riverpod/flutter_riverpod.dart'
@@ -117,9 +118,11 @@ whole file as it is, and the run fails with an error that names the file
 and the line, as `dart format` does with a syntax error. The summary counts
 such files on a line of their own, apart from files that could not be read or
 written. Read on to the next `;`, the code
-below it was sorted into the imports. That is for a keyword at column 0. An
-indented line that does not read as a whole directive is code, not a broken
-one: `  part = 'x';` in a function body assigns a local named `part`.
+below it was sorted into the imports. The read stops at the first line no
+directive can hold, a quote left open or a `{`. That is for a keyword at
+column 0. An indented line that does not read as a whole directive is code,
+not a broken one: `  part = 'x';` in a function body assigns a local named
+`part`.
 
 A directive ends at its own `;`. Code after it on the same line,
 `import 'c.dart'; void main() => c();`, is not part of it: the sort moves
