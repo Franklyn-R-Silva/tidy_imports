@@ -448,6 +448,8 @@ ImportSortData sortImports(
   // Whether a header of ours has been stripped: the block has begun even
   // though no directive has been read yet.
   var headerStripped = false;
+  // Whether a `library` directive has been read (see `inBlock`).
+  var libraryRead = false;
   var order = 0;
   var index = 0;
   // Where the last look-ahead below stopped without finding a directive. One
@@ -493,8 +495,10 @@ ImportSortData sortImports(
       // same way, and has to move with it: left behind, it annotated whatever
       // came after the block — `main()`, or nothing at all, which does not
       // compile. Above the first directive it stays where it is: `test` reads
-      // a `@TestOn` there as the library's own.
-      final inBlock = headerStripped || !noDirectives();
+      // a `@TestOn` there as the library's own. Not past a `library`
+      // directive: the library's annotations go on that one, so this one is
+      // the import's (#343).
+      final inBlock = headerStripped || libraryRead || !noDirectives();
       final attaching = attachComments && inBlock;
       var start = index;
       // An annotation attaches to the next directive past any blank line or
@@ -628,6 +632,9 @@ ImportSortData sortImports(
       if (start > noDirectiveBefore) noDirectiveBefore = start;
     }
 
+    if (scanner.startsInCode && _opensLibrary.hasMatch(_leadingCode(line))) {
+      libraryRead = true;
+    }
     (noDirectives() ? beforeLines : afterLines).add(line);
     scanner.consume(line);
     index++;
@@ -1144,6 +1151,7 @@ String _uriOf(RegExpMatch match) => match.group(1) ?? match.group(2)!;
 /// sorted block: the failure the multi-line scanner exists to prevent.
 final _opensImport = RegExp(r'^import(?:\s|$)');
 final _opensExport = RegExp(r'^export(?:\s|$)');
+final _opensLibrary = RegExp(r'^library\b');
 
 /// Whether [line], a line with no code on it, opens a note that belongs to the
 /// directive below it: a `//` or a `/* */` comment, not a blank line. Only `//`
