@@ -2674,6 +2674,8 @@ int _find(
 
   // The barrels of [file] that pass [name] on. Only the files that point at
   // it are read again, not the project.
+  // shortcut: direct exporters only; follow export chains if a barrel of
+  // barrels is asked for.
   List<String> exporters(String file, String name) => [
         for (final other in [...?importers[file]]..sort())
           if (_lines(currentPath, other) case final lines?

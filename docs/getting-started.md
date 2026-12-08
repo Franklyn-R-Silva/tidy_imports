@@ -303,6 +303,46 @@ dart run tidy_imports --where lib/core/user.dart --from lib/features/auth/login.
   writes nothing. `--format=json` answers in
   [the JSON document](ci.md#json-for-scripts-and-agents), mode `where`.
 
+## Finding where a name is declared: `--find`
+
+Code uses `UserRepository`, and the import is missing. `--find` names the file
+that declares it, and with `--from <file>`, the import that file needs:
+
+```sh
+dart run tidy_imports --find UserRepository --from lib/features/home/home_page.dart
+# UserRepository  class  lib/features/auth/data/user_repository.dart:12
+#   package:app/features/auth/data/user_repository.dart
+#   exported by lib/features/auth/auth.dart
+#   import for lib/features/home/home_page.dart:
+#     import '../auth/data/user_repository.dart';
+```
+
+- It finds a public top-level `class` with any modifier (`abstract`, `base`,
+  `sealed`, `final`, `interface`, `mixin class`), `mixin`, `enum`, named
+  `extension`, `extension type`, `typedef`, function, getter, setter and
+  variable. It reads the text, as the sort reads directives, skipping
+  comments, strings and every body, so a name in a doc comment, a string or a
+  class's members is not one. It reads no types: it says where `User` is
+  declared, never which `User` a piece of code means.
+- Several names in one run: `--find User Session`. A name two files declare
+  gives both, never a guess.
+- A name declared in a `part` is given under the library that owns the part,
+  the file to import, with the line in the part.
+- Each project file that `export`s the declaring file is listed as
+  `exported by`, when its `show` and `hide` let the name through. The import
+  line names the declaring file, which always compiles and never adds a
+  cycle; to import through the barrel instead, ask
+  `--where <barrel> --from <file>`.
+- The import line is the one `--where --from` gives, in the same form:
+  `--relative-imports`, `--package-imports`, the config of the package the
+  `--from` file is in, or else what the project writes.
+- A name no project file declares is one `Error:` line, and exit 1. So is a
+  private name (`_Foo`): it reads public names only. Members of a class and
+  names from pub packages are not read.
+- It reads the files `--report` reads, workspace members included, and writes
+  nothing. `--format=json` answers in
+  [the JSON document](ci.md#json-for-scripts-and-agents), mode `find`.
+
 ## What is on by default
 
 Almost nothing. `tidy_imports` sorts and groups your imports and changes
