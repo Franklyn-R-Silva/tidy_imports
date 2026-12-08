@@ -71,8 +71,8 @@ Who might attack, and how:
 |---|---|---|
 | 1 | Project files → tool | Dart sources, file and directory names, links, `pubspec.yaml`, `pubspec.lock`, `tidy_imports.yaml`, `analysis_options.yaml`, stdin. All untrusted. |
 | 2 | Command line → tool | Flags and path arguments. Trusted as the user's intent, but paths are still checked against the project root. |
-| 3 | Tool → file system | Writes and renames, confined to the project. |
-| 4 | Tool → subprocesses | `dart fix`, only with `--remove-unused`. `git`, only with `--affected --since`; a ref that starts with `-` is refused. Arguments are passed as a list, never through a shell. |
+| 3 | Tool → file system | Writes and renames, confined to the project, and `--report --since`'s copy of the tree at the ref, in a new temporary folder it deletes. |
+| 4 | Tool → subprocesses | `dart fix`, only with `--remove-unused`. `git`, only with `--affected --since` and `--report --since`; a ref that starts with `-` is refused. `--report --since` reads the tree at the ref with `git ls-tree` and `git cat-file --batch` and writes nothing into the repository, its index or its worktrees; of the tree it copies only regular `.dart` files and pubspecs, never a link, and skips a path with `..`, `\` or `:` that could leave its folder. Arguments are passed as a list, never through a shell. |
 | 5 | Tool → CI log | `--format=github` annotations and `--report --format=sarif`, read by GitHub. |
 | 6 | Repository → pub.dev | `publish.yml` on a `v*` tag of a commit on `main` whose tests pass, through an OIDC token. |
 | 7 | Third-party code → package and pipeline | Three runtime dependencies (`args`, `tint`, `yaml`), dev dependencies, GitHub Actions. |
