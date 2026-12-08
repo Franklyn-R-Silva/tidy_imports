@@ -906,9 +906,7 @@ bool onlyExports(List<String> lines) {
 ///
 /// A URI that has to be re-aimed and that no URI can replace — from under
 /// `lib/` to a file outside every `lib/` — is left as written, and its new
-/// target goes to [unreachable] (#278). One that already went from `lib/` to
-/// outside every `lib/` is re-aimed by its relative path, as written before:
-/// the move adds nothing to it.
+/// target goes to [unreachable] (#278).
 List<String> rewriteForMoves(
   List<String> lines, {
   required String file,

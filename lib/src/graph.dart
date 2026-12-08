@@ -359,7 +359,8 @@ int _min(int a, int b) => a < b ? a : b;
 /// of one of [packages], a path relative to [from], and a root-relative one.
 /// All go through the same segment walk, so `.`, `..` and empty segments mean
 /// the same thing in each; a URI climbing above the project is null. A
-/// relative URI in a file under a `lib/` never climbs out of that `lib/`.
+/// relative or root-relative URI in a file under a `lib/` never climbs out of
+/// that `lib/`.
 ///
 /// Root-relative means a leading `/`, which Dart resolves against the `lib/`
 /// of the importing file's own package — `export '/features/x.dart'` from
@@ -384,6 +385,8 @@ String? resolveUri(
     if (root == null) return null;
     base = root.split('/')..removeLast();
     rest = uri.substring(1);
+    // `..` stops at the package here too: `/../b.dart` is lib/b.dart (#342).
+    floor = base.length;
   } else if (uri.startsWith('package:')) {
     final slash = uri.indexOf('/');
     if (slash < 0) return null;

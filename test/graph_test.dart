@@ -198,6 +198,7 @@ void main() {
       // As Dart resolves it against package:app/src/a.dart.
       expect(r('../../b.dart', from: 'lib/src/a.dart'), 'lib/b.dart');
       expect(r('../x/../../y.dart', from: 'lib/src/a.dart'), 'lib/y.dart');
+      expect(r('/../b.dart', from: 'lib/src/a.dart'), 'lib/b.dart');
       expect(
         resolveUri('../../b.dart',
             from: 'packages/core/lib/a.dart',

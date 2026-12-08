@@ -189,7 +189,7 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
   with a relative path from outside every `lib/`. From a file under `lib/`
   nothing reaches it: Dart stops a relative path's `..` there at `lib/`. So a
   move that would leave a file under `lib/` importing one outside every
-  `lib/` is refused, unless that import was there before the move.
+  `lib/` is refused.
 - The moved file's own relative URIs are rewritten so they still reach the
   same files from its new folder, `part` and `part of` included.
 - The moved file's parts in its own folder move with it to a new folder, as
