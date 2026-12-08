@@ -4656,7 +4656,9 @@ User  typedef  lib/legacy/user.dart:1
         File('${temp.path}/$path').createSync(recursive: true);
 
     // Repositories in each feature's data/, models in a member's features,
-    // services in one folder, blocs split evenly, pages split unevenly.
+    // services in one folder, blocs split evenly, pages split unevenly. A fake
+    // of each repository and a page object under the test folders, which are
+    // no place for the real file: the counts below leave them out.
     setUp(() {
       File('${temp.path}/pubspec.yaml')
           .writeAsStringSync('name: demo\nworkspace:\n  - packages/core\n');
@@ -4665,6 +4667,7 @@ User  typedef  lib/legacy/user.dart:1
         ..writeAsStringSync('name: shop_core\n');
       for (final feature in ['cart', 'order', 'user']) {
         write('lib/features/$feature/data/${feature}_repository.dart');
+        write('test/fakes/fake_${feature}_repository.dart');
         write('lib/features/$feature/bloc/${feature}_bloc.dart');
         write('lib/blocs/${feature}_list_bloc.dart');
         write('lib/services/${feature}_service.dart');
@@ -4673,6 +4676,7 @@ User  typedef  lib/legacy/user.dart:1
       write('lib/features/cart/cart_page.dart');
       write('lib/features/user/user_page.dart');
       write('lib/features/order/view/order_page.dart');
+      write('integration_test/pages/login_page.dart');
     });
 
     test('gives the folder and the count, and the path in a feature', () {

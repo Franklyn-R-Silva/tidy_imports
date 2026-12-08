@@ -3122,10 +3122,14 @@ int _place(
     '': packageName,
     ..._subPackages(currentPath, scanned.keys, members, apps: true),
   });
+  // A fake or a page object under test/ is no place for the real file.
+  final testFolders =
+      suffix == '_test' ? const <String>[] : _testFolders(graph.packages.keys);
   final paths = [
     for (final path in scanned.keys)
       if (_relative(currentPath, path) case final file
-          when file.endsWith('$suffix.dart'))
+          when file.endsWith('$suffix.dart') &&
+              !testFolders.any(file.startsWith))
         file,
   ];
 
