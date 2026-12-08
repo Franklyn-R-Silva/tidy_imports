@@ -903,6 +903,32 @@ include_files:
       expect(config.issues.single, contains('feature_depth'));
     });
 
+    test('feature_notes maps a feature path to one line (#301)', () {
+      final config = TidyConfig.fromYaml(loadYaml('''
+feature_notes:
+  ./lib/features/cart/: Shopping cart,
+    checkout and coupons.
+  lib\\core: API client.
+  lib/auth:
+  lib/empty: "  "
+  lib/list: [a, b]
+'''));
+
+      expect(config.featureNotes, {
+        'lib/features/cart': 'Shopping cart, checkout and coupons.',
+        'lib/core': 'API client.',
+      });
+      expect(config.issues, [
+        for (final key in ['lib/auth', 'lib/empty', 'lib/list'])
+          'option `feature_notes` gives `$key` no line of text. Ignoring it.',
+      ]);
+      expect(TidyConfig.fromYaml(loadYaml('feature_notes: [a]')).issues, [
+        'option `feature_notes` expects a map of feature folders to a line, '
+            'but the value is a YamlList. Using the default.',
+      ]);
+      expect(TidyConfig.fromYaml(null).featureNotes, isEmpty);
+    });
+
     test('shared_folder is a path from the root, its slashes dropped', () {
       String? read(String value) =>
           TidyConfig.fromYaml(loadYaml('shared_folder: $value')).sharedFolder;
@@ -1491,6 +1517,8 @@ ignored_dependencies:
   - flutter_native_splash
 feature_depth: 2
 shared_folder: lib/core
+feature_notes:
+  lib/features/cart: Shopping cart, checkout and coupons.
 forbidden_imports:
   - from: /domain/
     to: /data/

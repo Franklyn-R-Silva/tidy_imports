@@ -469,6 +469,72 @@ pattern: a gate that inspected nothing must not pass. Files named one by one
 that the report leaves out pass, as they do for the sort. See [CI](ci.md) for putting the Mermaid
 graph in the job summary, and the findings in code scanning.
 
+## What a change adds: `--since`
+
+A project with forty old cycles cannot turn on `--report --exit-if-changed`:
+it fails until every one is fixed. A reviewer wants to know what *this* pull
+request does to the architecture, not every finding the project has had for
+years. `--since=<git-ref>` answers both:
+
+```sh
+dart run tidy_imports --report --since=origin/main
+```
+
+```
+┏━━ What this change does to the import graph (since origin/main)
+┃  ✖ 1 new import cycle:
+┃     lib/features/cart/cart_page.dart → lib/features/home/home_page.dart → lib/features/cart/cart_page.dart
+┃  ! 1 new dependency between features:
+┃     lib/features/cart → lib/features/home
+┃  ✔ Fixed: 1 file no entry point reaches
+┃     lib/features/home/legacy_banner.dart
+┗━━ ✖ 1 new finding
+```
+
+It reads the project as it was at the commit `<git-ref>` and `HEAD` share —
+the branch point, as for [`--affected`](#the-tests-a-change-reaches---affected) —
+runs the same report there, and prints only the difference: what the change
+added, and, as information, what it fixed. Every kind the report has takes
+part: cycles, forbidden imports, files no entry point reaches, dev-only,
+unused and test-only dependencies, files in another feature's folder, and new
+dependencies between features at `--feature-depth`. The working tree is the
+"now": uncommitted and untracked files count.
+
+- **`--exit-if-changed` fails only on an added finding.** The old ones are
+  still there, in the full report without `--since`.
+- **A finding is the same when it names the same files**: a forbidden import
+  its two files, a dead or misplaced file its path, a dependency its package,
+  a coupling its two features. A cycle is new unless one cycle at the ref
+  already held all its files: one that grew, or merged two, is new; one that
+  shrank or split is not. It counts as fixed only when none of its files is in
+  a cycle any more.
+- **A renamed file's findings are new**, and the old path's are fixed: git's
+  rename detection is not read.
+- **The rules are today's.** `tidy_imports.yaml` (`forbidden_imports`,
+  `report_roots`, `feature_depth`, patterns and `ignored_files`) judges both
+  trees, so a new rule does not make the old code's violations new. Each tree
+  is checked against its own `pubspec.yaml`.
+- **Generated code git ignores** (`*.g.dart`, `injection.config.dart`) was
+  never committed, so it is taken from the working tree for both when the
+  file that owns or imports it was there at the ref: a cycle through it is
+  not new, and the part of a model the change adds is not an old dead file. A
+  git submodule's files are taken from the working tree too, so its findings
+  are neither new nor fixed.
+- `--format=json` keeps every key of the report, the whole project's, and
+  adds `since`: `ref`, `commit` and the findings `new` and `fixed`, each with
+  the keys `cycles`, `forbidden`, `unreachable`, `misplaced`, `dependencies`
+  and `coupling` written as the report writes them. `--format=sarif` carries
+  only the new ones, so code scanning marks what the pull request added. A
+  drawing cannot show a difference: `--format=mermaid` and `dot` are refused.
+- Nothing in the repository is written. git lists the tree and prints its
+  `.dart` files and pubspecs into a temporary folder, which is deleted before
+  the report is printed (a run killed meanwhile can leave it in the system's
+  temporary folder); the index, the worktrees and the working tree stay as
+  they are. A link, and a path that would leave that folder, are not
+  written. A ref git does not have is one `Error:` line and exit 1: a CI
+  clone needs `fetch-depth: 0` (see
+  [CI](ci.md#only-the-findings-a-pull-request-adds)).
+
 ## One file: `--deps`
 
 Before you change or delete a file, `--deps` gives its neighbourhood in the
@@ -653,6 +719,13 @@ Entry points: `lib/main.dart`, `lib/main_dev.dart`
 | lib/features/auth | 9 | lib/core | 0.40 |
 | lib/features/cart | 12 | lib/core, lib/features/auth | 0.71 |
 
+- **lib/core**: API client, session and theme.
+  `ApiClient`, `Session`, `AppTheme`, `Json`
+- **lib/features/auth**
+  `LoginPage`, `AuthRepository`, `User`
+- **lib/features/cart**: Shopping cart, checkout and coupons.
+  `CartPage`, `CartRepository`, `CartItem`, `applyCoupon`
+
 Start here (the most imported): `lib/core/api_client.dart` (31), `lib/core/theme.dart` (27), `lib/core/session.dart` (19)
 
 Rules (forbidden_imports, regular expressions on the path):
@@ -670,6 +743,17 @@ Health: 0 cycles · 1 dead file · 0 forbidden imports. Run `dart run tidy_impor
 - **Features**: each [feature](#coupling-between-features) at `feature_depth`
   (or `--feature-depth`, as for `--report`), its file count, the features it imports (the most imports first) and its
   instability.
+- **What each feature holds**, under the table: the feature's note from
+  `feature_notes` in the config, and its main public names, at most 5.
+  Those are the classes, mixins, enums, extensions, extension types,
+  typedefs and functions its files declare at the top level, read as
+  [`--find`](getting-started.md#finding-where-a-name-is-declared---find)
+  reads them. They are ranked by how many files outside the feature import
+  the file that declares them, then by how many import it at all (so behind
+  a barrel, the files the feature itself uses most come first), then by
+  name. A part's names rank by its library. `main`, private names and names
+  with a `$`, which generated code writes, are left out. A feature with
+  neither a note nor a name has no line.
 - **Start here**: the ten most imported files.
 - **Rules**: each `forbidden_imports` rule.
 - **Health**: the counts `--report` prints with no pattern: cycles, files no
@@ -694,8 +778,23 @@ date, so CI keeps the map true:
 dart run tidy_imports --map --write AGENTS.md --exit-if-changed
 ```
 
+The note is a line the team or an agent writes in the config; tidy_imports
+prints it and never writes it, so the map stays the same on every run:
+
+```yaml
+tidy_imports:
+  feature_notes:
+    lib/features/cart: Shopping cart, checkout and coupons.
+    lib/core: API client, session and theme.
+```
+
+A note for a feature the map does not show, at the `feature_depth` it reads,
+is a warning naming it, or an error under `--strict-config`.
+
 Under `--format=json` the block is the `map` key of
 [the JSON document](ci.md#json-for-scripts-and-agents), mode `map`, and
+`features` has one `{"name", "files", "names", "note"}` a feature of the
+table, `names` empty and `note` `null` when it has none. And
 `changed` lists the `--write` file when it changed or, under
 `--exit-if-changed`, would change. A block out of date is a finding, not an
 error: `errors` stays empty and `ok` is `false`, as for a check.

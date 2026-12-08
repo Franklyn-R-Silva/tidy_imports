@@ -58,7 +58,8 @@ is a dependency swap.
   boundaries you set in `forbidden_imports`, names the files that live in
   another feature's folder with the `--move` that fixes each, and draws it all
   as Mermaid, DOT or JSON, or hands the findings to GitHub code scanning as
-  SARIF.
+  SARIF. `--since=origin/main` says only what a pull request adds, so a
+  codebase with old findings can still fail CI on new ones.
 - **One file's neighbours** — [`--deps`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#one-file---deps)
   lists what a file imports, what imports it and the tests that reach it,
   from the resolved graph rather than a grep.
@@ -72,7 +73,8 @@ is a dependency swap.
   the whole suite.
 - **A map for whoever reads the code next** — [`--map`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#a-map-of-the-project---map)
   writes a short Markdown outline of the project (packages, entry points,
-  features, the files to start from) into `AGENTS.md` or `CLAUDE.md`, and
+  features with their main public names and a line from your config, the
+  files to start from) into `AGENTS.md` or `CLAUDE.md`, and
   `--exit-if-changed` keeps it current in CI.
 - **Move a file, keep its imports** — [`--move`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file)
   moves a Dart file or a folder and rewrites every import, export and part
@@ -304,7 +306,8 @@ tidy_imports:
       to: /data/
 ```
 
-`--report --exit-if-changed` fails CI on any finding.
+`--report --exit-if-changed` fails CI on any finding; add
+`--since=origin/main` to fail only on the findings a pull request adds.
 → [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md)
 
 ## Configuration
@@ -348,6 +351,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--no-separate-relative-imports` | Drop the blank line `dart format` 3.13+ writes (on by default) |
 | `--doctor` · `--apply` | Check the config against your lints · write the fixes |
 | `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT, JSON or SARIF · feature size |
+| `--report --since=<git-ref>` | Only what changed since a git ref: the findings added, which alone fail `--exit-if-changed`, and those fixed |
 | `--dry-run` · `--exit-if-changed` · `--diff` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) · show the change as a diff |
 | `--format=json` | Any run but `--stdin`: [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents) on stdout instead of the text, for a script or an agent |
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
@@ -368,6 +372,7 @@ The lists, with no flag:
 | `include_files` · `ignored_files` | Regexes on the path from the project root: files outside the scanned folders to sort too · files never sorted nor reported |
 | `tiers` · `test_import_prefixes` | Groups of your own, between Package and Project imports · the file-name prefixes `--test-imports` looks for |
 | `report_roots` · `forbidden_imports` · `ignored_dependencies` · `shared_folder` | For `--report`: extra entry points · imports that are a finding · dependencies it never flags · where code several features import goes |
+| `feature_notes` | For `--map`: one line describing each feature, by its path (`lib/features/cart: Shopping cart and checkout.`) |
 
 → [Every flag and config key](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/configuration.md)
 

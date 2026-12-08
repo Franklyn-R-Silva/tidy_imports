@@ -179,13 +179,18 @@ Run modes
       --since=<git-ref>          With --affected: read the changed files from
                                  git instead, everything since the commit
                                  <git-ref> and HEAD share, the working tree
-                                 and new files included.
+                                 and new files included. With --report: say
+                                 only what changed since that commit, the
+                                 findings added and those fixed;
+                                 --exit-if-changed fails on added ones alone.
       --map                      Print a short Markdown map of the project:
-                                 packages, entry points, features, the most
-                                 imported files, forbidden_imports rules and
-                                 how many cycles, dead files and forbidden
-                                 imports --report finds. For people and AI
-                                 agents new to the code.
+                                 packages, entry points, features with their
+                                 main public names and their feature_notes
+                                 line from the config, the most imported
+                                 files, forbidden_imports rules and how many
+                                 cycles, dead files and forbidden imports
+                                 --report finds. For people and AI agents
+                                 new to the code.
       --write <file>             With --map: put the map between its marker
                                  lines in <file>, or at its end; - prints it.
                                  With --exit-if-changed, exit 1 instead when
@@ -237,6 +242,7 @@ Examples
   dart run tidy_imports --sort-exports --group-by-folder-depth=1
   dart run tidy_imports --report          # cycles, dead files, coupling
   dart run tidy_imports --report --format=mermaid > imports.mmd
+  dart run tidy_imports --report --since=origin/main  # what a change adds
   dart run tidy_imports --exit-if-changed --format=github  # in GitHub Actions
   dart run tidy_imports --dry-run --format=json  # for a script or an agent
   dart run tidy_imports --doctor          # which options your lints want

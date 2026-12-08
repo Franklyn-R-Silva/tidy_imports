@@ -47,6 +47,9 @@ Paste it into the instructions file, under its own heading:
   Do not grep for it.
 - Before deleting a Dart file, run `dart run tidy_imports --report`. Delete it
   only if it is listed under the files no entry point reaches.
+- Before you finish, run `dart run tidy_imports --report --since=HEAD`
+  (`--since=origin/main` once you have committed) and fix each import cycle,
+  forbidden import or dead file it says your change added.
 - `dart run tidy_imports --exit-if-changed` must pass before you finish.
 - Add `--format=json` to any of these for one JSON document instead of text.
 ```
@@ -137,8 +140,8 @@ files a person writes: see [format on save](editors.md#format-on-save).
 | [`--affected <path>...`](import-graph.md#the-tests-a-change-reaches---affected) | The tests that reach the changed files, each with the reason. `--since=<git-ref>` reads the changed files from git, `--format=paths` prints one test a line | It walks the same graph as `--deps`. A file that is not Dart, such as `pubspec.yaml`, selects every test of its package. It cannot see a test that reaches a file by reflection or by code generation |
 | [`--where <uri-or-path>`](getting-started.md#finding-a-file-and-the-import-that-reaches-it) | The file a `package:` URI names, or a path's `package:` URI. With `--from <file>`, the import line that file needs, in the form the project writes | Always. It resolves URIs the way `--move` rewrites them, workspace members included |
 | [`--find <name>...`](getting-started.md#finding-where-a-name-is-declared---find) | The file that declares each public top-level name, with its kind and line, the files that export it, and with `--from <file>` the import line that file needs | It reads the text, not the types: it finds where `User` is declared, never which `User` a line of code means, and all of them when several files declare one. A part's names are its library's. It does not read members of a class or names from pub packages |
-| [`--report`](import-graph.md) | Import cycles, imports a `forbidden_imports` rule forbids, files no entry point reaches, dependencies nothing imports | Cycles and forbidden imports: always. Files no entry point reaches: read them before deleting, since build_runner, reflection and dynamic loading are invisible to it, see [what counts as an entry point](import-graph.md#what-counts-as-an-entry-point). A dependency nothing imports may be a font, a code generator or a plugin used without an import |
-| [`--map`](import-graph.md#a-map-of-the-project---map) | A short Markdown map of the project. `--write AGENTS.md` keeps it between two marker lines in that file | Always. Its Health line counts cycles, dead files and forbidden imports; `--report` has the details |
+| [`--report`](import-graph.md) | Import cycles, imports a `forbidden_imports` rule forbids, files no entry point reaches, dependencies nothing imports. [`--since=<git-ref>`](import-graph.md#what-a-change-adds---since) says only what a change added and fixed | Cycles and forbidden imports: always. Files no entry point reaches: read them before deleting, since build_runner, reflection and dynamic loading are invisible to it, see [what counts as an entry point](import-graph.md#what-counts-as-an-entry-point). A dependency nothing imports may be a font, a code generator or a plugin used without an import |
+| [`--map`](import-graph.md#a-map-of-the-project---map) | A short Markdown map of the project, with the main public names of each feature and the line `feature_notes` in the config gives it. `--write AGENTS.md` keeps it between two marker lines in that file | Always. Its Health line counts cycles, dead files and forbidden imports; `--report` has the details |
 | [`--format=json`](ci.md#json-for-scripts-and-agents) | One JSON document on stdout instead of the text, with the same exit code | Always. Read it instead of the text, whose wording changes between releases |
 
 All of them but the sort, `--move` and `--map --write` write nothing.

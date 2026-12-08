@@ -177,12 +177,41 @@ jobs:
   the integration tests too, which `flutter test` will not run with unit
   tests: run `flutter test integration_test` in a step of its own.
 
+### Only the findings a pull request adds
+
+A project with old cycles or dead files can still hold the line: on a pull
+request, [`--report --since`](import-graph.md#what-a-change-adds---since)
+fails only on the findings the pull request adds.
+
+```yaml
+name: imports
+on: [pull_request]
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+
+      - name: No new import cycles, dead files or dev-only imports
+        run: dart run tidy_imports --report --since=origin/${{ github.base_ref }} --exit-if-changed
+```
+
+- `fetch-depth: 0` fetches the base branch and its history. The default
+  shallow clone has neither, and `--since` fails with one `Error:` line.
+- `--format=sarif` with `--since` writes only the new findings, for
+  [code scanning](#findings-in-code-scanning) to mark in the pull request.
+
 ## Exit codes
 
 | Code | When |
 |---|---|
 | `0` | Nothing to report. Files were sorted, or — in a read-only mode — none needed it |
-| `1` | Something you asked to hear about: a file needs sorting under `--exit-if-changed`, or no file matched at all; a finding under `--report --exit-if-changed` (an unused or test-only dependency is only a warning); a conflict or a fight, or an `analysis_options.yaml` it cannot read, under `--doctor --exit-if-changed`; a configuration problem under `--strict-config`; a file or directory that could not be read; an invalid pattern, flag or value; `git` failing under `--affected --since`; a missing or nameless `pubspec.yaml` |
+| `1` | Something you asked to hear about: a file needs sorting under `--exit-if-changed`, or no file matched at all; a finding under `--report --exit-if-changed` (an unused or test-only dependency is only a warning; with `--since`, only a finding the change added); a conflict or a fight, or an `analysis_options.yaml` it cannot read, under `--doctor --exit-if-changed`; a configuration problem under `--strict-config`; a file or directory that could not be read; an invalid pattern, flag or value; `git` failing under `--affected --since` or `--report --since`; a missing or nameless `pubspec.yaml` |
 
 Under `--remove-unused` a failing `dart fix` exits with whatever code `dart fix`
 returned, so a broken analysis stays distinguishable from an unsorted file.
@@ -246,6 +275,7 @@ dart run tidy_imports --exit-if-changed --format=json
 | `deps` | `--deps`: one entry per path, `{"path", "imports", "packages", "importers", "tests", "cycleFiles"}`, described in [the import graph](import-graph.md#one-file---deps). `changed` is empty |
 | `affected` | `--affected`: one entry per test, `{"path", "because", "through"}`, described in [the import graph](import-graph.md#the-tests-a-change-reaches---affected). Empty when no test is affected. `changed` is empty |
 | `map` | `--map`: the Markdown block, [described in the import graph](import-graph.md#a-map-of-the-project---map). `changed` holds the `--write` file when it changed or would change |
+| `features` | `--map`: one entry per feature of the map's table, `{"name", "files", "names", "note"}`: its main public names (at most 5, maybe none) and its line from `feature_notes`, or `null` |
 | `warnings` | Each warning, as stderr says it without the `Warning:` label. Under `--doctor`, its notes and the problems reading `analysis_options.yaml` too |
 | `errors` | Each error, the same way. A file a check finds unsorted is not one: it is in `changed`, and `ok` is `false`. Nor is a map `--map --write --exit-if-changed` finds out of date |
 
@@ -286,11 +316,11 @@ JSON document, so it reads the config and the files fresh on every call:
 |---|---|---|
 | `sort_imports` | a sort of `files`, or of the project | yes |
 | `check_imports` | `--exit-if-changed --diff` on `files`, or on the project | no |
-| `import_report` | `--report`, narrowed by `patterns` | no |
+| `import_report` | `--report`, narrowed by `patterns`, and `--since` the git ref `since` | no |
 | `file_deps` | `--deps` on `paths`, with `depth`: a whole number or `"all"` | no |
 | `where` | `--where` on `query`, with `from` | no |
 | `find_name` | `--find` on `names`, with `from` | no |
-| `project_map` | `--map`, the Markdown under `map` | no |
+| `project_map` | `--map`, the Markdown under `map`, each feature's names and note under `features` | no |
 | `affected_tests` | `--affected` on `paths`, or `--since` the git ref `since` | no |
 | `move_files` | `--move` of a file or a folder from `from` to `to`, or one `--moves` run of the `[from, to]` pairs in `moves`, all or nothing; `dry_run` is true unless set to false, and adds `--diff` | yes |
 
@@ -313,6 +343,15 @@ that asks for 2025-03-26, which requires JSON-RPC batches, is answered with
 `id` is neither a string nor an integer (`null`, `1.5`, or one past 64 bits)
 is an `Invalid request` error. Protocol messages are the whole
 of stdout; what the modes say on stderr goes to stderr.
+
+A tool call costs what its command costs, because it runs that command.
+Nothing is kept between calls, so a repeated call takes as long as the first,
+and every read-only tool reads every Dart file again: its time grows with the
+size of the source, about 1.3 s for each 10 MB of Dart on a Ryzen 7 5800H
+laptop, so 1 s at about 1,500 files of a usual size and 6.5 s at 10,000.
+`check_imports` on a few files stays under 0.1 s, and memory under 80 MB.
+[The architecture notes](architecture.md) have the numbers and the script
+that measures them.
 
 ## pre-commit
 
