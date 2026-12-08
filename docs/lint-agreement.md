@@ -153,8 +153,9 @@ import 'widgets/card.dart';       →  import 'package:my_app/features/home/widg
 - **Only files under `lib/` are touched.** A file in `test/` or `bin/` cannot
   reach `lib/` with a relative URI at all, so there is nothing to rewrite.
 - **Only your own package.** Another package's `package:` URI has no relative
-  form, and a relative URI that climbs out of `lib/` has no `package:` form —
-  both are left exactly as written. So are root-relative (`/x.dart`) URIs.
+  form, so it is left exactly as written. So are root-relative (`/x.dart`)
+  URIs. A relative URI never leaves `lib/`: Dart stops its `..` there, so
+  `../../b.dart` in `lib/src/a.dart` is `package:my_app/b.dart`.
 - **Every URI of the directive** is rewritten — each target of a conditional
   import too — wherever `dart format` broke the line. The prefix, the
   `show`/`hide` clause and a trailing comment survive untouched.

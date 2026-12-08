@@ -2014,11 +2014,15 @@ void main() {}
       );
     });
 
-    test('leaves a uri that climbs out of lib/ as written', () {
-      // `../../test/x.dart` from lib/a.dart is not in any package: form.
+    test('stops a .. at lib/, as Dart resolves it (#371)', () {
+      // Against package:demo/src/a.dart, `..` never leaves the package.
+      expect(
+        sortPackaged(["import '../../b.dart';"], 'src/a.dart'),
+        startsWith("import 'package:demo/b.dart';"),
+      );
       expect(
         sortPackaged(["import '../test/fake.dart';"], 'a.dart'),
-        startsWith("import '../test/fake.dart';"),
+        startsWith("import 'package:demo/test/fake.dart';"),
       );
     });
 
