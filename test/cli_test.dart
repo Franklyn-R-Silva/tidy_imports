@@ -2477,6 +2477,23 @@ dependencies:
     expect(result.stderr, isNot(contains('#0 ')), reason: 'no stack trace');
   });
 
+  test('a blank file pattern is an error, not every file (#338)', () {
+    final file = libFile('main.dart')..writeAsStringSync(unsorted);
+
+    for (final args in [
+      [''],
+      ['--report', ''],
+    ]) {
+      final result = run(args);
+
+      expect(result.exitCode, 1, reason: '$args');
+      expect(result.stderr,
+          startsWith('Error: a blank file pattern matches every file.'),
+          reason: '$args');
+    }
+    expect(file.readAsStringSync(), unsorted);
+  });
+
   test('a pattern after -- that starts with a dash still filters', () {
     final file = libFile('main.dart')..writeAsStringSync(unsorted);
 
