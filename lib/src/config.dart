@@ -32,6 +32,7 @@ const _knownKeys = {
   'report_roots',
   'feature_depth',
   'shared_folder',
+  'feature_notes',
   'forbidden_imports',
   'tiers',
   'sort_exports',
@@ -152,6 +153,12 @@ class TidyConfig {
   /// (`lib/core`), or null: such a file is then only named (#139).
   final String? sharedFolder;
 
+  /// A one-line description of each feature, by its path from the project
+  /// root as `--map` names it (`lib/features/cart`), which `--map` prints
+  /// under the feature (#301). Written by the team or an agent; tidy_imports
+  /// only prints it.
+  final Map<String, String> featureNotes;
+
   /// Imports `--report` lists as findings: architecture boundaries such as
   /// "`domain/` does not import `data/`".
   final List<ForbiddenImport> forbiddenImports;
@@ -230,6 +237,7 @@ class TidyConfig {
     this.ignoredDependencies = const [],
     this.featureDepth = 1,
     this.sharedFolder,
+    this.featureNotes = const {},
     this.forbiddenImports = const [],
     this.attachComments = false,
     this.issues = const [],
@@ -407,6 +415,7 @@ class TidyConfig {
       // A path from the project root: `/lib/core`, written the way
       // ignored_files is, made every suggestion an absolute path.
       sharedFolder: _readSharedFolder(config, issues),
+      featureNotes: _readFeatureNotes(config, issues),
       forbiddenImports: _readForbiddenImports(config, issues),
       groupProjectByFolderDepth: _readFolderDepth(config, issues),
       issues: issues,
@@ -523,6 +532,31 @@ String? _readSharedFolder(final YamlMap config, final List<String> issues) {
     return null;
   }
   return folder;
+}
+
+/// Reads `feature_notes`, a map of feature paths to one line each. A path is
+/// read as `shared_folder` is, so `./lib/core/` is `lib/core`, and a note's
+/// line breaks become spaces. An entry with no text is said and dropped.
+Map<String, String> _readFeatureNotes(
+    final YamlMap config, final List<String> issues) {
+  final notes = _readTyped<YamlMap>(
+      config, 'feature_notes', 'a map of feature folders to a line', issues);
+  if (notes == null) return const {};
+  final read = <String, String>{};
+  for (final MapEntry(:key, :value) in notes.entries) {
+    if (value is! String || value.trim().isEmpty) {
+      issues.add(
+          'option `feature_notes` gives `$key` no line of text. Ignoring it.');
+      continue;
+    }
+    final folder = '$key'
+        .replaceAll(r'\', '/')
+        .split('/')
+        .where((segment) => segment.isNotEmpty && segment != '.')
+        .join('/');
+    read[folder] = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+  }
+  return read;
 }
 
 /// Reads `group_project_by_folder_depth`, which `--group-by-folder-depth`

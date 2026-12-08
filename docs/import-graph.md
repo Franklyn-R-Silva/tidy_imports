@@ -719,6 +719,13 @@ Entry points: `lib/main.dart`, `lib/main_dev.dart`
 | lib/features/auth | 9 | lib/core | 0.40 |
 | lib/features/cart | 12 | lib/core, lib/features/auth | 0.71 |
 
+- **lib/core**: API client, session and theme.
+  `ApiClient`, `Session`, `AppTheme`, `Json`
+- **lib/features/auth**
+  `LoginPage`, `AuthRepository`, `User`
+- **lib/features/cart**: Shopping cart, checkout and coupons.
+  `CartPage`, `CartRepository`, `CartItem`, `applyCoupon`
+
 Start here (the most imported): `lib/core/api_client.dart` (31), `lib/core/theme.dart` (27), `lib/core/session.dart` (19)
 
 Rules (forbidden_imports, regular expressions on the path):
@@ -736,6 +743,17 @@ Health: 0 cycles · 1 dead file · 0 forbidden imports. Run `dart run tidy_impor
 - **Features**: each [feature](#coupling-between-features) at `feature_depth`
   (or `--feature-depth`, as for `--report`), its file count, the features it imports (the most imports first) and its
   instability.
+- **What each feature holds**, under the table: the feature's note from
+  `feature_notes` in the config, and its main public names, at most 5.
+  Those are the classes, mixins, enums, extensions, extension types,
+  typedefs and functions its files declare at the top level, read as
+  [`--find`](getting-started.md#finding-where-a-name-is-declared---find)
+  reads them. They are ranked by how many files outside the feature import
+  the file that declares them, then by how many import it at all (so behind
+  a barrel, the files the feature itself uses most come first), then by
+  name. A part's names rank by its library. `main`, private names and names
+  with a `$`, which generated code writes, are left out. A feature with
+  neither a note nor a name has no line.
 - **Start here**: the ten most imported files.
 - **Rules**: each `forbidden_imports` rule.
 - **Health**: the counts `--report` prints with no pattern: cycles, files no
@@ -760,8 +778,23 @@ date, so CI keeps the map true:
 dart run tidy_imports --map --write AGENTS.md --exit-if-changed
 ```
 
+The note is a line the team or an agent writes in the config; tidy_imports
+prints it and never writes it, so the map stays the same on every run:
+
+```yaml
+tidy_imports:
+  feature_notes:
+    lib/features/cart: Shopping cart, checkout and coupons.
+    lib/core: API client, session and theme.
+```
+
+A note for a feature the map does not show, at the `feature_depth` it reads,
+is a warning naming it, or an error under `--strict-config`.
+
 Under `--format=json` the block is the `map` key of
 [the JSON document](ci.md#json-for-scripts-and-agents), mode `map`, and
+`features` has one `{"name", "files", "names", "note"}` a feature of the
+table, `names` empty and `note` `null` when it has none. And
 `changed` lists the `--write` file when it changed or, under
 `--exit-if-changed`, would change. A block out of date is a finding, not an
 error: `errors` stays empty and `ok` is `false`, as for a check.
