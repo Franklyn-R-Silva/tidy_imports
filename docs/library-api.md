@@ -113,7 +113,7 @@ sortImports(source.split('\n'), 'my_app',
 
 | Symbol | What it is |
 |---|---|
-| `readLints(optionsPath, read:, packageDir:)`, `LintState` | The lint rules in force, following `include:`. IO is passed in, so it runs on an in-memory file system as well as a real one |
+| `readLints(optionsPath, read:, packageDir:)`, `LintState` | The lint rules in force, following `include:`, with what could not be read (`problems`) and whether every rule was (`complete`). IO is passed in, so it runs on an in-memory file system as well as a real one |
 | `diagnose(lints, config, formatterSeparates:)`, `DoctorFinding`, `FindingKind` | The `--doctor` verdict: a list of `DoctorFinding(kind, message, fix)` |
 
 ## The import graph
