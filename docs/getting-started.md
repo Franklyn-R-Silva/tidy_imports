@@ -335,7 +335,8 @@ dart run tidy_imports --find UserRepository --from lib/features/home/home_page.d
   `--where <barrel> --from <file>`.
 - The import line is the one `--where --from` gives, in the same form:
   `--relative-imports`, `--package-imports`, the config of the package the
-  `--from` file is in, or else what the project writes.
+  `--from` file is in, or else what the project writes. A part cannot hold
+  imports, so `--from` a part gives the line for its library, with a warning.
 - A name no project file declares is one `Error:` line, and exit 1. So is a
   private name (`_Foo`): it reads public names only. Members of a class and
   names from pub packages are not read.

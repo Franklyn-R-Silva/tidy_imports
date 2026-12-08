@@ -4520,6 +4520,31 @@ User  typedef  lib/legacy/user.dart:1
           contains('  lib/core/user.dart declares it: no import needed\n'));
     });
 
+    test('from a part, the import is for its library', () {
+      final result = run([
+        '--find',
+        'User',
+        'UserRepository',
+        '--from',
+        'lib/features/auth/data/user_repository.g.dart',
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stderr,
+          'Warning: lib/features/auth/data/user_repository.g.dart is a part, '
+          'which cannot hold imports: the import lines are for '
+          'lib/features/auth/data/user_repository.dart, its library.\n');
+      expect(
+          result.stdout,
+          contains('  import for lib/features/auth/data/user_repository.dart:\n'
+              "    import '../../../core/user.dart';\n"));
+      expect(
+          result.stdout,
+          contains('  lib/features/auth/data/user_repository.dart declares '
+              'it: no import needed\n'));
+    });
+
     test('answers in the --format=json envelope, a member\'s names too', () {
       final result = run([
         '--find',

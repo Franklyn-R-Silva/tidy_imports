@@ -938,10 +938,15 @@ bool _passesOn(List<String> body, String name) {
 /// [lines] with all but their top-level code blanked to spaces: comments,
 /// strings, and what is inside each `{}`, `()` and `[]`, whose brackets
 /// stay. Each line keeps its length. What the declaration reader reads (#296).
+/// A `#!` script line, which Dart allows only first, is blanked too.
 List<String> topLevelCode(List<String> lines) {
   final scanner = _SourceScanner();
   final code = <String>[];
-  for (final line in lines) {
+  for (final (index, line) in lines.indexed) {
+    if (index == 0 && line.startsWith('#!')) {
+      code.add(' ' * line.length);
+      continue;
+    }
     final buffer = StringBuffer();
     scanner.consume(line, buffer);
     code.add('$buffer');

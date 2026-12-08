@@ -2655,8 +2655,8 @@ int _find(
   if (read == null) return 1;
   final (:graph, :directives, mains: _, packages: _) = read;
 
-  final from = fromArg == null ? null : _fromFile(currentPath, fromArg);
-  if (fromArg != null && from == null) return 1;
+  final fromFile = fromArg == null ? null : _fromFile(currentPath, fromArg);
+  if (fromArg != null && fromFile == null) return 1;
 
   // Only a `part` points at a part file: importing or exporting one does not
   // compile. So the files that point at it part it.
@@ -2670,6 +2670,13 @@ int _find(
       file = owners.first;
     }
     return file;
+  }
+
+  // A part cannot hold an import: it goes in the library the part is of.
+  final from = fromFile == null ? null : library(fromFile);
+  if (from != fromFile) {
+    _warn('$fromFile is a part, which cannot hold imports: the import lines '
+        'are for $from, its library.');
   }
 
   // The barrels of [file] that pass [name] on. Only the files that point at

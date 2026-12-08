@@ -252,6 +252,19 @@ extension type on String {}
     );
   });
 
+  test('a #! script line is no code, and a directive declares nothing', () {
+    for (final directive in [
+      "import 'package:args/args.dart' show ArgParser;",
+      "import 'package:path/path.dart' as p;",
+      "import 'dart:io';",
+      'library;',
+    ]) {
+      expect(declared('#!/usr/bin/env dart\n$directive\nvoid main() {}\n'),
+          ['function main'],
+          reason: directive);
+    }
+  });
+
   test('a name declared twice is read once: a getter and its setter', () {
     expect(declared('int get a => 1;\nset a(int v) {}\n'), ['getter a']);
   });
