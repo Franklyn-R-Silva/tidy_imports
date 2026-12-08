@@ -650,6 +650,18 @@ ImportSortData sortImports(
     sortedLines.add('');
   }
 
+  // An annotation on top annotates the first directive, and `dart format`
+  // takes away any blank line between the two: written, it came back on
+  // every sort (#333).
+  void closeUnderAnnotation() {
+    if (!_endsInAnnotation(sortedLines)) return;
+    while (sortedLines.lastOrNull?.trim().isEmpty ?? false) {
+      sortedLines.removeLast();
+    }
+  }
+
+  closeUnderAnnotation();
+
   var hasPrevious = false;
 
   void addSeparator() {
@@ -666,8 +678,9 @@ ImportSortData sortImports(
       final cut = directive.pragmaStart;
       if (cut > 0) {
         sortedLines.addAll(leading.take(cut));
-        // A blank line under an annotation already parts it from the block.
+        // A blank line under a note already parts it from the block.
         if (leading[cut - 1].trim().isNotEmpty) sortedLines.add('');
+        closeUnderAnnotation();
         leading = leading.sublist(cut);
       }
     }
@@ -906,9 +919,7 @@ bool onlyExports(List<String> lines) {
 ///
 /// A URI that has to be re-aimed and that no URI can replace — from under
 /// `lib/` to a file outside every `lib/` — is left as written, and its new
-/// target goes to [unreachable] (#278). One that already went from `lib/` to
-/// outside every `lib/` is re-aimed by its relative path, as written before:
-/// the move adds nothing to it.
+/// target goes to [unreachable] (#278).
 List<String> rewriteForMoves(
   List<String> lines, {
   required String file,
@@ -990,10 +1001,10 @@ List<String> rewriteForMoves(
 /// `avoid_relative_lib_imports` reports (#145). One outside every `lib/` has
 /// no `package:` form, so it is reached by a relative path from a file
 /// outside every `lib/` too, and by nothing from one under `lib/`: a relative
-/// path there resolves against the file's `package:` URI and climbs out of
-/// the package (#278). One whose `package:` URI names another package's file
-/// from [file], when two packages share a name, is reached by a relative path
-/// (#250).
+/// path there resolves against the file's `package:` URI, where `..` stops at
+/// the package's `lib/` (#278, #342). One whose `package:` URI names another
+/// package's file from [file], when two packages share a name, is reached by
+/// a relative path (#250).
 String? importUri(
   String file,
   String target, {
@@ -1319,6 +1330,25 @@ int _annotationSpan(List<String> lines, int start) {
     if (depth <= 0) return i - start + 1;
   }
   return 0;
+}
+
+/// Whether the last code in [lines] is an annotation, with only comments and
+/// blank lines under it.
+bool _endsInAnnotation(List<String> lines) {
+  final mask = _CommentMask();
+  var annotation = false;
+  for (var i = 0; i < lines.length; i++) {
+    final code = mask.mask(lines[i]).trimLeft();
+    if (code.isEmpty) continue;
+    annotation = code.startsWith('@');
+    if (!annotation) continue;
+    // A wrapped annotation's other lines are that annotation too.
+    final end = i + _annotationSpan(lines, i);
+    while (i + 1 < end) {
+      mask.mask(lines[++i]);
+    }
+  }
+  return annotation;
 }
 
 /// [head], the lines above a directive's own pragmas, cut into what is merged

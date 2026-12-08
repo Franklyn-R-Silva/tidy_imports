@@ -208,9 +208,10 @@ Four comments are never attached, in either mode:
 
 Under `--flat` or `--no-comments` no header sits above the block. So when the
 import that sorts first has a note or an annotation above it, those lines go
-on top of the block, with a blank line under them. That is how the next run
+on top of the block, with a blank line under a note. That is how the next run
 reads them, so the file stays sorted. An `// ignore:` right above the import
-still stays with it.
+still stays with it. An annotation on top, whatever the options, gets no blank
+line under it: `dart format` takes that one away.
 
 It is off by default because it moves comments already in your files, and a
 project that learned to write around the old behaviour should not have its diff
