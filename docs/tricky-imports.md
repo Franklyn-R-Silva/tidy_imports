@@ -69,7 +69,9 @@ URI decides, so it goes to **Package imports**.
 leaves one, but an unformatted, generated or hand-edited file can. Since 3.0.0
 it is read like any other: it is an edge for `--report`, `--move` rewrites it,
 and the sort writes it back at column 0, as `dart format` would — the comment
-kept in front of it. An annotation or an `// ignore:` above it goes with it.
+on a line of its own right above it, which keeps it with its import through
+`dart format` and the next sort. An annotation or an `// ignore:` above it goes
+with it.
 Before, it was invisible: `--report` called the file it imports dead, and
 `--move` left it pointing at the old path.
 
@@ -82,7 +84,8 @@ is sorted to
 
 ```dart
 // Dart imports:
-/* legacy */ import 'dart:io';
+/* legacy */
+import 'dart:io';
 
 // Package imports:
 import 'package:http/http.dart';

@@ -2339,7 +2339,9 @@ void main() {}
 
     group('a /* */ note under --attach-comments (#123)', () {
       for (final attach in [true, false]) {
-        test('one on a single line ${attach ? 'moves' : 'stays below'}', () {
+        test(
+            'one on a single line right above moves (${attach ? 'on' : 'off'})',
+            () {
           final result = twice(
             [
               "import 'package:demo/z.dart';",
@@ -2353,30 +2355,19 @@ void main() {}
 
           expect(
             result.sortedFile,
-            attach
-                ? '''
+            '''
 // Dart imports:
 /* why io */
 import 'dart:io';
 
 // Project imports:
 import 'package:demo/z.dart';
-
-void main() {}
-'''
-                : '''
-// Dart imports:
-import 'dart:io';
-
-// Project imports:
-import 'package:demo/z.dart';
-
-/* why io */
 
 void main() {}
 ''',
             reason: 'only a // note was attached, and the /* */ one was left '
-                'to explain main()',
+                'to explain main(); the option off, it is where dart format '
+                'puts a /* */ written in front of the import (#347)',
           );
         });
       }
@@ -2619,9 +2610,8 @@ void main() {}
 import 'dart:io';
 
 // Project imports:
-import 'package:demo/z.dart';
-
 /* why z */
+import 'package:demo/z.dart';
 
 void main() {}
 ''',
@@ -3677,7 +3667,8 @@ export 'a.dart';
 
       expect(result.sortedFile, '''
 // Dart imports:
-/* legacy */ import 'dart:async';
+/* legacy */
+import 'dart:async';
 import 'dart:io';
 
 // Package imports:
@@ -3685,6 +3676,41 @@ import 'package:b/b.dart';
 
 void main() {}
 ''');
+      final again =
+          sortImports(const LineSplitter().convert(result.sortedFile), 'demo');
+      expect(again.updated, isFalse);
+    });
+
+    test('a /* */ in front of one stays with it through dart format (#347)',
+        () {
+      // What dart format writes for `/* legacy */ import 'dart:io';`.
+      const formatted = '''
+// Dart imports:
+/* legacy */
+import 'dart:io';
+
+// Package imports:
+import 'package:http/http.dart';
+''';
+      expect(
+        sortImports(const LineSplitter().convert(formatted), 'demo').updated,
+        isFalse,
+        reason: 'the comment was moved to the top, away from its import',
+      );
+
+      final result = sortImports([
+        "import 'package:http/http.dart';",
+        '// ignore: unused_import',
+        "/* legacy */ import 'dart:io';",
+        "import 'dart:async';",
+      ], 'demo');
+      expect(
+        result.sortedFile,
+        "// Dart imports:\nimport 'dart:async';\n/* legacy */\n"
+        "// ignore: unused_import\nimport 'dart:io';\n\n"
+        "// Package imports:\nimport 'package:http/http.dart';\n",
+        reason: 'the // ignore: stays right on its import',
+      );
       final again =
           sortImports(const LineSplitter().convert(result.sortedFile), 'demo');
       expect(again.updated, isFalse);

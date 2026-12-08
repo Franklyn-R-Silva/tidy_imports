@@ -198,6 +198,9 @@ import 'package:dio/dio.dart';            import 'package:http/http.dart';
 
 Without it the note is not part of the directive, so rebuilding the block
 leaves it below the sorted imports, where it now explains whatever follows it.
+Except a `/* */` on one line right above an import (past its `// ignore:`
+lines): it goes with the import either way, because that is where `dart format`
+puts one written in front of it (`/* legacy */ import …`).
 
 Four comments are never attached, in either mode:
 
