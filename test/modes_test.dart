@@ -134,6 +134,17 @@ void main() {
         '--format=json',
       },
     ),
+    'setup-agent': (
+      ['--setup-agent'],
+      {
+        '--apply',
+        '--dry-run',
+        '--exit-if-changed',
+        '--write=MAP.md',
+        '--format=text',
+        '--format=json',
+      },
+    ),
   };
   final options = {for (final (_, takes) in modes.values) ...takes};
   // A refusal of the line itself, not of what an option needs beside it.

@@ -17,9 +17,40 @@ those instructions in a file the agent reads at the start of a session:
 This page gives a block to paste there, a hook that sorts each file the agent
 writes, and what each command tells the agent.
 
+## All of it in one command: `--setup-agent`
+
+```sh
+dart run tidy_imports --setup-agent          # what it would write
+dart run tidy_imports --setup-agent --apply  # write it
+```
+
+It writes, from the folder that holds `pubspec.yaml`:
+
+- the [block for the agent's instructions](#a-block-for-the-agents-instructions)
+  into `AGENTS.md`, between two marker lines (`--write CLAUDE.md` picks
+  another file). A run after an upgrade replaces the block in place, and
+  leaves the rest of the file as it is;
+- the [hook that sorts every file the agent writes](#sort-every-file-the-agent-writes)
+  into `.claude/settings.json`;
+- the [MCP server](#as-mcp-tools) into `.mcp.json`, Claude Code's project
+  file.
+
+Each one goes beside what the file already holds. A hook or a server that
+runs tidy_imports already is left as it is, so a second run changes nothing.
+A JSON file keeps its indent and line ending; when the rest of it would be
+laid out another way too, such as a file written on one line, a warning says
+so, and the diff shows it. A file that does not parse, or one outside the
+project or reached through a link, is an `Error:`, and then nothing is
+written. `--dry-run` with `--apply` writes nothing either, and
+`--format=json` puts each file and its diff in `changed`.
+
+`--setup-agent --exit-if-changed` writes nothing and fails when the block is
+out of date, after an upgrade added a flag, so CI can say so.
+
 ## A block for the agent's instructions
 
-Paste it into the instructions file, under its own heading:
+Paste it into the instructions file, under its own heading, or let
+`--setup-agent` write it:
 
 ```markdown
 ## Dart imports (tidy_imports)
@@ -84,13 +115,15 @@ In VS Code, put it in `.vscode/mcp.json`. Its key is `servers`, not the
 ```
 
 The `mcpServers` form, and what each tool runs, are in
-[an MCP server](ci.md#an-mcp-server---mcp).
+[an MCP server](ci.md#an-mcp-server---mcp). `--setup-agent` writes it into
+Claude Code's `.mcp.json`; Cursor's `.cursor/mcp.json` and VS Code's file are
+yours to add.
 
 ## Sort every file the agent writes
 
 A hook runs a command after each tool call, so the agent never has to
 remember the first line of the block. In Claude Code, put it in
-`.claude/settings.json`:
+`.claude/settings.json`, or let `--setup-agent` add it there:
 
 ```json
 {
