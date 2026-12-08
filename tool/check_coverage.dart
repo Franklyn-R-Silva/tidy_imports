@@ -18,11 +18,15 @@ void main(List<String> args) {
     exit(1);
   }
 
+  // Keyed by the whole path, since two files may share a name (#351); the
+  // project's own folder is cut off for printing.
+  final here = '${Directory.current.path}${Platform.pathSeparator}';
   final perFile = <String, List<int>>{};
   var current = '';
   for (final line in file.readAsLinesSync()) {
     if (line.startsWith('SF:')) {
-      current = line.substring(3).split(RegExp(r'[/\\]')).last;
+      current = line.substring(3);
+      if (current.startsWith(here)) current = current.substring(here.length);
       perFile[current] = [0, 0];
     } else if (line.startsWith('LF:')) {
       perFile[current]![0] = int.parse(line.substring(3));
