@@ -318,6 +318,14 @@ ImportSortData sortImports(
   // too: one between an annotation and its import moves with them (#121).
   bool directiveFollows(int index) => startsDirective(pastNotes(index).$2);
 
+  // Whether a directive begins at [index], past `// ignore:` lines only.
+  bool directiveBelow(int index) {
+    while (index < lines.length && _isIgnorePragma(lines[index])) {
+      index++;
+    }
+    return index < lines.length && startsDirective(lines[index]);
+  }
+
   bool noDirectives() =>
       imports.isEmpty &&
       exports.isEmpty &&
@@ -509,12 +517,22 @@ ImportSortData sortImports(
         // A line inside a `/* */` is that comment, blank or not (#123).
         final inComment = mask.inComment;
         final noCode = mask.mask(current).trim().isEmpty;
+        // A `/* */` on one line right above a directive, past its
+        // `// ignore:` lines, is where `dart format` puts one written in front
+        // of it: still the directive's, the option on or off (#347).
+        final ownLine = inBlock &&
+            !inComment &&
+            !mask.inComment &&
+            current.trimLeft().startsWith('/*') &&
+            _isAttachedComment(current) &&
+            directiveBelow(start + 1);
         // `dart format` wraps a long annotation over several lines (#49).
         // A header of ours is never part of a note: taken along, it was
         // written once more above the import the note sat on (#115).
         final step = _isIgnorePragma(current) ||
                 (noCode &&
                     (annotated ||
+                        ownLine ||
                         attaching &&
                             (inComment || _isAttachedComment(current))) &&
                     (inComment || !strippable.contains(current.trimRight())))
@@ -569,8 +587,13 @@ ImportSortData sortImports(
         // `import` followed by the URI on the next line is legal Dart.
         final uri = _directiveTargets(body).firstOrNull;
         if (uri != null) {
-          // Written back at column 0, as `dart format` writes it (#148).
-          body[0] = body[0].trimLeft();
+          // Written back at column 0, as `dart format` writes it (#148), and
+          // a `/* */` in front of it on a line of its own above it, as
+          // `dart format` writes that too (#347). A doc comment stays put.
+          final codeAt = body[0].length - _leadingCode(body[0]).length;
+          final note = body[0].substring(0, codeAt).trim();
+          final split = _isAttachedComment(note);
+          body[0] = split ? body[0].substring(codeAt) : body[0].trimLeft();
           // A doc comment or an `// ignore_for_file:` above it, past any
           // plain comment, belongs to no directive. Left below the block,
           // the doc comment documented the first declaration (#164, #210):
@@ -593,6 +616,8 @@ ImportSortData sortImports(
           final directive = rewrite(
             _Directive(lines.sublist(index, start), body, uri, order++),
           );
+          // Above its `// ignore:` lines, which stay right on the directive.
+          if (split) directive.leading.insert(directive.pragmaStart, note);
           final kept = removeDuplicates
               ? seen.putIfAbsent(directive.signature, () => directive)
               : directive;
