@@ -129,8 +129,9 @@ void _declareMembers(
   for (var i = start; i < words.length; i++) {
     final word = words[i];
     if (initializing) {
-      if (word == ',' && named(i + 1) && ends(i + 2))
+      if (word == ',' && named(i + 1) && ends(i + 2)) {
         declare(i + 1, 'variable');
+      }
     } else if (word == '<') {
       angles++;
     } else if (word == '>') {
