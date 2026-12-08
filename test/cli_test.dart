@@ -3859,6 +3859,78 @@ tidy_imports:
               'that failed, and left the tree half moved');
     }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
 
+    test('a dry run refuses a rename the move would fail (#339)', () {
+      at('lib/a.dart', 'class A {}\n');
+      at('lib/b.dart', "import 'a.dart';\n");
+      at('lib/f/y.dart', 'class Y {}\n');
+      // A folder's time changes when anything is made in it, even if it is
+      // removed again.
+      final lib = Directory('${temp.path}/lib');
+      String tree() => [
+            lib.statSync().modified,
+            for (final entity
+                in lib.listSync(recursive: true)
+                  ..sort((a, b) => a.path.compareTo(b.path)))
+              '${entity.path} ${entity.statSync().modified} '
+                  '${entity is File ? entity.readAsBytesSync() : ''}',
+          ].join('\n');
+      final before = tree();
+
+      for (final args in [
+        ['lib/b.dart', 'lib/n/b.dart'],
+        ['lib/f', 'lib/n/f'],
+      ]) {
+        final ok = run(['--move', ...args, '--dry-run']);
+
+        expect(ok.exitCode, 0, reason: '$args ${ok.stderr}');
+      }
+      expect(tree(), before, reason: 'the check reads, it writes nothing');
+
+      for (final args in [
+        ['lib/b.dart', 'lib/a.dart/b.dart'],
+        ['--dry-run', 'lib/b.dart', 'lib/a.dart/b.dart'],
+      ]) {
+        final result = run(['--move', ...args]);
+
+        expect(result.exitCode, 1, reason: '$args');
+        expect(result.stderr,
+            startsWith('Error: could not move lib/b.dart to lib/a.dart/b.dart'),
+            reason: '$args');
+      }
+      expect(at('lib/b.dart').existsSync(), isTrue);
+    });
+
+    test('a dry run refuses a folder the rename cannot write (#339)', () {
+      at('lib/ro/x.dart', 'class X {}\n');
+      at('lib/c.dart', "import 'ro/x.dart';\n");
+      final locked = Directory('${temp.path}/lib/ro');
+      Process.runSync('chmod', ['555', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+      try {
+        File('${locked.path}/probe').createSync();
+        markTestSkipped('chmod 555 does not stop this user from writing');
+        return;
+      } on FileSystemException {
+        // Read-only, as the test needs.
+      }
+
+      // A folder moved to another parent: its `..` entry changes.
+      for (final (args, says) in [
+        (['lib/ro/x.dart', 'lib/x.dart'], 'lib/ro/x.dart to lib/x.dart'),
+        (['lib/ro', 'lib/sub/ro'], 'lib/ro to lib/sub/ro'),
+      ]) {
+        for (final dry in [false, true]) {
+          final result = run(['--move', ...args, if (dry) '--dry-run']);
+
+          expect(result.exitCode, 1, reason: '$args $dry');
+          expect(result.stderr, startsWith('Error: could not move $says'),
+              reason: '$args $dry');
+        }
+      }
+      expect(at('lib/c.dart').readAsStringSync(), "import 'ro/x.dart';\n");
+      expect(Directory('${temp.path}/lib/sub').existsSync(), isFalse);
+    }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
+
     test('a folder it cannot list is one error line (#337)', () {
       at('tool/x/t.dart', 'void t() {}\n');
       final locked = Directory('${temp.path}/tool/x/secret')..createSync();

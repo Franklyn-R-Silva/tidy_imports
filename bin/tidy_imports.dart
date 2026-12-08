@@ -3434,6 +3434,41 @@ int _move(
           '${e.osError?.message ?? e.message}, so nothing was moved.');
     }
   }
+  // A dry run skips the renames, so it checks what they would meet, reading
+  // only (#339): the nearest path above <to> that exists must be a folder,
+  // and on POSIX it, <from>'s folder and a folder moved to another parent
+  // (its `..` changes) need a write bit. Windows' read-only attribute does
+  // not stop a rename; an owner or an ACL is left to the run, which puts back
+  // the renames before the one that fails.
+  // shortcut: root writes a folder with no write bit, so a dry run as root
+  // refuses one the run would move; ask access(2) if that shows up.
+  if (dryRun) {
+    for (final (from, to, folder) in moves) {
+      final source = File('$currentPath/$from').parent.path;
+      var above = File('$currentPath/$to').parent;
+      while (FileSystemEntity.typeSync(above.path) ==
+          FileSystemEntityType.notFound) {
+        above = above.parent;
+      }
+      if (!FileSystemEntity.isDirectorySync(above.path)) {
+        fail('could not move $from to $to: ${relative(above.path)} is not a '
+            'folder, so nothing was moved.');
+      }
+      if (Platform.isWindows) continue;
+      for (final dir in [
+        source,
+        above.path,
+        if (folder && source != File('$currentPath/$to').parent.path)
+          '$currentPath/$from',
+      ]) {
+        if ((FileStat.statSync(dir).mode & 0x92) == 0) {
+          final name = relative(dir);
+          fail('could not move $from to $to: ${name.isEmpty ? '.' : name} '
+              'cannot be written, so nothing was moved.');
+        }
+      }
+    }
+  }
 
   // The pairs asked for: the parts that go along are listed below.
   final what = named == 1
