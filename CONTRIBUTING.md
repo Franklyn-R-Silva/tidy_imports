@@ -233,7 +233,9 @@ git tag v1.5.1
 git push origin v1.5.1
 ```
 
-5. The tag publishes. [`publish.yml`](.github/workflows/publish.yml) runs
+5. The tag publishes. [`publish.yml`](.github/workflows/publish.yml) first
+   checks that the tagged commit is on `main` and runs the tests on it; a tag
+   anywhere else, or one whose tests fail, publishes nothing. Then it runs
    dart-lang's official publish workflow: a dry run, then the upload with a
    short-lived OIDC token. pub.dev only accepts it from this repository, for a
    `v{{version}}` tag that matches `pubspec.yaml`, from the `pub.dev`
