@@ -72,7 +72,7 @@ with one `Error:` line, so nothing is ignored in silence:
 | Flag | What it does |
 |---|---|
 | `--dry-run` | Say what would change; write nothing. With `--doctor`, only beside `--apply`. `--report`, `--deps`, `--where`, `--affected` and `--map` write nothing anyway, and refuse it |
-| `--exit-if-changed` | Exit 1 if anything is unsorted — or, with `--report`, on any finding; with `--doctor`, on a conflict or a fight. Writes nothing |
+| `--exit-if-changed` | Exit 1 if anything is unsorted — or, with `--report`, on any finding; with `--doctor`, on a conflict, a fight or an `analysis_options.yaml` it cannot read. Writes nothing |
 | `--diff` | With `--dry-run` or `--exit-if-changed`: print a unified diff of each file that would change, `pubspec.yaml` included under `--sort-pubspec` |
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
 | `--apply` | With `--doctor`: write the keys it suggests, or, with `--dry-run`, say what it would write |

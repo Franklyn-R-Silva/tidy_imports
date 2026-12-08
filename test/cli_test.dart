@@ -1292,6 +1292,20 @@ tidy_imports:
       expect(result.stderr, contains('--exit-if-changed'));
     });
 
+    test('--exit-if-changed fails on lints it could not read (#341)', () {
+      File('${temp.path}/analysis_options.yaml').writeAsStringSync(
+        'linter:\n  rules:\n    - directives_ordering\nbad: [\n',
+      );
+
+      final result = run(['--doctor', '--exit-if-changed']);
+
+      expect(result.exitCode, 1);
+      expect(result.stdout, contains('not valid YAML'));
+      expect(result.stdout, isNot(contains('is on')));
+      expect(result.stdout, isNot(contains('Nothing to change')));
+      expect(run(['--doctor']).exitCode, 0, reason: 'only the gate fails');
+    });
+
     test('a blank-line fight follows the language version, not the SDK', () {
       // `dart format` at language 3.0 keeps imports tight, so blank_lines off
       // is no fight there, whatever SDK runs it (#43).
