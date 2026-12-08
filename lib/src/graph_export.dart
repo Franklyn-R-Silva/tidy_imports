@@ -11,6 +11,10 @@ const reportSchemaVersion = 1;
 /// of a diagram.
 const mermaidEdgeLimit = 500;
 
+/// Mermaid's default `maxTextSize`, in characters: past it, GitHub shows
+/// "Maximum text size in diagram exceeded" instead of a diagram (#348).
+const mermaidTextLimit = 50000;
+
 /// [graph] as a Mermaid flowchart — the form GitHub draws inline in a README,
 /// an issue or a pull request.
 ///

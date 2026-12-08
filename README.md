@@ -211,7 +211,8 @@ $ dart run tidy_imports --doctor
 
 `--doctor --apply` writes those keys into your config — keeping its comments and
 line endings — and `--doctor --exit-if-changed` fails CI while a fight, or two
-lints that contradict each other, is left standing.
+lints that contradict each other, is left standing, or while
+`analysis_options.yaml` cannot be read.
 
 | Lint | Option |
 |---|---|

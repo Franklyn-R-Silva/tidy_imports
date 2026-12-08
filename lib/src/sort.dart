@@ -11,14 +11,14 @@ const _groupLabels = <List<String>>[
   ['Test', '🧪'],
 ];
 
-/// How many lines a single directive may span before the scanner gives up and
-/// treats the opening line as ordinary source.
+/// How many lines an annotation may span before [_annotationSpan] gives up
+/// and treats its `@` line as ordinary source.
 ///
-/// The bound exists only so malformed input cannot swallow a file. It has to
-/// sit far above anything `dart format` writes: since Dart 3.7 the tall style
-/// puts every `show`/`hide` name on its own line, so a barrel re-exporting 23
-/// symbols is already 25 lines — the old bound of 24 silently dropped it.
-const _maxDirectiveLines = 512;
+/// The bound exists only so malformed input cannot swallow a file. A directive
+/// has none: since Dart 3.7 the tall style puts every `show`/`hide` name on its
+/// own line, and a bound of 512 lines read a long `show` list as one that never
+/// ends. [_scanDirective] stops at the first line no directive holds (#346).
+const _annotationLimit = 512;
 
 /// How [sortImports] shapes a file.
 ///
@@ -318,6 +318,14 @@ ImportSortData sortImports(
   // too: one between an annotation and its import moves with them (#121).
   bool directiveFollows(int index) => startsDirective(pastNotes(index).$2);
 
+  // Whether a directive begins at [index], past `// ignore:` lines only.
+  bool directiveBelow(int index) {
+    while (index < lines.length && _isIgnorePragma(lines[index])) {
+      index++;
+    }
+    return index < lines.length && startsDirective(lines[index]);
+  }
+
   bool noDirectives() =>
       imports.isEmpty &&
       exports.isEmpty &&
@@ -448,6 +456,8 @@ ImportSortData sortImports(
   // Whether a header of ours has been stripped: the block has begun even
   // though no directive has been read yet.
   var headerStripped = false;
+  // Whether a `library` directive has been read (see `inBlock`).
+  var libraryRead = false;
   var order = 0;
   var index = 0;
   // Where the last look-ahead below stopped without finding a directive. One
@@ -493,8 +503,10 @@ ImportSortData sortImports(
       // same way, and has to move with it: left behind, it annotated whatever
       // came after the block — `main()`, or nothing at all, which does not
       // compile. Above the first directive it stays where it is: `test` reads
-      // a `@TestOn` there as the library's own.
-      final inBlock = headerStripped || !noDirectives();
+      // a `@TestOn` there as the library's own. Not past a `library`
+      // directive: the library's annotations go on that one, so this one is
+      // the import's (#343).
+      final inBlock = headerStripped || libraryRead || !noDirectives();
       final attaching = attachComments && inBlock;
       var start = index;
       // An annotation attaches to the next directive past any blank line or
@@ -509,12 +521,22 @@ ImportSortData sortImports(
         // A line inside a `/* */` is that comment, blank or not (#123).
         final inComment = mask.inComment;
         final noCode = mask.mask(current).trim().isEmpty;
+        // A `/* */` on one line right above a directive, past its
+        // `// ignore:` lines, is where `dart format` puts one written in front
+        // of it: still the directive's, the option on or off (#347).
+        final ownLine = inBlock &&
+            !inComment &&
+            !mask.inComment &&
+            current.trimLeft().startsWith('/*') &&
+            _isAttachedComment(current) &&
+            directiveBelow(start + 1);
         // `dart format` wraps a long annotation over several lines (#49).
         // A header of ours is never part of a note: taken along, it was
         // written once more above the import the note sat on (#115).
         final step = _isIgnorePragma(current) ||
                 (noCode &&
                     (annotated ||
+                        ownLine ||
                         attaching &&
                             (inComment || _isAttachedComment(current))) &&
                     (inComment || !strippable.contains(current.trimRight())))
@@ -569,8 +591,13 @@ ImportSortData sortImports(
         // `import` followed by the URI on the next line is legal Dart.
         final uri = _directiveTargets(body).firstOrNull;
         if (uri != null) {
-          // Written back at column 0, as `dart format` writes it (#148).
-          body[0] = body[0].trimLeft();
+          // Written back at column 0, as `dart format` writes it (#148), and
+          // a `/* */` in front of it on a line of its own above it, as
+          // `dart format` writes that too (#347). A doc comment stays put.
+          final codeAt = body[0].length - _leadingCode(body[0]).length;
+          final note = body[0].substring(0, codeAt).trim();
+          final split = _isAttachedComment(note);
+          body[0] = split ? body[0].substring(codeAt) : body[0].trimLeft();
           // A doc comment or an `// ignore_for_file:` above it, past any
           // plain comment, belongs to no directive. Left below the block,
           // the doc comment documented the first declaration (#164, #210):
@@ -593,6 +620,8 @@ ImportSortData sortImports(
           final directive = rewrite(
             _Directive(lines.sublist(index, start), body, uri, order++),
           );
+          // Above its `// ignore:` lines, which stay right on the directive.
+          if (split) directive.leading.insert(directive.pragmaStart, note);
           final kept = removeDuplicates
               ? seen.putIfAbsent(directive.signature, () => directive)
               : directive;
@@ -628,6 +657,9 @@ ImportSortData sortImports(
       if (start > noDirectiveBefore) noDirectiveBefore = start;
     }
 
+    if (scanner.startsInCode && _opensLibrary.hasMatch(_leadingCode(line))) {
+      libraryRead = true;
+    }
     (noDirectives() ? beforeLines : afterLines).add(line);
     scanner.consume(line);
     index++;
@@ -985,7 +1017,7 @@ List<String> rewriteForMoves(
     rewritten.first =
         out[start].substring(0, head) + rewritten.first.substring(head);
     rewritten.last += out[last].substring(body.last.length);
-    out.setRange(start, last + 1, rewritten);
+    out.replaceRange(start, last + 1, rewritten);
   }
   return out;
 }
@@ -1142,8 +1174,17 @@ final _mainDeclaration = RegExp(
 /// other kind: `"it's.dart"` is one URI, not `it`.
 final _uriPattern = RegExp(r"'([^']+)'" '|' r'"([^"]+)"');
 
-/// The URI [match] of [_uriPattern] holds.
-String _uriOf(RegExpMatch match) => match.group(1) ?? match.group(2)!;
+/// A run of [_uriPattern] strings with only whitespace, or a comment masked
+/// to it, between them: adjacent strings, which Dart reads as one, so
+/// `'src/' 'b.dart'` is `src/b.dart` (#336). A later one may be raw.
+final _uriRun = RegExp('(?:${_uriPattern.pattern})'
+    '(?:\\s*r?(?:${_uriPattern.pattern}))*');
+
+/// The URI the run [match] of [_uriRun] names: its strings, joined.
+String _uriOf(RegExpMatch match) => [
+      for (final piece in _uriPattern.allMatches(match[0]!))
+        piece.group(1) ?? piece.group(2)!,
+    ].join();
 
 /// Whether a line, read through [_leadingCode], opens an `import` / an
 /// `export`.
@@ -1156,6 +1197,7 @@ String _uriOf(RegExpMatch match) => match.group(1) ?? match.group(2)!;
 /// may follow it too: `import'dart:io';` is legal Dart (#345).
 final _opensImport = RegExp(r'''^import(?=[\s'"]|$)''');
 final _opensExport = RegExp(r'''^export(?=[\s'"]|$)''');
+final _opensLibrary = RegExp(r'^library\b');
 
 /// Whether [line], a line with no code on it, opens a note that belongs to the
 /// directive below it: a `//` or a `/* */` comment, not a blank line. Only `//`
@@ -1166,13 +1208,14 @@ bool _isAttachedComment(String line) =>
 /// Whether [line] opens a comment that belongs to the file or to a
 /// declaration, never to a directive: a doc comment, which documents the
 /// declaration below it, and `// ignore_for_file:`, which applies to the whole
-/// file and was glued under a group header (#164).
+/// file and was glued under a group header (#164). The analyzer reads
+/// `/// ignore:` as an `// ignore:`, so that one belongs to its directive
+/// (#334); it takes any spaces before `ignore_for_file:`, but only two slashes.
 bool _isFileComment(String line) {
   final trimmed = line.trimLeft();
-  return trimmed.startsWith('///') ||
+  return trimmed.startsWith('///') && !_isIgnorePragma(trimmed) ||
       trimmed.startsWith('/**') ||
-      trimmed.startsWith('// ignore_for_file:') ||
-      trimmed.startsWith('//ignore_for_file:');
+      _ignoreForFile.hasMatch(trimmed);
 }
 
 /// The runs of [lines], from [from] on, that are file comments
@@ -1219,10 +1262,14 @@ List<(int, int)> _fileComments(List<String> lines, int from) {
 /// `// ignore_for_file:` is deliberately excluded: it applies to the whole
 /// file and conventionally opens it, so gluing it to an import would drag it
 /// down under a group header.
-bool _isIgnorePragma(String line) {
-  final trimmed = line.trimLeft();
-  return trimmed.startsWith('// ignore:') || trimmed.startsWith('//ignore:');
-}
+///
+/// Read as the analyzer reads it (`IgnoreInfo.isIgnoreComment`): two slashes
+/// or more, any spaces, then `ignore:`. `//  ignore:` and `/// ignore:` were
+/// left behind, and their import lost the suppression (#334).
+bool _isIgnorePragma(String line) => _ignorePragma.hasMatch(line.trimLeft());
+
+final _ignorePragma = RegExp('^//+ *ignore:');
+final _ignoreForFile = RegExp('^// *ignore_for_file:');
 
 /// How many lines the directive starting at [start] spans, and the column of
 /// its last line right after its `;`: (0, 0) when it never terminates — the
@@ -1236,10 +1283,10 @@ bool _isIgnorePragma(String line) {
 /// behind as code; the column is then where the code after the comment's end
 /// begins, or the end of that line.
 (int, int) _scanDirective(List<String> lines, int start) {
-  final limit = start + _maxDirectiveLines;
   final mask = _CommentMask();
   final code = <String>[];
-  for (var i = start; i < lines.length && i < limit; i++) {
+  var ended = false;
+  for (var i = start; i < lines.length; i++) {
     // A directive never contains the start of another one. Meeting one means
     // the first never terminated, and it is better to give that one up than
     // to swallow the second into it.
@@ -1247,28 +1294,36 @@ bool _isIgnorePragma(String line) {
       return (0, 0);
     }
     final masked = mask.mask(lines[i]);
-    // Strings blanked, not cut, so a column of the code is one of the line.
-    code.add(
-        masked.replaceAllMapped(_stringLiteral, (m) => ' ' * m[0]!.length));
-    final joined = code.join('\n');
-    final end = joined.indexOf(';') + 1;
-    if (end == 0) continue;
-    final lastLine = joined.lastIndexOf('\n') + 1;
-    final after = end > lastLine ? end - lastLine : 0;
+    var after = 0;
+    if (!ended) {
+      // Strings blanked, not cut, so a column of the code is one of the line.
+      final line =
+          masked.replaceAllMapped(_stringLiteral, (m) => ' ' * m[0]!.length);
+      after = line.indexOf(';') + 1;
+      if (after == 0) {
+        // No `;` yet. A line no directive holds, a `{` or a quote left open,
+        // means it never comes. Stopping there and not after a number of
+        // lines, a `show` list of any length ends (#346).
+        if (!_directiveLine.hasMatch(line)) return (0, 0);
+        code.add(line);
+        continue;
+      }
+      // The directive is its code up to its first `;`. The code after it on
+      // the line, `void main() => c();`, is not its own: read with it, the
+      // directive never ended (#256). Nor is the `;` of a line of code below,
+      // `print('hi');`: taken for it, the code in between was sorted into the
+      // imports (#160).
+      code.add(line.substring(0, after));
+      if (!_isDirectiveCode(code.join('\n').replaceAll(_condition, ''))) {
+        return (0, 0);
+      }
+      ended = true;
+    }
     // The code past the `;`, or past the end of the comment that kept the
     // directive going, is not its own, comment open or not: kept in the
     // body, it was sorted into the imports.
     final next = masked.indexOf(RegExp(r'\S'), after);
     if (mask.inComment && next < 0) continue;
-    // The directive is its code up to its first `;`. The code after it on
-    // the line, `void main() => c();`, is not its own: read with it, the
-    // directive never ended (#256). Nor is the `;` of a line of code below,
-    // `print('hi');`: taken for it, the code in between was sorted into the
-    // imports (#160).
-    if (!_isDirectiveCode(
-        joined.substring(0, end).replaceAll(_condition, ''))) {
-      return (0, 0);
-    }
     return (
       i - start + 1,
       after > 0
@@ -1294,6 +1349,10 @@ bool _isDirectiveCode(String code) {
   }
   return true;
 }
+
+/// What a line of a directive can hold before its `;`, its strings and
+/// comments blanked: names, `.`, `,`, and a condition's `(`, `==` and `)`.
+final _directiveLine = RegExp(r'^[\w$\s.,()=]*$');
 
 final _token = RegExp(r'[\w$]+|\S');
 final _name = RegExp(r'^[\w$]+$');
@@ -1322,7 +1381,7 @@ final _condition = RegExp(r'\bif\s*\([\w$\s.=]*\)');
 int _annotationSpan(List<String> lines, int start) {
   final mask = _CommentMask();
   var depth = 0;
-  for (var i = start; i < lines.length && i < start + _maxDirectiveLines; i++) {
+  for (var i = start; i < lines.length && i < start + _annotationLimit; i++) {
     if (i > start && !mask.inComment && _startsDirectiveKeyword(lines[i])) {
       return 0;
     }
@@ -1434,9 +1493,8 @@ bool _isPartOf(List<String> body) {
 List<String> _directiveTargets(List<String> body) {
   final mask = _CommentMask();
   return [
-    for (final line in body)
-      for (final match in _uriPattern.allMatches(mask.mask(line)))
-        _uriOf(match),
+    for (final match in _uriRun.allMatches(body.map(mask.mask).join('\n')))
+      _uriOf(match),
   ];
 }
 
@@ -1622,35 +1680,45 @@ _Directive _rewriteUris(
 
 /// The [lines] of one directive with each URI in its code passed through
 /// [rewrite], as [_rewriteUris] describes — or null when [rewrite] kept every
-/// one as written.
+/// one as written. A URI written as adjacent strings is written back as one
+/// string, on the line it began on, and a comment between them after it
+/// (#336).
 List<String>? _rewriteLines(
   List<String> lines,
   String? Function(String uri) rewrite,
 ) {
-  var changed = false;
+  // Comments are masked to spaces, never cut, so every index into the code
+  // is an index into the source as well — and a path quoted in a
+  // `/* was 'old.dart' */` is never rewritten.
   final mask = _CommentMask();
-  final out = [
-    for (final line in lines)
-      () {
-        // Comments are masked to spaces, never cut, so every index into the
-        // code is an index into the line as well — and a path quoted in a
-        // `/* was 'old.dart' */` is never rewritten.
-        final code = mask.mask(line);
-        final out = StringBuffer();
-        var last = 0;
-        for (final match in _uriPattern.allMatches(code)) {
-          final replacement = rewrite(_uriOf(match));
-          if (replacement == null) continue;
-          changed = true;
-          out
-            ..write(line.substring(last, match.start + 1))
-            ..write(replacement);
-          last = match.end - 1;
-        }
-        return (out..write(line.substring(last))).toString();
-      }(),
-  ];
-  return changed ? out : null;
+  final code = lines.map(mask.mask).join('\n');
+  final source = lines.join('\n');
+  final out = StringBuffer();
+  var last = 0;
+  for (final match in _uriRun.allMatches(code)) {
+    final replacement = rewrite(_uriOf(match));
+    if (replacement == null) continue;
+    // The gaps between the strings that hold a comment go after the new one,
+    // verbatim: a `//` keeps its line break, so the `;` stays out of it. The
+    // `r` of a raw string is that string's own.
+    final pieces = _uriPattern.allMatches(match[0]!).toList();
+    final notes = [
+      for (var i = 1; i < pieces.length; i++)
+        source
+            .substring(
+                match.start + pieces[i - 1].end, match.start + pieces[i].start)
+            .replaceFirst(RegExp(r'r$'), ''),
+    ].where((gap) => gap.trim().isNotEmpty).join();
+    // A `'` in the joined URI would close a single-quoted string.
+    final quote = replacement.contains("'") ? '"' : code[match.start];
+    out
+      ..write(source.substring(last, match.start))
+      ..write('$quote$replacement$quote$notes');
+    last = match.end;
+  }
+  // Nothing rewritten: every match ends past 0.
+  if (last == 0) return null;
+  return '$out${source.substring(last)}'.split('\n');
 }
 
 /// Sorts by URI, falling back to the original position so equal URIs keep

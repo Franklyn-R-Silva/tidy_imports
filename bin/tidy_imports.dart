@@ -1643,8 +1643,10 @@ int _report(
       }
     }
     if (failOnFindings) {
-      stderr.writeln('🚨 --exit-if-changed with nothing to check. '
-          'Run from the project root.');
+      _error(
+          '--exit-if-changed with nothing to check. Run from the project '
+          'root.',
+          label: '🚨 ');
       return 1;
     }
     return 0;
@@ -1767,21 +1769,26 @@ int _report(
         forbidden: forbidden.toSet(),
       ));
     case 'mermaid':
-      final edges = drawnEdges(graph, drawn);
-      if (edges > mermaidEdgeLimit) {
-        _warn('$edges edges is past the $mermaidEdgeLimit '
-            'Mermaid draws by default — GitHub shows an error box instead of '
-            'the diagram. Narrow it with a pattern (e.g. "lib/features/auth/"), '
-            'or use --format=dot.');
-      }
-      stdout.write(toMermaid(
+      final mermaid = toMermaid(
         graph,
         nodes: drawn,
         unreachable: dead.toSet(),
         featureDepth: featureDepth,
         cycles: cycles,
         forbidden: forbidden.toSet(),
-      ));
+      );
+      final edges = drawnEdges(graph, drawn);
+      final past = edges > mermaidEdgeLimit
+          ? '$edges edges is past the $mermaidEdgeLimit'
+          : mermaid.length > mermaidTextLimit
+              ? '${mermaid.length} characters is past the $mermaidTextLimit'
+              : null;
+      if (past != null) {
+        _warn('$past Mermaid draws by default — GitHub shows an error box '
+            'instead of the diagram. Narrow it with a pattern (e.g. '
+            '"lib/features/auth/"), or use --format=dot.');
+      }
+      stdout.write(mermaid);
     default:
       _printReport(
         graph,
@@ -1803,8 +1810,10 @@ int _report(
   final onlyFiles = patterns.isNotEmpty &&
       patterns.every((arg) => files.projectRelative(currentPath, arg) != null);
   if (failOnFindings && scope.isEmpty && !onlyFiles) {
-    stderr.writeln('\n🚨 --exit-if-changed with no file in scope. Check the '
-        'patterns and ignored_files.');
+    _error(
+        '--exit-if-changed with no file in scope. Check the patterns and '
+        'ignored_files.',
+        label: '\n🚨 ');
     return 1;
   }
   if (failOnFindings && findings > 0) {
@@ -3429,6 +3438,41 @@ int _move(
           '${e.osError?.message ?? e.message}, so nothing was moved.');
     }
   }
+  // A dry run skips the renames, so it checks what they would meet, reading
+  // only (#339): the nearest path above <to> that exists must be a folder,
+  // and on POSIX it, <from>'s folder and a folder moved to another parent
+  // (its `..` changes) need a write bit. Windows' read-only attribute does
+  // not stop a rename; an owner or an ACL is left to the run, which puts back
+  // the renames before the one that fails.
+  // shortcut: root writes a folder with no write bit, so a dry run as root
+  // refuses one the run would move; ask access(2) if that shows up.
+  if (dryRun) {
+    for (final (from, to, folder) in moves) {
+      final source = File('$currentPath/$from').parent.path;
+      var above = File('$currentPath/$to').parent;
+      while (FileSystemEntity.typeSync(above.path) ==
+          FileSystemEntityType.notFound) {
+        above = above.parent;
+      }
+      if (!FileSystemEntity.isDirectorySync(above.path)) {
+        fail('could not move $from to $to: ${relative(above.path)} is not a '
+            'folder, so nothing was moved.');
+      }
+      if (Platform.isWindows) continue;
+      for (final dir in [
+        source,
+        above.path,
+        if (folder && source != File('$currentPath/$to').parent.path)
+          '$currentPath/$from',
+      ]) {
+        if ((FileStat.statSync(dir).mode & 0x92) == 0) {
+          final name = relative(dir);
+          fail('could not move $from to $to: ${name.isEmpty ? '.' : name} '
+              'cannot be written, so nothing was moved.');
+        }
+      }
+    }
+  }
 
   // The pairs asked for: the parts that go along are listed below.
   final what = named == 1
@@ -3665,9 +3709,12 @@ int _doctor(
         'agree with');
   } else {
     final inForce = importLints.where(lints.has).toList();
-    stdout.writeln(inForce.isEmpty
-        ? '┃  ${'✔'.green()} None of ${importLints.join(', ')} is on'
-        : '┃  Lints that read imports: ${inForce.join(', ')}');
+    // Rules in a file it could not read are unknown, not off (#341).
+    if (inForce.isNotEmpty || lints.complete) {
+      stdout.writeln(inForce.isEmpty
+          ? '┃  ${'✔'.green()} None of ${importLints.join(', ')} is on'
+          : '┃  Lints that read imports: ${inForce.join(', ')}');
+    }
   }
   for (final problem in lints.problems) {
     _say('${'!'.yellow()} $problem');
@@ -3730,6 +3777,7 @@ int _doctor(
     if (conflicts > 0) _plural(conflicts, 'conflict'),
     if (fights > 0) _plural(fights, 'fight'),
     if (suggestions > 0) _plural(suggestions, 'suggestion'),
+    if (!lints.complete) 'lints it could not read',
   ];
   stdout.writeln(tally.isEmpty
       ? '┗━━ ${'✔'.green()} Nothing to change'
@@ -3755,7 +3803,7 @@ int _doctor(
     }
   }
 
-  final standing = conflicts + (fixed ? 0 : fights);
+  final standing = conflicts + (fixed ? 0 : fights) + (lints.complete ? 0 : 1);
   if (failOnFindings && standing > 0) {
     stderr.writeln('\n🚨 ${_plural(standing, 'problem')} between the '
         'configuration and the toolchain. Failing because --exit-if-changed '

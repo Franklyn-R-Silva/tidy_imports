@@ -204,7 +204,9 @@ dart run tidy_imports --move lib/features/auth/user.dart lib/core/user.dart
 - `--dry-run` lists the files it would change and writes nothing; add
   `--diff` to see each change. It runs every check the move runs, the one
   that each file to rewrite can be written too, so it refuses what the move
-  would. The moved files come last, as git renames,
+  would. It checks the renames it skips as well, reading only: a `<to>` under
+  a file, or (outside Windows) a folder the rename needs that no one may write
+  to, is refused as the move would fail. The moved files come last, as git renames,
   so `git apply` moves them too.
 - A move that would add an import cycle, or an import a
   [`forbidden_imports`](import-graph.md#imports-a-rule-forbids) rule

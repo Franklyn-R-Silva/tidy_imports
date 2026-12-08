@@ -518,6 +518,57 @@ void main() {}
       );
     });
 
+    test('//  ignore: and /// ignore: travel with their import (#334)', () {
+      final result = sortImports([
+        "import 'dart:io';",
+        '//  ignore: deprecated_member_use',
+        "import 'package:x/x.dart';",
+        '/// ignore: unused_import',
+        "import 'package:b/b.dart';",
+        "import 'package:a/a.dart';",
+        '',
+        'void main() {}',
+      ], 'demo');
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+import 'dart:io';
+
+// Package imports:
+import 'package:a/a.dart';
+/// ignore: unused_import
+import 'package:b/b.dart';
+//  ignore: deprecated_member_use
+import 'package:x/x.dart';
+
+void main() {}
+''',
+      );
+    });
+
+    test('//  ignore_for_file: between imports goes above them (#334)', () {
+      for (final attach in [false, true]) {
+        final result = sortImports([
+          "import 'package:b/b.dart';",
+          '//  ignore_for_file: unused_import',
+          "import 'dart:io';",
+          '',
+          'class Api {}',
+        ], 'demo', options: SortOptions(attachComments: attach));
+
+        expect(
+          result.sortedFile,
+          '//  ignore_for_file: unused_import\n\n'
+          "// Dart imports:\nimport 'dart:io';\n\n"
+          "// Package imports:\nimport 'package:b/b.dart';\n\n"
+          'class Api {}\n',
+          reason: 'attach $attach',
+        );
+      }
+    });
+
     test('a plain comment above an import does not travel with it', () {
       final lines = [
         '// explicação qualquer',
@@ -1919,6 +1970,37 @@ void main() {}
       );
     });
 
+    test('rewrites a uri written as adjacent strings as one (#336)', () {
+      expect(
+        sortPackaged([
+          "import 'package:z/z.dart';",
+          "import 'src/' 'b.dart';",
+          "import 'c/'",
+          "    'd.dart' show D;",
+          "import 'e/' /* legacy */ 'f.dart';",
+          "import r'g/' r'h.dart';",
+          "import 'i/' \"it's.dart\";",
+          "import 'dart:io';",
+        ], 'x.dart'),
+        "import 'dart:io';\n\n"
+        "import 'package:z/z.dart';\n\n"
+        "import 'package:demo/c/d.dart' show D;\n"
+        "import 'package:demo/e/f.dart' /* legacy */ ;\n"
+        "import r'package:demo/g/h.dart';\n"
+        'import "package:demo/i/it\'s.dart";\n'
+        "import 'package:demo/src/b.dart';\n\n"
+        'void main() {}\n',
+      );
+      expect(
+        sortImports(["import 'package:demo/' 'b.dart';", '', 'void main() {}'],
+                'demo',
+                options: SortOptions(noComments: true, relativeImports: true),
+                libRelativePath: 'x.dart')
+            .sortedFile,
+        "import 'b.dart';\n\nvoid main() {}\n",
+      );
+    });
+
     test('resolves a sibling and a ./ path', () {
       expect(
         sortPackaged(
@@ -2288,7 +2370,9 @@ void main() {}
 
     group('a /* */ note under --attach-comments (#123)', () {
       for (final attach in [true, false]) {
-        test('one on a single line ${attach ? 'moves' : 'stays below'}', () {
+        test(
+            'one on a single line right above moves (${attach ? 'on' : 'off'})',
+            () {
           final result = twice(
             [
               "import 'package:demo/z.dart';",
@@ -2302,30 +2386,19 @@ void main() {}
 
           expect(
             result.sortedFile,
-            attach
-                ? '''
+            '''
 // Dart imports:
 /* why io */
 import 'dart:io';
 
 // Project imports:
 import 'package:demo/z.dart';
-
-void main() {}
-'''
-                : '''
-// Dart imports:
-import 'dart:io';
-
-// Project imports:
-import 'package:demo/z.dart';
-
-/* why io */
 
 void main() {}
 ''',
             reason: 'only a // note was attached, and the /* */ one was left '
-                'to explain main()',
+                'to explain main(); the option off, it is where dart format '
+                'puts a /* */ written in front of the import (#347)',
           );
         });
       }
@@ -2568,9 +2641,8 @@ void main() {}
 import 'dart:io';
 
 // Project imports:
-import 'package:demo/z.dart';
-
 /* why z */
+import 'package:demo/z.dart';
 
 void main() {}
 ''',
@@ -2907,6 +2979,31 @@ void main() {}
               "import 'package:a/a.dart' deferred as a;\n"));
     });
 
+    test('a show list longer than 512 lines ends (#346)', () {
+      final directive = [
+        "import 'package:big/big.dart'",
+        '    show',
+        for (var i = 0; i < 600; i++) '        n$i,',
+        '        last;',
+      ];
+      final lines = [...directive, "import 'dart:io';", '', 'void main() {}'];
+
+      final result = sortImports(lines, 'demo');
+
+      expect(result.unterminatedAt, isNull);
+      expect(
+        result.sortedFile,
+        "// Dart imports:\nimport 'dart:io';\n\n"
+        '// Package imports:\n${directive.join('\n')}\n\n'
+        'void main() {}\n',
+      );
+      expect(directiveUris(lines), ['package:big/big.dart', 'dart:io']);
+
+      // Still cut off at the first line no directive holds: a quote left open.
+      lines[0] = "import 'package:big/big.dart";
+      expect(sortImports(lines, 'demo').unterminatedAt, 1);
+    });
+
     test('a raw-string URI ends its directive like any other (#202)', () {
       final lines = [
         "import r'package:b/b.dart';",
@@ -3129,6 +3226,25 @@ void g() {}
         "// Project exports:\n@Deprecated('use b')\nexport 'a.dart';\n"
         "export 'b.dart';\n",
         reason: 'an annotation with nothing below it does not compile',
+      );
+    });
+
+    test('past a library directive, an annotation moves with its import (#343)',
+        () {
+      final result = twice([
+        'library;',
+        '',
+        "@Deprecated('use b2')",
+        "import 'package:b/b.dart';",
+        "import 'package:a/a.dart';",
+      ]);
+
+      expect(
+        result.sortedFile,
+        "library;\n\n// Package imports:\nimport 'package:a/a.dart';\n"
+        "@Deprecated('use b2')\nimport 'package:b/b.dart';\n",
+        reason: 'only with no library directive is the annotation on the '
+            "first import the library's own",
       );
     });
 
@@ -3607,7 +3723,8 @@ export 'a.dart';
 
       expect(result.sortedFile, '''
 // Dart imports:
-/* legacy */ import 'dart:async';
+/* legacy */
+import 'dart:async';
 import 'dart:io';
 
 // Package imports:
@@ -3615,6 +3732,41 @@ import 'package:b/b.dart';
 
 void main() {}
 ''');
+      final again =
+          sortImports(const LineSplitter().convert(result.sortedFile), 'demo');
+      expect(again.updated, isFalse);
+    });
+
+    test('a /* */ in front of one stays with it through dart format (#347)',
+        () {
+      // What dart format writes for `/* legacy */ import 'dart:io';`.
+      const formatted = '''
+// Dart imports:
+/* legacy */
+import 'dart:io';
+
+// Package imports:
+import 'package:http/http.dart';
+''';
+      expect(
+        sortImports(const LineSplitter().convert(formatted), 'demo').updated,
+        isFalse,
+        reason: 'the comment was moved to the top, away from its import',
+      );
+
+      final result = sortImports([
+        "import 'package:http/http.dart';",
+        '// ignore: unused_import',
+        "/* legacy */ import 'dart:io';",
+        "import 'dart:async';",
+      ], 'demo');
+      expect(
+        result.sortedFile,
+        "// Dart imports:\nimport 'dart:async';\n/* legacy */\n"
+        "// ignore: unused_import\nimport 'dart:io';\n\n"
+        "// Package imports:\nimport 'package:http/http.dart';\n",
+        reason: 'the // ignore: stays right on its import',
+      );
       final again =
           sortImports(const LineSplitter().convert(result.sortedFile), 'demo');
       expect(again.updated, isFalse);
