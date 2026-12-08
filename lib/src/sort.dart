@@ -1017,7 +1017,7 @@ List<String> rewriteForMoves(
     rewritten.first =
         out[start].substring(0, head) + rewritten.first.substring(head);
     rewritten.last += out[last].substring(body.last.length);
-    out.setRange(start, last + 1, rewritten);
+    out.replaceRange(start, last + 1, rewritten);
   }
   return out;
 }
@@ -1174,8 +1174,17 @@ final _mainDeclaration = RegExp(
 /// other kind: `"it's.dart"` is one URI, not `it`.
 final _uriPattern = RegExp(r"'([^']+)'" '|' r'"([^"]+)"');
 
-/// The URI [match] of [_uriPattern] holds.
-String _uriOf(RegExpMatch match) => match.group(1) ?? match.group(2)!;
+/// A run of [_uriPattern] strings with only whitespace, or a comment masked
+/// to it, between them: adjacent strings, which Dart reads as one, so
+/// `'src/' 'b.dart'` is `src/b.dart` (#336). A later one may be raw.
+final _uriRun = RegExp('(?:${_uriPattern.pattern})'
+    '(?:\\s*r?(?:${_uriPattern.pattern}))*');
+
+/// The URI the run [match] of [_uriRun] names: its strings, joined.
+String _uriOf(RegExpMatch match) => [
+      for (final piece in _uriPattern.allMatches(match[0]!))
+        piece.group(1) ?? piece.group(2)!,
+    ].join();
 
 /// Whether a line, read through [_leadingCode], opens an `import` / an
 /// `export`.
@@ -1484,9 +1493,8 @@ bool _isPartOf(List<String> body) {
 List<String> _directiveTargets(List<String> body) {
   final mask = _CommentMask();
   return [
-    for (final line in body)
-      for (final match in _uriPattern.allMatches(mask.mask(line)))
-        _uriOf(match),
+    for (final match in _uriRun.allMatches(body.map(mask.mask).join('\n')))
+      _uriOf(match),
   ];
 }
 
@@ -1672,35 +1680,45 @@ _Directive _rewriteUris(
 
 /// The [lines] of one directive with each URI in its code passed through
 /// [rewrite], as [_rewriteUris] describes — or null when [rewrite] kept every
-/// one as written.
+/// one as written. A URI written as adjacent strings is written back as one
+/// string, on the line it began on, and a comment between them after it
+/// (#336).
 List<String>? _rewriteLines(
   List<String> lines,
   String? Function(String uri) rewrite,
 ) {
-  var changed = false;
+  // Comments are masked to spaces, never cut, so every index into the code
+  // is an index into the source as well — and a path quoted in a
+  // `/* was 'old.dart' */` is never rewritten.
   final mask = _CommentMask();
-  final out = [
-    for (final line in lines)
-      () {
-        // Comments are masked to spaces, never cut, so every index into the
-        // code is an index into the line as well — and a path quoted in a
-        // `/* was 'old.dart' */` is never rewritten.
-        final code = mask.mask(line);
-        final out = StringBuffer();
-        var last = 0;
-        for (final match in _uriPattern.allMatches(code)) {
-          final replacement = rewrite(_uriOf(match));
-          if (replacement == null) continue;
-          changed = true;
-          out
-            ..write(line.substring(last, match.start + 1))
-            ..write(replacement);
-          last = match.end - 1;
-        }
-        return (out..write(line.substring(last))).toString();
-      }(),
-  ];
-  return changed ? out : null;
+  final code = lines.map(mask.mask).join('\n');
+  final source = lines.join('\n');
+  final out = StringBuffer();
+  var last = 0;
+  for (final match in _uriRun.allMatches(code)) {
+    final replacement = rewrite(_uriOf(match));
+    if (replacement == null) continue;
+    // The gaps between the strings that hold a comment go after the new one,
+    // verbatim: a `//` keeps its line break, so the `;` stays out of it. The
+    // `r` of a raw string is that string's own.
+    final pieces = _uriPattern.allMatches(match[0]!).toList();
+    final notes = [
+      for (var i = 1; i < pieces.length; i++)
+        source
+            .substring(
+                match.start + pieces[i - 1].end, match.start + pieces[i].start)
+            .replaceFirst(RegExp(r'r$'), ''),
+    ].where((gap) => gap.trim().isNotEmpty).join();
+    // A `'` in the joined URI would close a single-quoted string.
+    final quote = replacement.contains("'") ? '"' : code[match.start];
+    out
+      ..write(source.substring(last, match.start))
+      ..write('$quote$replacement$quote$notes');
+    last = match.end;
+  }
+  // Nothing rewritten: every match ends past 0.
+  if (last == 0) return null;
+  return '$out${source.substring(last)}'.split('\n');
 }
 
 /// Sorts by URI, falling back to the original position so equal URIs keep
