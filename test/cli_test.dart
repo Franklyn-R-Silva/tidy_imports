@@ -3809,6 +3809,58 @@ tidy_imports:
               'that failed, and left the tree half moved');
     }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
 
+    test('a dry run refuses a rename the move would fail (#339)', () {
+      at('lib/a.dart', 'class A {}\n');
+      at('lib/b.dart', "import 'a.dart';\n");
+
+      final ok = run(['--move', 'lib/b.dart', 'lib/n/b.dart', '--dry-run']);
+
+      expect(ok.exitCode, 0, reason: '${ok.stderr}');
+      expect(Directory('${temp.path}/lib').listSync(), hasLength(2),
+          reason: 'what the check made is gone');
+
+      for (final args in [
+        ['lib/b.dart', 'lib/a.dart/b.dart'],
+        ['--dry-run', 'lib/b.dart', 'lib/a.dart/b.dart'],
+      ]) {
+        final result = run(['--move', ...args]);
+
+        expect(result.exitCode, 1, reason: '$args');
+        expect(result.stderr,
+            startsWith('Error: could not move lib/b.dart to lib/a.dart/b.dart'),
+            reason: '$args');
+      }
+      expect(at('lib/b.dart').existsSync(), isTrue);
+    });
+
+    test('a dry run refuses a folder the rename cannot write (#339)', () {
+      at('lib/ro/x.dart', 'class X {}\n');
+      at('lib/c.dart', "import 'ro/x.dart';\n");
+      final locked = Directory('${temp.path}/lib/ro');
+      Process.runSync('chmod', ['555', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+      try {
+        File('${locked.path}/probe').createSync();
+        markTestSkipped('chmod 555 does not stop this user from writing');
+        return;
+      } on FileSystemException {
+        // Read-only, as the test needs.
+      }
+
+      for (final args in [
+        ['lib/ro/x.dart', 'lib/x.dart'],
+        ['--dry-run', 'lib/ro/x.dart', 'lib/x.dart'],
+      ]) {
+        final result = run(['--move', ...args]);
+
+        expect(result.exitCode, 1, reason: '$args');
+        expect(result.stderr,
+            startsWith('Error: could not move lib/ro/x.dart to lib/x.dart'),
+            reason: '$args');
+      }
+      expect(at('lib/c.dart').readAsStringSync(), "import 'ro/x.dart';\n");
+    }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
+
     test('moves a folder with all it holds, each file rewritten once (#140)',
         () {
       at('lib/features/auth/user.dart',

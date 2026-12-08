@@ -3424,6 +3424,32 @@ int _move(
           '${e.osError?.message ?? e.message}, so nothing was moved.');
     }
   }
+  // A dry run skips the renames, so it checks what they would meet (#339):
+  // the nearest path above <to> that exists must be a folder, and it and
+  // <from>'s folder must take a new entry, which a folder made and removed in
+  // each finds out. The run learns it from the rename, and puts back the ones
+  // before it.
+  if (dryRun) {
+    for (final (from, to, _) in moves) {
+      var above = File('$currentPath/$to').parent;
+      while (FileSystemEntity.typeSync(above.path) ==
+          FileSystemEntityType.notFound) {
+        above = above.parent;
+      }
+      if (!FileSystemEntity.isDirectorySync(above.path)) {
+        fail('could not move $from to $to: ${relative(above.path)} is not a '
+            'folder.');
+      }
+      for (final dir in {File('$currentPath/$from').parent.path, above.path}) {
+        try {
+          Directory(dir).createTempSync('.tidy_imports_').deleteSync();
+        } on FileSystemException catch (e) {
+          fail('could not move $from to $to: '
+              '${e.osError?.message ?? e.message}');
+        }
+      }
+    }
+  }
 
   // The pairs asked for: the parts that go along are listed below.
   final what = named == 1
