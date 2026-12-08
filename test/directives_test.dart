@@ -433,6 +433,30 @@ void main() {}
         reason: "sorted by it's.dart, not by a truncated `it`",
       );
     });
+
+    test('a directive with no space before its quote is sorted (#345)', () {
+      final result = sortImports([
+        "import 'package:z/z.dart';",
+        "import'dart:io';",
+        'import"package:a/a.dart";',
+        '',
+        'void main() {}',
+      ], 'demo');
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+import'dart:io';
+
+// Package imports:
+import"package:a/a.dart";
+import 'package:z/z.dart';
+
+void main() {}
+''',
+      );
+    });
   });
 
   group('leading // ignore: pragmas', () {

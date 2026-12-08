@@ -1152,9 +1152,10 @@ String _uriOf(RegExpMatch match) => match.group(1) ?? match.group(2)!;
 /// legal Dart, and [_directiveTargets] reads the URI from anywhere in the body
 /// precisely so that shape works — so it is matched up to whitespace or end of
 /// line. `startsWith('import ')` missed it, and the directive slid out of the
-/// sorted block: the failure the multi-line scanner exists to prevent.
-final _opensImport = RegExp(r'^import(?:\s|$)');
-final _opensExport = RegExp(r'^export(?:\s|$)');
+/// sorted block: the failure the multi-line scanner exists to prevent. A quote
+/// may follow it too: `import'dart:io';` is legal Dart (#345).
+final _opensImport = RegExp(r'''^import(?=[\s'"]|$)''');
+final _opensExport = RegExp(r'''^export(?=[\s'"]|$)''');
 
 /// Whether [line], a line with no code on it, opens a note that belongs to the
 /// directive below it: a `//` or a `/* */` comment, not a blank line. Only `//`
@@ -1398,7 +1399,8 @@ bool _startsDirectiveKeyword(String line) =>
     _anyDirective.hasMatch(_leadingCode(line));
 
 /// Matched against a raw line, it says the keyword sits at column 0.
-final _anyDirective = RegExp(r'^(?:import|export|part|library)(?:\s|$)');
+final _anyDirective =
+    RegExp(r'''^(?:import|export|part|library)(?=[\s'"]|$)''');
 
 /// [line] with its comments masked out and its indentation dropped: where a
 /// directive keyword is looked for. `dart format` writes every directive at
@@ -1409,7 +1411,7 @@ String _leadingCode(String line) => _CommentMask().mask(line).trimLeft();
 /// Whether a line, read through [_leadingCode], opens an `import`, `export` or
 /// `part` directive — the kinds that name another file, plus `part of`, which
 /// [_partOf] tells apart once the whole directive is read.
-final _fileDirective = RegExp(r'^(?:import|export|part)(?:\s|$)');
+final _fileDirective = RegExp(r'''^(?:import|export|part)(?=[\s'"]|$)''');
 
 /// A `part of` directive, whatever whitespace separates its two words.
 final _partOf = RegExp(r'^\s*part\s+of\b');
