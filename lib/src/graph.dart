@@ -373,6 +373,14 @@ String? resolveUri(
 }) {
   if (uri.startsWith('dart:')) return null;
   if (uri.startsWith('http:') || uri.startsWith('https:')) return null;
+  // Dart decodes `%20` and the like before it looks for the file (#344).
+  try {
+    uri = Uri.decodeFull(uri);
+  } on ArgumentError {
+    // A `%` without two hex digits: read as written.
+  } on FormatException {
+    // Escapes that are not UTF-8: read as written.
+  }
 
   final List<String> base;
   final String rest;

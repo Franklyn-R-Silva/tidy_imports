@@ -206,6 +206,14 @@ void main() {
         'packages/core/lib/b.dart',
       );
     });
+
+    test('a percent-encoded uri is decoded, as Dart reads it (#344)', () {
+      expect(r('src/my%20file.dart'), 'lib/src/my file.dart');
+      expect(r('package:app/my%20file.dart'), 'lib/my file.dart');
+      // A malformed escape, or one that is not UTF-8, is read as written.
+      expect(r('my%zz.dart'), 'lib/my%zz.dart');
+      expect(r('my%C3%28.dart'), 'lib/my%C3%28.dart');
+    });
   });
 
   group('cycleWalk', () {
