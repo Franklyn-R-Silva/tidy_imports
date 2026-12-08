@@ -1643,8 +1643,10 @@ int _report(
       }
     }
     if (failOnFindings) {
-      stderr.writeln('🚨 --exit-if-changed with nothing to check. '
-          'Run from the project root.');
+      _error(
+          '--exit-if-changed with nothing to check. Run from the project '
+          'root.',
+          label: '🚨 ');
       return 1;
     }
     return 0;
@@ -1808,8 +1810,10 @@ int _report(
   final onlyFiles = patterns.isNotEmpty &&
       patterns.every((arg) => files.projectRelative(currentPath, arg) != null);
   if (failOnFindings && scope.isEmpty && !onlyFiles) {
-    stderr.writeln('\n🚨 --exit-if-changed with no file in scope. Check the '
-        'patterns and ignored_files.');
+    _error(
+        '--exit-if-changed with no file in scope. Check the patterns and '
+        'ignored_files.',
+        label: '\n🚨 ');
     return 1;
   }
   if (failOnFindings && findings > 0) {
