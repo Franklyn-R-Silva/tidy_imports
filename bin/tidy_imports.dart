@@ -3172,9 +3172,14 @@ int _move(
     }
     // A package's `package:` name and pubspec stay where they are, so its
     // importers would be rewritten to paths that no longer resolve.
-    if (folder &&
-        files.filesNamed(currentPath, from, 'pubspec.yaml').isNotEmpty) {
-      fail('$from holds a pubspec.yaml, and --move does not move a package.');
+    try {
+      if (folder &&
+          files.filesNamed(currentPath, from, 'pubspec.yaml').isNotEmpty) {
+        fail('$from holds a pubspec.yaml, and --move does not move a package.');
+      }
+    } on FileSystemException catch (e) {
+      // One under tool/, which no walk before this one lists (#337).
+      fail(_unlistable(currentPath, e));
     }
     if (!folder && !to.endsWith('.dart')) {
       fail('--move moves a Dart file to a Dart file, and $to does not end in '
