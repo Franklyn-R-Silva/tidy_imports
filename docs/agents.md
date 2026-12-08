@@ -108,7 +108,7 @@ remember the first line of the block. In Claude Code, put it in
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(jq -r '.tool_input.file_path'); case \"$f\" in *.dart) dart run tidy_imports \"$f\" ;; esac"
+            "command": "f=$(jq -r '.tool_input.file_path'); case \"$f\" in *.dart) d=$f; until [ \"$d\" = \"$(dirname \"$d\")\" ]; do d=$(dirname \"$d\"); grep -Eqs '^[[:space:]]+tidy_imports:' \"$d/pubspec.yaml\" && cd \"$d\" && exec dart run tidy_imports \"$f\"; done ;; esac; exit 0"
           }
         ]
       }
@@ -117,14 +117,17 @@ remember the first line of the block. In Claude Code, put it in
 }
 ```
 
-The hook reads the path of the file from the tool call (it needs `jq`), and
-sorts it when it is a Dart file. A path tidy_imports leaves alone, such as a
-generated file or one outside the project, passes with exit 0. Start the
-agent in the folder that holds `pubspec.yaml`: anywhere else, such as a
-monorepo root with no pubspec, each write ends in an `Error:`. Any agent
-that runs a command after it writes a file can run the same one. An editor's
-format on save does the same for the files a person writes:
-see [format on save](editors.md#format-on-save).
+The hook reads the path of the file from the tool call (it needs `jq`). For a
+Dart file, it walks up from the file to the nearest `pubspec.yaml` that lists
+tidy_imports (an indented `tidy_imports:` line, as under `dev_dependencies:`)
+and sorts the file from that folder. So it works wherever the agent was
+started, a monorepo root with no `pubspec.yaml` included, and in a pub
+workspace where only the root lists tidy_imports it runs from the root, which
+sorts a member's file as that member. A file with no such `pubspec.yaml` above
+it, or one tidy_imports leaves alone, such as a generated file, passes with
+exit 0 and is not sorted. Any agent that runs a command after it writes a
+file can run the same one. An editor's format on save does the same for the
+files a person writes: see [format on save](editors.md#format-on-save).
 
 ## What each command tells the agent
 
