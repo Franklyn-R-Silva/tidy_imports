@@ -3172,9 +3172,14 @@ int _move(
     }
     // A package's `package:` name and pubspec stay where they are, so its
     // importers would be rewritten to paths that no longer resolve.
-    if (folder &&
-        files.filesNamed(currentPath, from, 'pubspec.yaml').isNotEmpty) {
-      fail('$from holds a pubspec.yaml, and --move does not move a package.');
+    try {
+      if (folder &&
+          files.filesNamed(currentPath, from, 'pubspec.yaml').isNotEmpty) {
+        fail('$from holds a pubspec.yaml, and --move does not move a package.');
+      }
+    } on FileSystemException catch (e) {
+      // One under tool/, which no walk before this one lists (#337).
+      fail(_unlistable(currentPath, e));
     }
     if (!folder && !to.endsWith('.dart')) {
       fail('--move moves a Dart file to a Dart file, and $to does not end in '
@@ -4232,10 +4237,12 @@ Future<void> _mcp() async {
       send(null, 'error', {'code': -32700, 'message': 'Parse error.'});
       continue;
     }
-    // An id is a string or a number; MCP forbids null. Any other is not
-    // echoed: one nested deep enough overflowed the stack writing it back.
+    // An id is a string or an integer; MCP forbids null. Any other is not
+    // echoed: one nested deep enough overflowed the stack writing it back,
+    // 1e400 is Infinity, which cannot be written, and an integer past 64
+    // bits is a double that comes back as another number (#332).
     final id = message is Map ? message['id'] : null;
-    final validId = id is String || id is num;
+    final validId = id is String || id is int;
     // A response (a result or an error) to nothing we asked gets no answer.
     if (message is Map &&
         message['method'] == null &&

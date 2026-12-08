@@ -117,7 +117,12 @@ Map<String, File> dartFiles(
 /// regular expression, `lib/main.dart` also matched `packages/app/lib/main.dart`
 /// and `lib/mainxdart.dart`, and the `lib\main.dart` a Windows editor hands
 /// over matched nothing. Anything else is a regular expression, as documented.
+/// An empty one throws a [FormatException]: a script's unset `"$FILE"` sorted
+/// the whole project (#338).
 List<RegExp> filePatterns(String currentPath, List<String> args) {
+  if (args.contains('')) {
+    throw const FormatException('a blank file pattern matches every file.');
+  }
   return [
     for (final arg in args)
       if (projectRelative(currentPath, arg) case final relative?)

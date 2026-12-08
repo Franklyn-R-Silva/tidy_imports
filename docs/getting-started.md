@@ -67,8 +67,9 @@ Write patterns with **forward slashes on every platform**, Windows included —
 paths are normalised before matching. An argument that names an existing file
 is the exception: it matches that file alone, whichever separator it is
 written with, so an editor or a git hook can hand over the path as it is. With
-no pattern, the whole project is sorted. To leave files out permanently, use
-[`ignored_files`](configuration.md#the-configuration-block).
+no pattern, the whole project is sorted. An empty one (`""`, a script's unset
+variable) would match every file, so it is an error. To leave files out
+permanently, use [`ignored_files`](configuration.md#the-configuration-block).
 
 ### Directories scanned
 
@@ -222,7 +223,8 @@ path under the folder that does not exist yet, such as a `part` build_runner
 has not generated, points under `<to>` too. `<to>` must
 not exist and cannot be inside `<from>`. A folder that holds a `pubspec.yaml`
 is a package and is not moved, nor is one that holds no Dart file the run
-walks. Under `--diff` every file in the folder shows up as a git rename.
+walks. A subfolder it cannot list is one `Error: could not list` line, exit 1,
+nothing moved. Under `--diff` every file in the folder shows up as a git rename.
 
 ### Several moves at once: `--moves`
 
