@@ -3111,6 +3111,7 @@ ignored_files:
         map,
         affected,
         sneaky,
+        sneakyReport,
         typo,
         move,
         batch,
@@ -3144,6 +3145,7 @@ ignored_files:
           'paths': ['lib/z.dart']
         }),
         call(12, 'affected_tests', {'since': '--output=out.txt'}),
+        call(17, 'import_report', {'since': '--output=out.txt'}),
         call(13, 'file_deps', {
           'paths': ['lib/z.dart'],
           'dpeth': 'all',
@@ -3218,6 +3220,11 @@ ignored_files:
       // A ref that git would read as an option never reaches git.
       expect((sneaky['result'] as Map)['isError'], true);
       expect((document(sneaky)['errors'] as List).single,
+          contains('starts with "-"'));
+      expect(tools['import_report']['inputSchema']['properties'].keys,
+          ['patterns', 'since']);
+      expect((sneakyReport['result'] as Map)['isError'], true);
+      expect((document(sneakyReport)['errors'] as List).single,
           contains('starts with "-"'));
       expect(File('${temp.path}/out.txt').existsSync(), isFalse);
       // A misspelled argument is named, never dropped in silence.
@@ -5597,6 +5604,293 @@ lib/core/session.dart
         ]);
       }, skip: skip);
     });
+  });
+
+  group('--report --since (#298)', () {
+    final hasGit = () {
+      try {
+        return Process.runSync('git', ['--version']).exitCode == 0;
+      } on ProcessException {
+        return false;
+      }
+    }();
+    final skip = hasGit ? false : 'git is not on PATH';
+
+    void write(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    String git(List<String> args) {
+      final result = Process.runSync(
+        'git',
+        [
+          '-c',
+          'user.name=test',
+          '-c',
+          'user.email=test@example.com',
+          '-c',
+          'commit.gpgsign=false',
+          ...args,
+        ],
+        workingDirectory: temp.path,
+        stdoutEncoding: utf8,
+      );
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      return result.stdout as String;
+    }
+
+    Set<String> scratch() => {
+          for (final entry in Directory.systemTemp.listSync())
+            if (entry.path.contains('tidy_imports_since_')) entry.path,
+        };
+
+    // An app with two import cycles, one through generated code git ignores,
+    // and a file nothing reaches: findings it has had all along.
+    setUp(() {
+      write('.gitignore', '.dart_tool/\n*.g.dart\n');
+      write('tidy_imports.yaml',
+          'forbidden_imports:\n  - from: /home/\n    to: /cart/\n');
+      write('lib/main.dart',
+          "import 'a.dart';\nimport 'router.dart';\nvoid main() {}\n");
+      write('lib/a.dart', "import 'b.dart';\n");
+      write('lib/b.dart', "import 'a.dart';\n");
+      write('lib/router.dart', "import 'router.g.dart';\n");
+      write('lib/router.g.dart', "import 'router.dart';\n");
+      write('lib/old_dead.dart', '\n');
+    });
+
+    void commitBase() {
+      git(['init', '-q']);
+      git(['add', '-A']);
+      git(['commit', '-q', '--no-verify', '-m', 'base']);
+      git(['branch', 'base']);
+    }
+
+    test('a finding the ref already had is not new, and nothing is written',
+        () {
+      commitBase();
+      final status = git(['status', '--porcelain']);
+      final scratchBefore = scratch();
+
+      final result = run(['--report', '--since=base', '--exit-if-changed']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stdout,
+          '┏━━ What this change does to the import graph (since base)\n'
+          '┗━━ ✔ 0 new findings\n');
+      // Without --since the same project fails.
+      expect(run(['--report', '--exit-if-changed']).exitCode, 1);
+      // The repository, its index and its worktrees are as they were, and the
+      // copy of the tree at the ref is gone.
+      expect(git(['status', '--porcelain']), status);
+      expect(git(['worktree', 'list']).trim().split('\n'), hasLength(1));
+      expect(scratch(), scratchBefore);
+    }, skip: skip);
+
+    test('reports what the change added and what it fixed', () {
+      commitBase();
+      // Committed: a cycle between two features, which breaks the rule too.
+      write('lib/cart/cart.dart', "import '../home/home.dart';\n");
+      write('lib/home/home.dart', "import '../cart/cart.dart';\n");
+      write(
+          'lib/main.dart',
+          "import 'a.dart';\nimport 'cart/cart.dart';\n"
+              "import 'router.dart';\nimport 'user.dart';\nvoid main() {}\n");
+      git(['add', '-A']);
+      git(['commit', '-q', '--no-verify', '-m', 'cart']);
+      // Not committed: a new file nothing reaches, and the old one deleted. A
+      // new model with its generated part, which git ignores: the part was
+      // not there at the ref, or it was fixed as a file nothing reaches.
+      write('lib/new_dead.dart', '\n');
+      File('${temp.path}/lib/old_dead.dart').deleteSync();
+      write('lib/user.dart', "part 'user.g.dart';\n");
+      write('lib/user.g.dart', "part of 'user.dart';\n");
+
+      final json = run(['--report', '--since=base', '--format=json']);
+
+      expect(json.exitCode, 0, reason: '${json.stderr}');
+      final document = jsonDecode(json.stdout as String) as Map;
+      // The keys of the report keep their meaning: the whole project.
+      expect(document['cycles'], hasLength(3));
+      final since = document['since'] as Map;
+      expect(since['ref'], 'base');
+      expect(since['commit'], matches(RegExp(r'^[0-9a-f]{40,64}$')));
+      expect(since['new'], {
+        'cycles': [
+          ['lib/cart/cart.dart', 'lib/home/home.dart'],
+        ],
+        'forbidden': [
+          {'from': 'lib/home/home.dart', 'to': 'lib/cart/cart.dart'},
+        ],
+        'unreachable': ['lib/new_dead.dart'],
+        'misplaced': <Object>[],
+        'dependencies': {
+          'unused': <Object>[],
+          'devOnly': <Object>[],
+          'testOnly': <Object>[],
+        },
+        'coupling': [
+          {'from': 'lib', 'to': 'lib/cart', 'edges': 1},
+          {'from': 'lib/cart', 'to': 'lib/home', 'edges': 1},
+          {'from': 'lib/home', 'to': 'lib/cart', 'edges': 1},
+        ],
+      });
+      expect((since['fixed'] as Map)['unreachable'], ['lib/old_dead.dart']);
+      expect((since['fixed'] as Map)['cycles'], isEmpty);
+
+      final text = run(['--report', '--since=base', '--exit-if-changed']);
+
+      expect(text.exitCode, 1);
+      expect(
+          text.stdout,
+          '┏━━ What this change does to the import graph (since base)\n'
+          '┃  ✖ 1 new import cycle:\n'
+          '┃     lib/cart/cart.dart → lib/home/home.dart → lib/cart/cart.dart\n'
+          '┃  ✖ 1 new import that breaks a forbidden_imports rule:\n'
+          '┃     lib/home/home.dart → lib/cart/cart.dart\n'
+          '┃  ! 1 new file no entry point reaches:\n'
+          '┃     lib/new_dead.dart\n'
+          '┃  ! 3 new dependencies between features:\n'
+          '┃     lib → lib/cart\n'
+          '┃     lib/cart → lib/home\n'
+          '┃     lib/home → lib/cart\n'
+          '┃  ✔ Fixed: 1 file no entry point reaches\n'
+          '┃     lib/old_dead.dart\n'
+          '┗━━ ✖ 3 new findings\n');
+      expect(
+          text.stderr,
+          contains('3 new findings in the imports since base. Failing '
+              'because --exit-if-changed was passed.'));
+
+      // SARIF carries only what the change added, for code scanning.
+      final sarif = run(['--report', '--since=base', '--format=sarif']);
+      final results =
+          (((jsonDecode(sarif.stdout as String) as Map)['runs'] as List).single
+              as Map)['results'] as List;
+      expect([for (final result in results) (result as Map)['ruleId']],
+          ['import-cycle', 'unreachable-file', 'forbidden-import']);
+    }, skip: skip);
+
+    test('a crafted tree writes nothing outside its folder', () async {
+      commitBase();
+      // What git takes on stdin, as `git` takes its arguments.
+      Future<String> gitIn(List<String> args, String input) async {
+        final process =
+            await Process.start('git', args, workingDirectory: temp.path);
+        final out = process.stdout.transform(utf8.decoder).join();
+        final err = process.stderr.transform(utf8.decoder).join();
+        process.stdin.write(input);
+        await process.stdin.close();
+        expect(await process.exitCode, 0, reason: await err);
+        return (await out).trim();
+      }
+
+      // A commit no checkout would write, but git stores: a tree named `..`,
+      // a link named like a Dart file, names with `\` and `:`, a hidden
+      // folder. Each holds Dart that, written, is a file nothing reaches.
+      final dart = await gitIn(
+          ['hash-object', '-w', '--stdin'], "import 'main.dart';\n");
+      final lib = await gitIn(
+          ['mktree'],
+          [
+            git(['ls-tree', 'HEAD:lib']).trim(),
+            '120000 blob $dart\tlink.dart',
+            '100644 blob $dart\ta\\b.dart',
+            '100644 blob $dart\ta:b.dart',
+            '',
+          ].join('\n'));
+      final up = await gitIn(
+          ['mktree'], '100644 blob $dart\ttidy_imports_298_escape.dart\n');
+      final root = await gitIn(
+          ['mktree'],
+          [
+            for (final line in git(['ls-tree', 'HEAD']).trim().split('\n'))
+              if (!line.endsWith('\tlib')) line,
+            '040000 tree $lib\tlib',
+            '040000 tree $up\t..',
+            '040000 tree $up\t.hidden',
+            '',
+          ].join('\n'));
+      final crafted =
+          git(['commit-tree', root, '-p', 'HEAD', '-m', 'crafted']).trim();
+      // The commit HEAD and the ref share is the crafted one.
+      git(['reset', '-q', '--soft', crafted]);
+      final escape =
+          File('${Directory.systemTemp.path}/tidy_imports_298_escape.dart');
+      addTearDown(() {
+        if (escape.existsSync()) escape.deleteSync();
+      });
+      final scratchBefore = scratch();
+
+      final result = run(['--report', '--since=$crafted', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final since =
+          (jsonDecode(result.stdout as String) as Map)['since'] as Map;
+      const none = {
+        'cycles': <Object>[],
+        'forbidden': <Object>[],
+        'unreachable': <Object>[],
+        'misplaced': <Object>[],
+        'dependencies': {
+          'unused': <Object>[],
+          'devOnly': <Object>[],
+          'testOnly': <Object>[],
+        },
+        'coupling': <Object>[],
+      };
+      // None of them was read as a file at the ref.
+      expect(since['new'], none);
+      expect(since['fixed'], none);
+      expect(escape.existsSync(), isFalse);
+      expect(scratch(), scratchBefore);
+    }, skip: skip);
+
+    test('a ref git does not have is one error, exit 1', () {
+      commitBase();
+
+      final result = run(['--report', '--since=nope']);
+
+      expect(result.exitCode, 1);
+      expect(result.stdout, isEmpty);
+      final lines = (result.stderr as String).trim().split('\n');
+      expect(lines, hasLength(1));
+      expect(
+          lines.single,
+          startsWith('Error: --since reads the project at nope from git, and '
+              '`git merge-base nope HEAD` failed'));
+      expect(lines.single, endsWith('a CI checkout needs fetch-depth: 0.'));
+    }, skip: skip);
+
+    test('outside a git repository is one error, exit 1', () {
+      final result = run(['--report', '--since=main', '--format=json']);
+
+      expect(result.exitCode, 1);
+      expect((result.stderr as String).trim().split('\n'), hasLength(1));
+      final document = jsonDecode(result.stdout as String) as Map;
+      expect(document['ok'], false);
+      expect(document['errors'],
+          [startsWith('--since reads the project at main from git')]);
+    }, skip: skip);
+
+    for (final (args, error) in [
+      // Never handed to git, where it would be an option.
+      (['--report', '--since=--output=x'], 'starts with "-", which git'),
+      (
+        ['--report', '--since=main', '--format=mermaid'],
+        'so it takes --format=text, json or sarif, not --format=mermaid.'
+      ),
+    ]) {
+      test('refuses ${args.join(' ')}', () {
+        final result = run(args);
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, isEmpty);
+        expect(result.stderr, contains(error));
+        expect(File('${temp.path}/x').existsSync(), isFalse);
+      });
+    }
   });
 
   group('--map (#138)', () {
