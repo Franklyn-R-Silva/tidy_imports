@@ -88,8 +88,8 @@ class SortOptions {
   final bool relativeImports;
 
   /// The other direction, for `always_use_package_imports`: a relative URI
-  /// that stays inside `lib/` becomes `package:<packageName>/…`. One that
-  /// climbs out of `lib/`, is root-relative (`/x.dart`) or carries a scheme is
+  /// becomes `package:<packageName>/…`, its `..` stopping at `lib/` as Dart's
+  /// does (#371). One that is root-relative (`/x.dart`) or carries a scheme is
   /// left as written. The two are opposites, so [sortImports] throws an
   /// [ArgumentError] when both are on.
   final bool packageImports;
@@ -1630,8 +1630,10 @@ String? _climbing(String file, String uri) {
 }
 
 /// The path, relative to `lib/`, that the relative [uri] written in [from]
-/// points at — or null when [uri] is not a relative path to a Dart file that
-/// stays inside `lib/`.
+/// points at — or null when [uri] is not a relative path to a Dart file.
+///
+/// Dart resolves [uri] against the file's `package:` URI, where `..` stops at
+/// the package: `../../b.dart` from `src/a.dart` is `b.dart` (#371).
 ///
 /// A scheme (`dart:`, `package:`, `http:`) or a leading `/` means the URI is
 /// not relative to [from] at all. Only `.dart` targets count: a conditional
@@ -1645,8 +1647,7 @@ String? _resolveInLib(String from, String uri) {
   for (final segment in uri.split('/')) {
     if (segment == '.' || segment.isEmpty) continue;
     if (segment == '..') {
-      if (parts.isEmpty) return null;
-      parts.removeLast();
+      if (parts.isNotEmpty) parts.removeLast();
       continue;
     }
     parts.add(segment);
