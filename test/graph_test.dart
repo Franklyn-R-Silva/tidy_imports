@@ -373,6 +373,21 @@ void main() {
           isFalse);
     });
 
+    test('skips a file without the word main, and only such a file (#303)', () {
+      expect(
+          declaresMain([
+            "import 'features/domain/user.dart';",
+            'final a = MainAxisAlignment.start;',
+            'void domain() {}',
+          ]),
+          isFalse);
+      // A comment next to the word still leaves it a whole word.
+      expect(declaresMain(['void/* entry */main() {}']), isTrue);
+      expect(declaresMain(['/* x */main/* y */() {}']), isTrue);
+      expect(declaresMain(["import 'domain.dart';", '', 'void main() {}']),
+          isTrue);
+    });
+
     test('reads a main after a /* */ on its own line (#218)', () {
       expect(declaresMain(['/* legacy */ void main() => a();']), isTrue);
       expect(declaresMain(['/* a */ /* b */ main() {}']), isTrue);

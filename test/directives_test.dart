@@ -3103,6 +3103,54 @@ class X {}
       expect(onlyExports(["export 'a.dart'; export 'b.dart';"]), isTrue);
     });
 
+    test('the directives end at the first declaration (#303)', () {
+      // What Dart allows above a directive does not end them.
+      expect(
+        directiveUris([
+          '#!/usr/bin/env dart',
+          '// Copyright',
+          '/// The library.',
+          "@TestOn('vm')",
+          '@Deprecated(',
+          "  'use b',",
+          ')',
+          'library',
+          '    a;',
+          '',
+          '/* a block',
+          '   comment */',
+          "@Deprecated('x')",
+          "import 'b.dart';",
+          "export 'c.dart'",
+          '    show C;',
+          "part 'd.dart';",
+          '',
+          'void main() {}',
+        ]),
+        ['b.dart', 'c.dart', 'd.dart'],
+      );
+      // A directive in a string after the code is text, as it always was.
+      expect(
+        directiveUris([
+          "import 'a.dart';",
+          '',
+          "const s = '''",
+          "import 'x.dart';",
+          "''';",
+          'void f() {',
+          "  print(\"export 'y.dart';\");",
+          '}',
+          "final t = \"part 'z.dart';\";",
+        ]),
+        ['a.dart'],
+      );
+      // Dart refuses a directive below a declaration, so none is read there.
+      expect(
+        directiveUris(["import 'a.dart';", 'class A {}', "import 'b.dart';"]),
+        ['a.dart'],
+      );
+    });
+
     test('a /* */ open after the ; keeps no code in the directive (#256)', () {
       // Kept in the body, the code was sorted above `import 'c.dart';`.
       expect(
