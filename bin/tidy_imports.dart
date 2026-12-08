@@ -4227,10 +4227,12 @@ Future<void> _mcp() async {
       send(null, 'error', {'code': -32700, 'message': 'Parse error.'});
       continue;
     }
-    // An id is a string or a number; MCP forbids null. Any other is not
-    // echoed: one nested deep enough overflowed the stack writing it back.
+    // An id is a string or an integer; MCP forbids null. Any other is not
+    // echoed: one nested deep enough overflowed the stack writing it back,
+    // 1e400 is Infinity, which cannot be written, and an integer past 64
+    // bits is a double that comes back as another number (#332).
     final id = message is Map ? message['id'] : null;
-    final validId = id is String || id is num;
+    final validId = id is String || id is int;
     // A response (a result or an error) to nothing we asked gets no answer.
     if (message is Map &&
         message['method'] == null &&
