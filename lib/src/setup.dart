@@ -35,6 +35,9 @@ const agentInstructions = '''
   Do not grep for it.
 - Before deleting a Dart file, run `dart run tidy_imports --report`. Delete it
   only if it is listed under the files no entry point reaches.
+- Before you finish, run `dart run tidy_imports --report --since=HEAD`
+  (`--since=origin/main` once you have committed) and fix each import cycle,
+  forbidden import or dead file it says your change added.
 - `dart run tidy_imports --exit-if-changed` must pass before you finish.
 - Add `--format=json` to any of these for one JSON document instead of text.
 ''';

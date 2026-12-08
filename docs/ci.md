@@ -177,12 +177,41 @@ jobs:
   the integration tests too, which `flutter test` will not run with unit
   tests: run `flutter test integration_test` in a step of its own.
 
+### Only the findings a pull request adds
+
+A project with old cycles or dead files can still hold the line: on a pull
+request, [`--report --since`](import-graph.md#what-a-change-adds---since)
+fails only on the findings the pull request adds.
+
+```yaml
+name: imports
+on: [pull_request]
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+
+      - name: No new import cycles, dead files or dev-only imports
+        run: dart run tidy_imports --report --since=origin/${{ github.base_ref }} --exit-if-changed
+```
+
+- `fetch-depth: 0` fetches the base branch and its history. The default
+  shallow clone has neither, and `--since` fails with one `Error:` line.
+- `--format=sarif` with `--since` writes only the new findings, for
+  [code scanning](#findings-in-code-scanning) to mark in the pull request.
+
 ## Exit codes
 
 | Code | When |
 |---|---|
 | `0` | Nothing to report. Files were sorted, or — in a read-only mode — none needed it |
-| `1` | Something you asked to hear about: a file needs sorting under `--exit-if-changed`, or no file matched at all; a finding under `--report --exit-if-changed` (an unused or test-only dependency is only a warning); a conflict or a fight, or an `analysis_options.yaml` it cannot read, under `--doctor --exit-if-changed`; an instructions block out of date under `--setup-agent --exit-if-changed`; a configuration problem under `--strict-config`; a file or directory that could not be read; an invalid pattern, flag or value; `git` failing under `--affected --since`; a missing or nameless `pubspec.yaml` |
+| `1` | Something you asked to hear about: a file needs sorting under `--exit-if-changed`, or no file matched at all; a finding under `--report --exit-if-changed` (an unused or test-only dependency is only a warning; with `--since`, only a finding the change added); a conflict or a fight, or an `analysis_options.yaml` it cannot read, under `--doctor --exit-if-changed`; an instructions block out of date under `--setup-agent --exit-if-changed`; a configuration problem under `--strict-config`; a file or directory that could not be read; an invalid pattern, flag or value; `git` failing under `--affected --since` or `--report --since`; a missing or nameless `pubspec.yaml` |
 
 Under `--remove-unused` a failing `dart fix` exits with whatever code `dart fix`
 returned, so a broken analysis stays distinguishable from an unsorted file.
@@ -286,7 +315,7 @@ JSON document, so it reads the config and the files fresh on every call:
 |---|---|---|
 | `sort_imports` | a sort of `files`, or of the project | yes |
 | `check_imports` | `--exit-if-changed --diff` on `files`, or on the project | no |
-| `import_report` | `--report`, narrowed by `patterns` | no |
+| `import_report` | `--report`, narrowed by `patterns`, and `--since` the git ref `since` | no |
 | `file_deps` | `--deps` on `paths`, with `depth`: a whole number or `"all"` | no |
 | `where` | `--where` on `query`, with `from` | no |
 | `find_name` | `--find` on `names`, with `from` | no |

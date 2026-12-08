@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' hide exit, stdout;
 import 'dart:io' as io show exit, stdout;
 import 'dart:math';
+import 'dart:typed_data';
 
 // Package imports:
 import 'package:args/args.dart';
@@ -260,6 +261,12 @@ Future<void> main(List<String> args) async {
   if (affected && since == null && argResults.rest.isEmpty) {
     _error('--affected takes the changed files, --affected lib/main.dart, or '
         'reads them from git with --since=<git-ref>.');
+    exit(1);
+  }
+  // A drawing has no way to show what a change added (#298).
+  if (report && since != null && (format == 'mermaid' || format == 'dot')) {
+    _error('--report --since prints what a change adds, so it takes '
+        '--format=text, json or sarif, not --format=$format.');
     exit(1);
   }
   // --map writes a short outline of the project (#138): to stdout, or into
@@ -583,7 +590,7 @@ Future<void> main(List<String> args) async {
   // own: the file set above is what the *sorter* touches, and using it as the
   // graph's node set deleted every edge leaving a filtered-out file.
   if (report) {
-    exit(_report(
+    exit(await _report(
       currentPath,
       packageName,
       pubspecYaml,
@@ -598,6 +605,7 @@ Future<void> main(List<String> args) async {
       format: format,
       featureDepth: featureDepth,
       sharedFolder: config.sharedFolder,
+      since: since,
     ));
   }
 
@@ -1261,7 +1269,7 @@ const _modes = <_Mode>[
     json: 'report',
     files: true,
     formats: {'text', 'mermaid', 'dot', 'json', 'sarif'},
-    takes: {..._configOptions, 'exit-if-changed', 'feature-depth'},
+    takes: {..._configOptions, 'exit-if-changed', 'feature-depth', 'since'},
   ),
   (
     flag: 'move',
@@ -1635,7 +1643,10 @@ const _registrant = '/lib/generated_plugin_registrant.dart';
 /// [patterns] and [ignoreMatchers] narrow what is *printed*, never what is
 /// *read* — a filter that removed nodes also removed their edges, and
 /// everything they imported looked dead.
-int _report(
+///
+/// With [since], a git ref, it prints only what changed since the commit
+/// [since] and HEAD share, and fails only on the findings added (#298).
+Future<int> _report(
   String currentPath,
   String packageName,
   YamlMap pubspec, {
@@ -1650,7 +1661,8 @@ int _report(
   required String format,
   required int featureDepth,
   required String? sharedFolder,
-}) {
+  required String? since,
+}) async {
   final text = format == 'text';
   final Map<String, File> scanned;
   try {
@@ -1717,64 +1729,129 @@ int _report(
   final rootMatchers = files.compilePatterns(reportRoots, 'report_roots entry');
   final rules = [for (final rule in forbiddenImports) rule.compile()];
 
-  final read = _readGraph(currentPath, packageName, scanned, members);
-  if (read == null) return 1;
-  final (:graph, :directives, :mains, :packages) = read;
-
-  final roots = _roots(
-      graph, directives, mains, packages, pubspec, packageName, rootMatchers);
-
   bool inScope(String path) =>
       (scopeMatchers.isEmpty ||
           scopeMatchers.any((m) => m.hasMatch('/$path'))) &&
       !ignoreMatchers.any((m) => m.hasMatch('/$path'));
 
-  final scope = directives.keys.where(inScope).toList();
-  // Tarjan runs once: the drawings colour every cycle, the text lists the
-  // groups that touch the scope.
-  final cycles = graph.cycles();
-  final groups = cycles.where((g) => g.any(inScope)).toList();
-  final dead = graph.unreachable(roots: roots).where(inScope).toList();
-  // Narrowed by the importer: the import is written in that file.
-  final forbidden =
-      graph.forbidden(rules).where((edge) => inScope(edge.$1)).toList();
+  // What the report finds in the project at [root]: the working tree, or the
+  // tree at --since, read under the same config and patterns.
+  _Read? find(
+    String root,
+    String packageName,
+    YamlMap pubspec,
+    Map<String, File> scanned,
+    List<String> members,
+  ) {
+    final read = _readGraph(root, packageName, scanned, members);
+    if (read == null) return null;
+    final (:graph, :directives, :mains, :packages) = read;
 
-  // The same directives, read against pubspec.yaml. A directory with a
-  // pubspec of its own — a sub-package, an example app — answers to that one.
-  final audit = auditDependencies(
-    pubspec,
-    directivesByFile: directives,
-    ignored: ignoredDependencies,
-    otherPackages: [
-      ...packages.keys,
-      for (final dir in files.reportDirectories)
-        if (File('$currentPath/$dir/pubspec.yaml').existsSync()) dir,
-    ],
-  );
-  // A pattern narrows the files printed: a dev-only package is reported where
-  // an in-scope file imports it. An unused or a test-only dependency is about
-  // what nothing that ships imports — it belongs to the package — so it is
-  // always reported whole.
-  final dependencies = DependencyAudit(
-    audit.unused,
-    {
-      for (final entry in audit.devOnly.entries)
-        if (entry.value.any(inScope))
-          entry.key: entry.value.where(inScope).toList(),
-    },
-    audit.testOnly,
-  );
+    final roots = _roots(
+        graph, directives, mains, packages, pubspec, packageName, rootMatchers);
+    // Tarjan runs once: the drawings colour every cycle, the text lists the
+    // groups that touch the scope.
+    final cycles = graph.cycles();
 
-  final findings =
-      groups.length + forbidden.length + dead.length + dependencies.findings;
-  // A warning, as an unused dependency is: it never fails a run.
-  final misplaced = _misplaced(currentPath, graph,
-      depth: featureDepth,
-      roots: roots,
-      inScope: inScope,
-      rules: rules,
-      sharedFolder: sharedFolder,
-      cycles: cycles);
+    // The same directives, read against pubspec.yaml. A directory with a
+    // pubspec of its own — a sub-package, an example app — answers to that
+    // one.
+    final audit = auditDependencies(
+      pubspec,
+      directivesByFile: directives,
+      ignored: ignoredDependencies,
+      otherPackages: [
+        ...packages.keys,
+        for (final dir in files.reportDirectories)
+          if (File('$root/$dir/pubspec.yaml').existsSync()) dir,
+      ],
+    );
+    return (
+      graph: graph,
+      directives: directives,
+      scope: directives.keys.where(inScope).toList(),
+      cycles: cycles,
+      found: (
+        cycles: cycles.where((g) => g.any(inScope)).toList(),
+        // Narrowed by the importer: the import is written in that file.
+        forbidden:
+            graph.forbidden(rules).where((edge) => inScope(edge.$1)).toList(),
+        dead: graph.unreachable(roots: roots).where(inScope).toList(),
+        // A pattern narrows the files printed: a dev-only package is reported
+        // where an in-scope file imports it. An unused or a test-only
+        // dependency is about what nothing that ships imports — it belongs to
+        // the package — so it is always reported whole.
+        dependencies: DependencyAudit(
+          audit.unused,
+          {
+            for (final entry in audit.devOnly.entries)
+              if (entry.value.any(inScope))
+                entry.key: entry.value.where(inScope).toList(),
+          },
+          audit.testOnly,
+        ),
+        // A warning, as an unused dependency is: it never fails a run.
+        misplaced: _misplaced(root, graph,
+            depth: featureDepth,
+            roots: roots,
+            inScope: inScope,
+            rules: rules,
+            sharedFolder: sharedFolder,
+            cycles: cycles),
+        coupling: graph.coupling(featureDepth),
+      ),
+    );
+  }
+
+  final now = find(currentPath, packageName, pubspec, scanned, members);
+  if (now == null) return 1;
+  final (:graph, :directives, :scope, :cycles, found: report) = now;
+  final (
+    cycles: groups,
+    :forbidden,
+    :dead,
+    :dependencies,
+    :misplaced,
+    coupling: _,
+  ) = report;
+
+  // The same report on the tree at the ref, from a temporary folder deleted
+  // before anything is printed.
+  ({
+    String commit,
+    ImportGraph graph,
+    _Findings added,
+    _Findings fixed
+  })? change;
+  if (since != null) {
+    final base = await _treeAt(currentPath, since, graph);
+    if (base == null) return 1;
+    final root = base.dir.path;
+    final _Read? before;
+    try {
+      Object? yaml;
+      try {
+        yaml = loadYaml(File('$root/pubspec.yaml').readAsStringSync());
+      } on Object {
+        // A project with no pubspec at the ref had nothing to find there.
+      }
+      final pubspecThen = yaml is YamlMap ? yaml : YamlMap();
+      final membersThen = _workspaceMembers(root, pubspecThen['workspace']);
+      before = find(root, _pubspecName(root) ?? packageName, pubspecThen,
+          _importers(root, includeFiles, membersThen), membersThen);
+    } on FileSystemException catch (e) {
+      _error(_unlistable(root, e));
+      return 1;
+    } finally {
+      base.dir.deleteSync(recursive: true);
+    }
+    if (before == null) return 1;
+    final (:added, :fixed) = _compare(now, before);
+    change =
+        (commit: base.commit, graph: before.graph, added: added, fixed: fixed);
+  }
+
+  final findings = _failing(change?.added ?? report);
 
   // A drawing is of the library — what the architecture is made of. Tests,
   // tools and examples still count as importers above; drawn, they would bury
@@ -1791,26 +1868,31 @@ int _report(
         featureDepth: featureDepth,
         dependencies: dependencies.toJson(),
         forbidden: forbidden,
-        misplaced: [
-          for (final file in misplaced)
-            {
-              'path': file.path,
-              'rule': file.rule,
-              'suggestedPath': file.suggestedPath,
-              'importers': file.importers,
-            },
-        ],
+        misplaced: [for (final file in misplaced) _misplacedJson(file)],
       ));
+      // A key of its own, so every other key keeps its meaning.
+      if (change != null) {
+        _putReport({
+          'since': {
+            'ref': since,
+            'commit': change.commit,
+            'new': _findingsJson(change.added),
+            'fixed': _findingsJson(change.fixed),
+          },
+        });
+      }
     case 'sarif':
+      // Under --since, only what the change added, for code scanning to mark.
+      final shown = change?.added ?? report;
       stdout.writeln(const JsonEncoder.withIndent('  ').convert(reportSarif(
         graph,
         root: currentPath,
-        cycles: groups,
-        unreachable: dead,
-        forbidden: forbidden,
-        devOnly: dependencies.devOnly,
+        cycles: shown.cycles,
+        unreachable: shown.dead,
+        forbidden: shown.forbidden,
+        devOnly: shown.dependencies.devOnly,
         misplaced: {
-          for (final file in misplaced) file.path: _whyMisplaced(file),
+          for (final file in shown.misplaced) file.path: _whyMisplaced(file),
         },
       )));
     case 'dot':
@@ -1843,6 +1925,9 @@ int _report(
             '"lib/features/auth/"), or use --format=dot.');
       }
       stdout.write(mermaid);
+    case _ when change != null:
+      _printSince(since!, graph, change.graph, change.added, change.fixed,
+          findings: findings);
     default:
       _printReport(
         graph,
@@ -1871,11 +1956,214 @@ int _report(
     return 1;
   }
   if (failOnFindings && findings > 0) {
-    stderr.writeln('\n🚨 $findings ${findings == 1 ? 'finding' : 'findings'} '
-        'in the imports. Failing because --exit-if-changed was passed.');
+    stderr.writeln('\n🚨 $findings ${change == null ? '' : 'new '}'
+        '${findings == 1 ? 'finding' : 'findings'} in the imports'
+        '${change == null ? '' : ' since $since'}. Failing because '
+        '--exit-if-changed was passed.');
     return 1;
   }
   return 0;
+}
+
+/// What `--report` finds and prints, or what a change added to it or fixed
+/// (#298): the cycles that touch the scope, the imports a rule forbids, the
+/// files no entry point reaches, the dependency audit, the files in another
+/// feature's folder and the pairs of features one imports from the other.
+typedef _Findings = ({
+  List<List<String>> cycles,
+  List<(String, String)> forbidden,
+  List<String> dead,
+  DependencyAudit dependencies,
+  List<_Misplaced> misplaced,
+  List<Coupling> coupling,
+});
+
+/// A project as `--report` reads it: its graph, each file's URIs, the files
+/// in scope, every cycle, and what it finds.
+typedef _Read = ({
+  ImportGraph graph,
+  Map<String, List<String>> directives,
+  List<String> scope,
+  List<List<String>> cycles,
+  _Findings found,
+});
+
+/// How many of [found] fail `--report --exit-if-changed`. An unused or a
+/// test-only dependency, a misplaced file and the coupling are warnings.
+int _failing(_Findings found) =>
+    found.cycles.length +
+    found.forbidden.length +
+    found.dead.length +
+    found.dependencies.findings;
+
+/// What [now] finds that [before] did not, and what [before] found that [now]
+/// does not (#298). A finding is the same when it names the same files, or
+/// the same package: an import cycle counts as added unless one cycle
+/// [before] held all its files, so one that grew or merged is added and one
+/// that shrank or split is not; and as fixed only when none of its files is
+/// in a cycle [now]. A renamed file's findings are added and fixed.
+({_Findings added, _Findings fixed}) _compare(_Read now, _Read before) {
+  _Findings minus(_Findings a, _Findings b, bool Function(List<String>) kept) {
+    List<T> left<T>(List<T> mine, List<T> theirs, Object? Function(T) key) {
+      final keys = {for (final item in theirs) key(item)};
+      return [
+        for (final item in mine)
+          if (!keys.contains(key(item))) item,
+      ];
+    }
+
+    Map<String, List<String>> leftOf(
+      Map<String, List<String>> mine,
+      Map<String, List<String>> theirs,
+    ) =>
+        {
+          for (final entry in mine.entries)
+            if (!theirs.containsKey(entry.key)) entry.key: entry.value,
+        };
+
+    return (
+      cycles: [
+        for (final group in a.cycles)
+          if (!kept(group)) group,
+      ],
+      forbidden: left(a.forbidden, b.forbidden, (edge) => edge),
+      dead: left(a.dead, b.dead, (path) => path),
+      dependencies: DependencyAudit(
+        left(a.dependencies.unused, b.dependencies.unused, (name) => name),
+        leftOf(a.dependencies.devOnly, b.dependencies.devOnly),
+        leftOf(a.dependencies.testOnly, b.dependencies.testOnly),
+      ),
+      misplaced: left(a.misplaced, b.misplaced, (file) => file.path),
+      coupling: left(a.coupling, b.coupling, (pair) => (pair.from, pair.to)),
+    );
+  }
+
+  final then = [for (final group in before.cycles) group.toSet()];
+  final cycling = {for (final group in now.cycles) ...group};
+  return (
+    added: minus(now.found, before.found,
+        (group) => then.any((old) => old.containsAll(group))),
+    fixed:
+        minus(before.found, now.found, (group) => group.any(cycling.contains)),
+  );
+}
+
+/// The import cycle [group] as the text report prints it: a walk along the
+/// imports of [graph] back to its first file.
+String _cycleLine(ImportGraph graph, List<String> group) {
+  final walk = graph.cycleWalk(group);
+  final rest = group.length - walk.length;
+  return '${walk.join(' → ')} → ${walk.first}'
+      '${rest > 0 ? '  (+$rest more in this group)' : ''}';
+}
+
+/// [file] in the JSON of `--report`.
+Map<String, Object?> _misplacedJson(_Misplaced file) => {
+      'path': file.path,
+      'rule': file.rule,
+      'suggestedPath': file.suggestedPath,
+      'importers': file.importers,
+    };
+
+/// [found] in the JSON of `--report --since`, each key written as the
+/// report's own key of that name is (#298).
+Map<String, Object?> _findingsJson(_Findings found) => {
+      'cycles': found.cycles,
+      'forbidden': [
+        for (final (from, to) in found.forbidden) {'from': from, 'to': to},
+      ],
+      'unreachable': found.dead,
+      'misplaced': [for (final file in found.misplaced) _misplacedJson(file)],
+      'dependencies': found.dependencies.toJson(),
+      'coupling': [
+        for (final pair in found.coupling)
+          {'from': pair.from, 'to': pair.to, 'edges': pair.edges},
+      ],
+    };
+
+/// The text form of `--report --since` (#298): what the change since [ref]
+/// added, then what it fixed, each cycle walked in its own graph, [now] or
+/// [before]. [findings] is how many of [added] fail the run.
+void _printSince(
+  String ref,
+  ImportGraph now,
+  ImportGraph before,
+  _Findings added,
+  _Findings fixed, {
+  required int findings,
+}) {
+  stdout.writeln('┏━━ What this change does to the import graph '
+      '(since $ref)');
+  final red = '✖'.red();
+  final yellow = '!'.yellow();
+  for (final (found, graph, gone) in [
+    (added, now, false),
+    (fixed, before, true),
+  ]) {
+    void say(String mark, int count, String one, String many,
+        Iterable<String> lines) {
+      if (count == 0) return;
+      final what = '$count ${count == 1 ? one : many}';
+      stdout
+          .writeln(gone ? '┃  ${'✔'.green()} Fixed: $what' : '┃  $mark $what:');
+      for (final line in lines) {
+        stdout.writeln('┃     $line');
+      }
+    }
+
+    final fresh = gone ? '' : 'new ';
+    final (:cycles, :forbidden, :dead, :dependencies, :misplaced, :coupling) =
+        found;
+    say(red, cycles.length, '${fresh}import cycle', '${fresh}import cycles', [
+      for (final group in cycles) _cycleLine(graph, group),
+    ]);
+    say(
+        red,
+        forbidden.length,
+        '${fresh}import that breaks a forbidden_imports rule',
+        '${fresh}imports that break a forbidden_imports rule',
+        [for (final (from, to) in forbidden) '$from → $to']);
+    say(yellow, dead.length, '${fresh}file no entry point reaches',
+        '${fresh}files no entry point reaches', dead);
+    say(
+        red,
+        dependencies.devOnly.length,
+        '${fresh}dev dependency imported under lib/, bin/ or hook/',
+        '${fresh}dev dependencies imported under lib/, bin/ or hook/', [
+      for (final MapEntry(key: name, value: importers)
+          in dependencies.devOnly.entries)
+        '$name — ${importers.join(', ')}',
+    ]);
+    say(
+        yellow,
+        dependencies.unused.length,
+        '${fresh}dependency nothing imports',
+        '${fresh}dependencies nothing imports',
+        dependencies.unused);
+    say(
+        yellow,
+        dependencies.testOnly.length,
+        '${fresh}dependency only tests and tools import',
+        '${fresh}dependencies only tests and tools import', [
+      for (final MapEntry(key: name, value: importers)
+          in dependencies.testOnly.entries)
+        '$name — ${importers.join(', ')}',
+    ]);
+    say(yellow, misplaced.length, "${fresh}file in another feature's code",
+        "${fresh}files in another feature's code", [
+      for (final file in misplaced) ...[
+        '${file.path}   ${_whyMisplaced(file)}',
+        if (file.suggestedPath case final to? when !gone)
+          '  dart run tidy_imports --move ${file.path} $to',
+      ],
+    ]);
+    say(yellow, coupling.length, '${fresh}dependency between features',
+        '${fresh}dependencies between features', [
+      for (final pair in coupling) '${pair.from} → ${pair.to}',
+    ]);
+  }
+  stdout.writeln('┗━━ ${findings == 0 ? '✔'.green() : '✖'.red()} '
+      '$findings new ${findings == 1 ? 'finding' : 'findings'}');
 }
 
 /// The files `--report` walks from to find the dead ones.
@@ -2111,10 +2399,7 @@ void _printReport(
         '${groups.length == 1 ? 'group' : 'groups'} of files that import '
         'each other:');
     for (final group in groups) {
-      final walk = graph.cycleWalk(group);
-      final rest = group.length - walk.length;
-      stdout.writeln('┃     ${walk.join(' → ')} → ${walk.first}'
-          '${rest > 0 ? '  (+$rest more in this group)' : ''}');
+      stdout.writeln('┃     ${_cycleLine(graph, group)}');
     }
   }
 
@@ -3275,39 +3560,187 @@ int _affected(
 /// The files changed since [ref], as paths from [currentPath], which git
 /// lists relative to it: what differs between the working tree and the commit
 /// [ref] and HEAD share, committed or not, with a deleted file and both sides
-/// of a rename, and the files git does not track yet. The one place that runs
-/// git. Null, once the error is said, when git cannot answer.
+/// of a rename, and the files git does not track yet. Null, once the error is
+/// said, when git cannot answer.
 List<String>? _changedSince(String currentPath, String ref) {
-  String? git(List<String> args) {
-    final ProcessResult result;
-    try {
-      result = Process.runSync('git', args,
-          workingDirectory: currentPath,
-          stdoutEncoding: utf8,
-          stderrEncoding: utf8);
-    } on ProcessException catch (e) {
-      _error('--since reads the changed files from git, which could not run: '
-          '${e.message}');
-      return null;
-    }
-    if (result.exitCode == 0) return '${result.stdout}';
-    final said = '${result.stderr}'.trim().split('\n').first;
-    _error('--since reads the changed files from git, and '
-        '`git ${args.join(' ')}` failed${said.isEmpty ? '.' : ': $said'}');
-    return null;
-  }
-
-  final base = git(['merge-base', ref, 'HEAD'])?.trim();
+  const what = 'the changed files';
+  final base = _mergeBase(currentPath, ref, what);
   if (base == null) return null;
-  final diff =
-      git(['diff', '--name-only', '--no-renames', '--relative', '-z', base]);
+  final diff = _git(currentPath,
+      ['diff', '--name-only', '--no-renames', '--relative', '-z', base], what);
   if (diff == null) return null;
-  final untracked = git(['ls-files', '--others', '--exclude-standard', '-z']);
+  final untracked = _git(
+      currentPath, ['ls-files', '--others', '--exclude-standard', '-z'], what);
   if (untracked == null) return null;
   return [
     for (final path in '$diff$untracked'.split('\x00'))
       if (path.isNotEmpty) path,
   ];
+}
+
+/// What `git` [args] prints, run in [currentPath]: with [_treeAt]'s
+/// `cat-file`, the one place that runs git. Each argument is one, never
+/// through a shell, and a `--since` ref never starts with `-`. Null, once the
+/// error is said with [what] `--since` reads and [hint], when git cannot run
+/// or fails.
+String? _git(String currentPath, List<String> args, String what,
+    {String hint = ''}) {
+  final ProcessResult result;
+  try {
+    result = Process.runSync('git', args,
+        workingDirectory: currentPath,
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8);
+  } on ProcessException catch (e) {
+    _error('--since reads $what from git, which could not run: ${e.message}');
+    return null;
+  }
+  if (result.exitCode == 0) return '${result.stdout}';
+  final said = '${result.stderr}'.trim().split('\n').first;
+  _error('--since reads $what from git, and `git ${args.join(' ')}` '
+      'failed${said.isEmpty ? '' : ': $said'}'
+      '${said.endsWith('.') ? '' : '.'}$hint');
+  return null;
+}
+
+/// The commit [ref] and HEAD share, which `--since` compares with.
+String? _mergeBase(String currentPath, String ref, String what) =>
+    _git(currentPath, ['merge-base', ref, 'HEAD'], what,
+            hint: ' A ref that is not fetched is not there: a CI checkout '
+                'needs fetch-depth: 0.')
+        ?.trim();
+
+/// The project's Dart files and pubspecs as they were at the commit [ref] and
+/// HEAD share, written into a new temporary folder the caller deletes, and
+/// that commit (#298). Nothing in the repository is written: git lists the
+/// tree and prints each file, and the index and the worktrees stay as they
+/// are. Only regular files are written, never a link, and none whose path
+/// could leave the folder or lies in a folder the walk never enters (`.x/`).
+/// Two kinds of file the report reads [now] are copied from the working tree
+/// instead: one git ignores whose importer or owner was there at the ref
+/// (generated code, never committed, or every cycle through it would be
+/// new), and one in a submodule, whose files the tree does not hold. Null,
+/// once the error is said, when git cannot answer.
+Future<({Directory dir, String commit})?> _treeAt(
+  String currentPath,
+  String ref,
+  ImportGraph now,
+) async {
+  final what = 'the project at $ref';
+  final commit = _mergeBase(currentPath, ref, what);
+  if (commit == null) return null;
+  final tree = _git(currentPath, ['ls-tree', '-r', '-z', '-l', commit], what);
+  if (tree == null) return null;
+  // --directory names an ignored folder (build/, .dart_tool/) once, unread.
+  final ignored = _git(
+      currentPath,
+      [
+        'ls-files',
+        '-z',
+        '--others',
+        '--ignored',
+        '--exclude-standard',
+        '--directory',
+      ],
+      what);
+  if (ignored == null) return null;
+
+  // Path -> blob and its size, from `<mode> <type> <object> <size>\t<path>`,
+  // the path relative to the project; and the submodules.
+  final blobs = <String, (String, int)>{};
+  final submodules = <String>[];
+  for (final entry in tree.split('\x00')) {
+    final tab = entry.indexOf('\t');
+    if (tab < 0) continue;
+    final [mode, _, blob, size, ...] =
+        entry.substring(0, tab).split(RegExp(' +'));
+    final path = entry.substring(tab + 1);
+    final segments = path.split('/');
+    final name = segments.last;
+    if (mode == '160000') submodules.add('$path/');
+    if (mode.startsWith('100') &&
+        (name.endsWith('.dart') || name == 'pubspec.yaml') &&
+        !path.contains(RegExp(r'[\\:]')) &&
+        segments
+            .take(segments.length - 1)
+            .every((s) => s.isNotEmpty && !s.startsWith('.'))) {
+      blobs[path] = (blob, int.parse(size));
+    }
+  }
+
+  final dir = Directory.systemTemp.createTempSync('tidy_imports_since_');
+  var done = false;
+  try {
+    // One process for every file: `git show` would be one for each. Its
+    // output, `<object> blob <size>\n<content>\n` for each in the order
+    // asked, goes straight into one buffer of that size.
+    final bytes = Uint8List(blobs.values.fold(
+        0,
+        (sum, blob) =>
+            sum + '${blob.$1} blob ${blob.$2}\n'.length + blob.$2 + 1));
+    var at = 0;
+    final git = await Process.start('git', ['cat-file', '--batch'],
+        workingDirectory: currentPath);
+    final read = git.stdout.forEach((chunk) {
+      if (at + chunk.length <= bytes.length) {
+        bytes.setRange(at, at + chunk.length, chunk);
+      }
+      at += chunk.length;
+    });
+    final errors =
+        git.stderr.transform(const Utf8Decoder(allowMalformed: true)).join();
+    for (final (blob, _) in blobs.values) {
+      git.stdin.writeln(blob);
+    }
+    await git.stdin.close();
+    await read;
+    if (await git.exitCode != 0) {
+      final said = (await errors).trim().split('\n').first;
+      _error('--since reads $what from git, and `git cat-file --batch` '
+          'failed${said.isEmpty ? '.' : ': $said'}');
+      return null;
+    }
+    if (at != bytes.length) {
+      _error('--since reads $what from git, and `git cat-file --batch` gave '
+          '$at bytes where the tree holds ${bytes.length}.');
+      return null;
+    }
+    at = 0;
+    for (final MapEntry(key: path, value: (blob, size)) in blobs.entries) {
+      at += '$blob blob $size\n'.length;
+      File('${dir.path}/$path')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(Uint8List.sublistView(bytes, at, at + size));
+      at += size + 1;
+    }
+
+    final ignoredPaths = ignored.split('\x00').toSet();
+    final ignoredDirs = [
+      for (final path in ignoredPaths)
+        if (path.endsWith('/')) path,
+    ];
+    final importers = now.importers;
+    // shortcut: an ignored file only another ignored file imports is left
+    // out; walk the importers to a fixed point if generated code chains.
+    for (final path in now.edges.keys) {
+      final copied = !blobs.containsKey(path) &&
+          (submodules.any(path.startsWith) ||
+              (ignoredPaths.contains(path) ||
+                      ignoredDirs.any(path.startsWith)) &&
+                  (importers[path] ?? const <String>{}).any(blobs.containsKey));
+      if (!copied) continue;
+      File('${dir.path}/$path').parent.createSync(recursive: true);
+      File('$currentPath/$path').copySync('${dir.path}/$path');
+    }
+    done = true;
+    return (dir: dir, commit: commit);
+  } on FileSystemException catch (e) {
+    _error('--since could not copy $what into ${dir.path}: '
+        '${e.osError?.message ?? e.message}');
+    return null;
+  } finally {
+    if (!done) dir.deleteSync(recursive: true);
+  }
 }
 
 /// Every sub-package under `packages/`, as directory -> name, read from each
@@ -4320,15 +4753,26 @@ final _tools = <String, _Tool>{
         'forbidden_imports rule forbids, files no entry point reaches, '
         'dependencies nothing imports or only tests import, the most imported '
         'files and how the features couple. Writes nothing. Returns the JSON '
-        'document of --report.',
+        'document of --report. Given "since", its "since" key holds what a '
+        'change did: the findings "new" since that git ref, and "fixed".',
     properties: {
       'patterns': _pathsSchema('Regular expressions on the path from the '
           'project root that narrow what is reported. None reports the whole '
           'project.'),
+      'since': {
+        'type': 'string',
+        'description': 'A git ref: compare with the project at the commit it '
+            'and HEAD share, uncommitted and untracked files included.',
+      },
     },
     required: [],
     writes: false,
-    args: (a) => ['--report', '--', ..._strings(a, 'patterns')],
+    args: (a) => [
+          '--report',
+          if (_string(a, 'since') case final since?) '--since=$since',
+          '--',
+          ..._strings(a, 'patterns'),
+        ],
   ),
   'file_deps': (
     description: 'For each Dart file: the project files and packages it '
