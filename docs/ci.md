@@ -344,6 +344,15 @@ that asks for 2025-03-26, which requires JSON-RPC batches, is answered with
 is an `Invalid request` error. Protocol messages are the whole
 of stdout; what the modes say on stderr goes to stderr.
 
+A tool call costs what its command costs, because it runs that command.
+Nothing is kept between calls, so a repeated call takes as long as the first,
+and every read-only tool reads every Dart file again: its time grows with the
+size of the source, about 1.3 s for each 10 MB of Dart on a Ryzen 7 5800H
+laptop, so 1 s at about 1,500 files of a usual size and 6.5 s at 10,000.
+`check_imports` on a few files stays under 0.1 s, and memory under 80 MB.
+[The architecture notes](architecture.md) have the numbers and the script
+that measures them.
+
 ## pre-commit
 
 ```yaml
