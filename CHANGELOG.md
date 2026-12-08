@@ -1,3 +1,7 @@
+## Unreleased
+
+* The README shows the OpenSSF Scorecard badge (#378)
+
 ## 3.0.0 (2026-12-05)
 
 The import graph that `--report` reads becomes a set of tools for people and
