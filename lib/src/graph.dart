@@ -234,14 +234,25 @@ class ImportGraph {
   /// importer's path matches the rule's first pattern and the target's path
   /// its second. Paths are read with a leading slash (`/lib/a.dart`), as
   /// `ignored_files` reads them, so a `forbidden_imports` rule is written the
-  /// same way.
+  /// same way. `ForbiddenImport.compile` makes a rule.
   List<(String, String)> forbidden(List<(RegExp, RegExp)> rules) => [
         for (final from in edges.keys.toList()..sort())
           for (final to in edges[from]!.toList()..sort())
-            if (rules
-                .any((r) => r.$1.hasMatch('/$from') && r.$2.hasMatch('/$to')))
-              (from, to),
+            if (rules.any((rule) => rule.forbids(from, to))) (from, to),
       ];
+
+  /// The reverse of [edges]: each file something imports, mapped to the
+  /// files that import it. A file nothing imports is not a key. Built on each
+  /// call.
+  Map<String, Set<String>> get importers {
+    final importers = <String, Set<String>>{};
+    edges.forEach((from, targets) {
+      for (final to in targets) {
+        (importers[to] ??= {}).add(from);
+      }
+    });
+    return importers;
+  }
 
   /// Whether [file] sits under the `lib/` of any package in [packages].
   bool isLibraryFile(String file) => libraryRoot(file, packages) != null;
@@ -454,4 +465,13 @@ String? libraryRoot(String file, Map<String, String> packages) {
     }
   }
   return best;
+}
+
+/// A compiled `forbidden_imports` rule, as `ForbiddenImport.compile` returns
+/// it: the importer's pattern and the target's.
+extension ForbiddenRule on (RegExp, RegExp) {
+  /// Whether the rule forbids [from] to import [to], both read with a leading
+  /// slash (`/lib/a.dart`), as `ignored_files` reads a path.
+  bool forbids(String from, String to) =>
+      $1.hasMatch('/$from') && $2.hasMatch('/$to');
 }

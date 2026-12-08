@@ -356,7 +356,7 @@ Future<void> main(List<String> args) async {
   try {
     files.compilePatterns(config.reportRoots, 'report_roots entry');
     for (final rule in config.forbiddenImports) {
-      files.compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
+      rule.compile();
     }
   } on FormatException catch (e) {
     _error(e.message);
@@ -1381,6 +1381,12 @@ String _unterminated(int line) =>
     'the directive on line $line never ends, a `;` or a quote is missing. '
     'It was left as it is.';
 
+/// [path] as a node name: from [currentPath], `/`-separated, with no leading
+/// slash.
+String _relative(String currentPath, String path) => files
+    .toPosix(path.replaceFirst(currentPath, ''))
+    .replaceFirst(RegExp('^/'), '');
+
 /// A directory the walk could not list, as the one line a user error gets. It
 /// used to be a `PathAccessException` under a stack trace — a folder owned by
 /// root inside `test/` was enough.
@@ -1656,12 +1662,7 @@ int _report(
   // once already in main(); a bad one has exited by now, so none can throw.
   final scopeMatchers = files.filePatterns(currentPath, patterns);
   final rootMatchers = files.compilePatterns(reportRoots, 'report_roots entry');
-  final rules = <(RegExp, RegExp)>[];
-  for (final rule in forbiddenImports) {
-    final [from, to] = files
-        .compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
-    rules.add((from, to));
-  }
+  final rules = [for (final rule in forbiddenImports) rule.compile()];
 
   final read = _readGraph(currentPath, packageName, scanned, members);
   if (read == null) return 1;
@@ -1905,7 +1906,7 @@ List<_Misplaced> _misplaced(
   }
 
   bool forbids(String from, String to) =>
-      rules.any((r) => r.$1.hasMatch('/$from') && r.$2.hasMatch('/$to'));
+      rules.any((rule) => rule.forbids(from, to));
 
   // A file that imports two or more other features, such as a router or a DI
   // file, wires them together: it says nothing about where they belong. The
@@ -1920,12 +1921,7 @@ List<_Misplaced> _misplaced(
       }.difference({null, featureOf(file)}).length >
       1;
 
-  final importers = <String, Set<String>>{};
-  graph.edges.forEach((from, targets) {
-    for (final to in targets) {
-      (importers[to] ??= {}).add(from);
-    }
-  });
+  final importers = graph.importers;
 
   final cycleOf = {
     for (final group in cycles)
@@ -2262,16 +2258,11 @@ void _printMetrics(
   List<String> members, {
   bool apps = false,
 }) {
-  // Node names: project-relative, '/'-separated, no leading slash.
-  String relative(String absolute) => files
-      .toPosix(absolute.replaceFirst(currentPath, ''))
-      .replaceFirst(RegExp('^/'), '');
-
   final directives = <String, List<String>>{};
   final mains = <String>{};
   final unreadable = <String>[];
   for (final entry in scanned.entries) {
-    final path = relative(entry.key);
+    final path = _relative(currentPath, entry.key);
     final List<String> lines;
     try {
       // Directives are ASCII. A Latin-1 comment must not cost the file its
@@ -2347,12 +2338,7 @@ int _deps(
     targets.add(path);
   }
 
-  final importers = <String, Set<String>>{};
-  graph.edges.forEach((from, targets) {
-    for (final to in targets) {
-      (importers[to] ??= {}).add(from);
-    }
-  });
+  final importers = graph.importers;
 
   // Every file up to [steps] edges from [start] along [next], [start] left
   // out; null steps walks to the end.
@@ -2616,13 +2602,7 @@ int _map(
   final cycles = graph.cycles().where((group) => group.any(inScope)).length;
   final dead = graph.unreachable(roots: roots).where(inScope).length;
   final forbidden = graph
-      .forbidden([
-        for (final rule in forbiddenImports)
-          if (files.compilePatterns(
-                  [rule.from, rule.to], 'forbidden_imports pattern')
-              case [final from, final to])
-            (from, to),
-      ])
+      .forbidden([for (final rule in forbiddenImports) rule.compile()])
       .where((edge) => inScope(edge.$1))
       .length;
 
@@ -2840,12 +2820,7 @@ int _affected(
       file.endsWith('_test.dart') && testFolders.any(file.startsWith);
   final tests = read.directives.keys.where(isTest).toList()..sort();
 
-  final importers = <String, Set<String>>{};
-  graph.edges.forEach((from, targets) {
-    for (final to in targets) {
-      (importers[to] ??= {}).add(from);
-    }
-  });
+  final importers = graph.importers;
 
   // Breadth-first from every changed Dart file at once, along the importers,
   // so each file reached keeps the next one on its shortest way to a change.
@@ -3022,10 +2997,6 @@ Map<String, String> _subPackages(
   List<String> members, {
   bool apps = false,
 }) {
-  String relative(String dir) => files
-      .toPosix(dir.replaceFirst(currentPath, ''))
-      .replaceFirst(RegExp('^/'), '');
-
   final found = <String, String>{};
   // The sorter's own walk: a `listSync(recursive: true)` here followed links,
   // so a Flutter app's `.plugin_symlinks/` took the report into the pub cache.
@@ -3033,7 +3004,7 @@ Map<String, String> _subPackages(
       in files.filesNamed(currentPath, 'packages', 'pubspec.yaml')) {
     // A pubspec that does not parse belongs to no package we can name.
     final name = _pubspecName(entity.parent.path);
-    if (name != null) found[relative(entity.parent.path)] = name;
+    if (name != null) found[_relative(currentPath, entity.parent.path)] = name;
   }
   for (final dir in members) {
     final name = _pubspecName('$currentPath/$dir');
@@ -3042,10 +3013,12 @@ Map<String, String> _subPackages(
 
   final names = <String, String?>{};
   for (final path in scanned) {
-    final top = relative(path).split('/').first;
+    final top = _relative(currentPath, path).split('/').first;
     if (!apps && files.reportDirectories.contains(top)) continue;
     final owner = _owningPackage(currentPath, path, '', names);
-    if (owner.root != currentPath) found[relative(owner.root)] = owner.name;
+    if (owner.root != currentPath) {
+      found[_relative(currentPath, owner.root)] = owner.name;
+    }
   }
   return found;
 }
@@ -3093,9 +3066,7 @@ List<String> _workspaceMembers(String currentPath, Object? workspace) {
       continue;
     }
     for (final pubspec in files.filesNamed(currentPath, name, 'pubspec.yaml')) {
-      final dir = files
-          .toPosix(pubspec.parent.path.replaceFirst(currentPath, ''))
-          .replaceFirst(RegExp('^/'), '');
+      final dir = _relative(currentPath, pubspec.parent.path);
       if (entries.any((e) => e.hasMatch(dir))) members.add(dir);
     }
   }
@@ -3216,11 +3187,10 @@ int _move(
     _error(_unlistable(currentPath, e));
     return 1;
   }
-  String relative(String absolute) => files
-      .toPosix(absolute.replaceFirst(currentPath, ''))
-      .replaceFirst(RegExp('^/'), '');
   final packages = _subPackages(currentPath, scanned.keys, members);
-  final sorted = {for (final path in runFiles.keys) relative(path)};
+  final sorted = {
+    for (final path in runFiles.keys) _relative(currentPath, path)
+  };
   // shortcut: a sub-package's own ignored_files and include_files are not read
   // for a new path; read them here if a move into such a folder gets sorted.
   bool sortsAt(String path) =>
@@ -3294,7 +3264,7 @@ int _move(
       continue;
     }
     final inside = [
-      for (final path in scanned.keys.map(relative))
+      for (final path in scanned.keys.map((f) => _relative(currentPath, f)))
         if (path.startsWith('$from/')) path,
     ];
     if (!inside.any((path) => files.walks(currentPath, path,
@@ -3308,7 +3278,7 @@ int _move(
     try {
       for (final entity in Directory('$currentPath/$from')
           .listSync(recursive: true, followLinks: false)) {
-        final path = relative(entity.path);
+        final path = _relative(currentPath, entity.path);
         if (entity is File && !dartMoves.containsKey(path)) {
           along[path] = '$to${path.substring(from.length)}';
         }
@@ -3342,7 +3312,7 @@ int _move(
   // From under lib/, no URI reaches a file outside every lib/ (#278).
   final unreachable = <String>[];
   for (final entry in scanned.entries) {
-    final path = relative(entry.key);
+    final path = _relative(currentPath, entry.key);
     final at = dartMoves[path] ?? path;
     final List<int> bytes;
     try {
@@ -3390,12 +3360,7 @@ int _move(
   // A move keeps every edge, but an import that pointed at nothing can now
   // reach a moved file, and forbidden_imports read paths. What the move would
   // add is refused, what is there already is not (#140).
-  final rules = <(RegExp, RegExp)>[];
-  for (final rule in forbiddenImports) {
-    final [from, to] = files
-        .compilePatterns([rule.from, rule.to], 'forbidden_imports pattern');
-    rules.add((from, to));
-  }
+  final rules = [for (final rule in forbiddenImports) rule.compile()];
   final back = {for (final e in dartMoves.entries) e.value: e.key};
   String old(String path) => back[path] ?? path;
   final before = ImportGraph.build(was, packageName, packages: packages);
@@ -3455,8 +3420,9 @@ int _move(
         above = above.parent;
       }
       if (!FileSystemEntity.isDirectorySync(above.path)) {
-        fail('could not move $from to $to: ${relative(above.path)} is not a '
-            'folder, so nothing was moved.');
+        fail('could not move $from to $to: '
+            '${_relative(currentPath, above.path)} is not a folder, so nothing '
+            'was moved.');
       }
       if (Platform.isWindows) continue;
       for (final dir in [
@@ -3466,7 +3432,7 @@ int _move(
           '$currentPath/$from',
       ]) {
         if ((FileStat.statSync(dir).mode & 0x92) == 0) {
-          final name = relative(dir);
+          final name = _relative(currentPath, dir);
           fail('could not move $from to $to: ${name.isEmpty ? '.' : name} '
               'cannot be written, so nothing was moved.');
         }
