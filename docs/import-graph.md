@@ -178,7 +178,9 @@ warning below. SDK entries
 package, where dev dependencies resolve — which is exactly what makes it easy
 to miss. Pub never resolves a package's dev dependencies for the packages that
 depend on it, so nobody who depends on yours can build it. Move it to
-`dependencies`.
+`dependencies`. In an app (`publish_to: none` or a `lib/main.dart`) only
+`lib/` counts: nobody depends on an app, so its `bin/` and `hook/` may use dev
+dependencies, but a Flutter release build leaves dev-dependency plugins out.
 
 **A dependency only tests and tools import** — a warning, the mirror case.
 Declared under `dependencies:` and imported only from `test/`, `tool/`,

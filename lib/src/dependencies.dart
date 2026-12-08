@@ -17,6 +17,8 @@ class DependencyAudit {
   /// It compiles in the package itself, which is what makes it easy to miss:
   /// the root package resolves its dev dependencies. Pub never resolves them
   /// for a package that depends on this one, so that package cannot build.
+  /// For an app ([isAppPackage]) only `lib/` counts: nobody depends on one,
+  /// but a Flutter release build leaves dev-dependency plugins out.
   final Map<String, List<String>> devOnly;
 
   /// Package -> the files under `test/`, `tool/`, `example/`, `benchmark/` or
@@ -94,6 +96,7 @@ DependencyAudit auditDependencies(
     if (generatesL10n) 'intl',
   };
   final foreign = [for (final dir in otherPackages) '$dir/'];
+  final isApp = isAppPackage(pubspec, directivesByFile.keys);
 
   final imported = <String>{};
   final runtimeImports = <String>{};
@@ -104,10 +107,10 @@ DependencyAudit auditDependencies(
     final file = entry.key;
     if (foreign.any(file.startsWith)) continue;
     // What runs for the packages that depend on this one: its library, its
-    // executables, and its build hooks.
+    // executables, and its build hooks. Nobody depends on an app, but its
+    // release build drops dev-dependency plugins, so its lib/ counts (#335).
     final shipped = file.startsWith('lib/') ||
-        file.startsWith('bin/') ||
-        file.startsWith('hook/');
+        !isApp && (file.startsWith('bin/') || file.startsWith('hook/'));
     // What only development runs. Anything else — web/, a top-level src/ —
     // may be the app's runtime, so its imports are never test-only (#86).
     final devTime = const [
@@ -146,7 +149,7 @@ DependencyAudit auditDependencies(
   ]..sort();
   // Nobody depends on an app, so nobody resolves its dependencies for nothing.
   final testOnly = {
-    if (!isAppPackage(pubspec, directivesByFile.keys))
+    if (!isApp)
       for (final package in audited)
         if (imported.contains(package) && !runtimeImports.contains(package))
           package: testImports[package]!,

@@ -160,6 +160,30 @@ flutter:
       expect(audit.devOnly.keys, ['build_runner']);
     });
 
+    test("an app's bin/ and hook/ ship to nobody; its lib/ still counts (#335)",
+        () {
+      final audit = auditDependencies(
+        pubspec('''
+name: app
+publish_to: none
+dev_dependencies:
+  args: any
+  build_runner: any
+  mocktail: any
+'''),
+        directivesByFile: {
+          'bin/seed.dart': ['package:args/args.dart'],
+          'hook/build.dart': ['package:build_runner/build_runner.dart'],
+          // A Flutter release build leaves dev-dependency plugins out.
+          'lib/home.dart': ['package:mocktail/mocktail.dart'],
+        },
+      );
+
+      expect(audit.devOnly, {
+        'mocktail': ['lib/home.dart'],
+      });
+    });
+
     test('a dev dependency imported from test/ is where it belongs', () {
       final audit = auditDependencies(
         declared,
