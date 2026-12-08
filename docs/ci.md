@@ -211,7 +211,7 @@ jobs:
 | Code | When |
 |---|---|
 | `0` | Nothing to report. Files were sorted, or — in a read-only mode — none needed it |
-| `1` | Something you asked to hear about: a file needs sorting under `--exit-if-changed`, or no file matched at all; a finding under `--report --exit-if-changed` (an unused or test-only dependency is only a warning; with `--since`, only a finding the change added); a conflict or a fight, or an `analysis_options.yaml` it cannot read, under `--doctor --exit-if-changed`; a configuration problem under `--strict-config`; a file or directory that could not be read; an invalid pattern, flag or value; `git` failing under `--affected --since` or `--report --since`; a missing or nameless `pubspec.yaml` |
+| `1` | Something you asked to hear about: a file needs sorting under `--exit-if-changed`, or no file matched at all; a finding under `--report --exit-if-changed` (an unused or test-only dependency is only a warning; with `--since`, only a finding the change added); a conflict or a fight, or an `analysis_options.yaml` it cannot read, under `--doctor --exit-if-changed`; an instructions block out of date under `--setup-agent --exit-if-changed`; a configuration problem under `--strict-config`; a file or directory that could not be read; an invalid pattern, flag or value; `git` failing under `--affected --since` or `--report --since`; a missing or nameless `pubspec.yaml` |
 
 Under `--remove-unused` a failing `dart fix` exits with whatever code `dart fix`
 returned, so a broken analysis stays distinguishable from an unsorted file.
@@ -227,7 +227,7 @@ that is a bug worth
 A script, an editor extension or an AI agent should not read the text: its
 wording, colours and box drawing change between releases. Add `--format=json`
 to a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--report`,
-`--deps`, `--where`, `--find`, `--place`, `--affected` or `--map`, and the
+`--deps`, `--where`, `--find`, `--place`, `--affected`, `--map` or `--setup-agent`, and the
 run prints one JSON document instead, and nothing else on stdout:
 
 ```sh
@@ -262,9 +262,9 @@ dart run tidy_imports --exit-if-changed --format=json
 |---|---|
 | `schemaVersion` | `1`. Bumped only when a key changes meaning or goes away; a new key is not a new version |
 | `tool`, `version` | `tidy_imports` and the version `--version` prints |
-| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `doctor`, `report`, `deps`, `where`, `find`, `place`, `affected` or `map` |
+| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `doctor`, `report`, `deps`, `where`, `find`, `place`, `affected`, `map` or `setup-agent` |
 | `ok` | `true` when the run exits 0. The exit code is the same as without `--format=json` |
-| `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, the config file `--doctor --apply` wrote. Not yet a file only `dart fix` changed under `--remove-unused` |
+| `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, the config file `--doctor --apply` wrote, each file `--setup-agent` writes or would write, always with its `"diff"`. Not yet a file only `dart fix` changed under `--remove-unused` |
 | `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |
 | `skipped` | A sort, a check or a dry run: each file left alone, as `{"path", "reason"}`. The reason is `generated` |
 | `where` | `--where`: `{"path", "uri", "package", "member", "directive"}`. `uri` is `null` for a file outside every `lib/`, `member` is `null` for the root package, and `directive` is `null` without `--from`. `changed` is empty |
@@ -276,8 +276,9 @@ dart run tidy_imports --exit-if-changed --format=json
 | `deps` | `--deps`: one entry per path, `{"path", "imports", "packages", "importers", "tests", "cycleFiles"}`, described in [the import graph](import-graph.md#one-file---deps). `changed` is empty |
 | `affected` | `--affected`: one entry per test, `{"path", "because", "through"}`, described in [the import graph](import-graph.md#the-tests-a-change-reaches---affected). Empty when no test is affected. `changed` is empty |
 | `map` | `--map`: the Markdown block, [described in the import graph](import-graph.md#a-map-of-the-project---map). `changed` holds the `--write` file when it changed or would change |
+| `features` | `--map`: one entry per feature of the map's table, `{"name", "files", "names", "note"}`: its main public names (at most 5, maybe none) and its line from `feature_notes`, or `null` |
 | `warnings` | Each warning, as stderr says it without the `Warning:` label. Under `--doctor`, its notes and the problems reading `analysis_options.yaml` too |
-| `errors` | Each error, the same way. A file a check finds unsorted is not one: it is in `changed`, and `ok` is `false`. Nor is a map `--map --write --exit-if-changed` finds out of date |
+| `errors` | Each error, the same way. A file a check finds unsorted is not one: it is in `changed`, and `ok` is `false`. Nor is a map `--map --write --exit-if-changed` finds out of date, or a block `--setup-agent --exit-if-changed` does |
 
 Paths are from the project root, with `/` on every platform. stderr does not
 change: warnings and errors still go there too, as under `--report --format`,
@@ -321,7 +322,7 @@ JSON document, so it reads the config and the files fresh on every call:
 | `where` | `--where` on `query`, with `from` | no |
 | `find_name` | `--find` on `names`, with `from` | no |
 | `place_file` | `--place` on `name`, with `--feature` from `feature` | no |
-| `project_map` | `--map`, the Markdown under `map` | no |
+| `project_map` | `--map`, the Markdown under `map`, each feature's names and note under `features` | no |
 | `affected_tests` | `--affected` on `paths`, or `--since` the git ref `since` | no |
 | `move_files` | `--move` of a file or a folder from `from` to `to`, or one `--moves` run of the `[from, to]` pairs in `moves`, all or nothing; `dry_run` is true unless set to false, and adds `--diff` | yes |
 
@@ -344,6 +345,15 @@ that asks for 2025-03-26, which requires JSON-RPC batches, is answered with
 `id` is neither a string nor an integer (`null`, `1.5`, or one past 64 bits)
 is an `Invalid request` error. Protocol messages are the whole
 of stdout; what the modes say on stderr goes to stderr.
+
+A tool call costs what its command costs, because it runs that command.
+Nothing is kept between calls, so a repeated call takes as long as the first,
+and every read-only tool reads every Dart file again: its time grows with the
+size of the source, about 1.3 s for each 10 MB of Dart on a Ryzen 7 5800H
+laptop, so 1 s at about 1,500 files of a usual size and 6.5 s at 10,000.
+`check_imports` on a few files stays under 0.1 s, and memory under 80 MB.
+[The architecture notes](architecture.md) have the numbers and the script
+that measures them.
 
 ## pre-commit
 

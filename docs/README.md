@@ -14,7 +14,7 @@ option, every configuration key, and the reasoning behind the defaults.
 | [Tricky imports](tricky-imports.md) | Multi-line, conditional, indented and commented directives — and what is never moved |
 | [CI](ci.md) | GitHub Actions, exit codes, JSON for scripts and agents, an MCP server for AI agents, pre-commit, a graph in the job summary, unsorted files marked in the pull request, findings in code scanning |
 | [Editors, git hooks and melos](editors.md) | A VS Code task and format on save, an Android Studio / IntelliJ external tool, lefthook, melos scripts |
-| [Using it from an AI agent](agents.md) | A block for the agent's instructions file, a Claude Code hook that sorts each file it writes, what each command tells the agent |
+| [Using it from an AI agent](agents.md) | `--setup-agent`, a block for the agent's instructions file, a Claude Code hook that sorts each file it writes, what each command tells the agent |
 | [Using it as a library](library-api.md) | The pure functions behind the CLI |
 | [Coming from import_sorter](migrating-from-import_sorter.md) | What changed, and how to switch |
 | [Architecture](architecture.md) | For contributors: how the code is laid out, and the invariants past bugs taught |

@@ -23,6 +23,7 @@ import 'package:tidy_imports/src/files.dart' as files;
 import 'package:tidy_imports/src/graph.dart';
 import 'package:tidy_imports/src/graph_export.dart';
 import 'package:tidy_imports/src/pubspec_sort.dart' as pubspec_sort;
+import 'package:tidy_imports/src/setup.dart';
 import 'package:tidy_imports/src/sort.dart' as sort;
 import 'package:tidy_imports/src/version.dart' as version;
 
@@ -89,6 +90,7 @@ Future<void> main(List<String> args) async {
     ..addOption('since', valueHelp: 'git-ref')
     ..addFlag('map', negatable: false)
     ..addOption('write', valueHelp: 'file')
+    ..addFlag('setup-agent', negatable: false)
     ..addFlag('mcp', negatable: false);
 
   // A typo in a flag is the same kind of mistake as a typo in a file pattern,
@@ -157,6 +159,7 @@ Future<void> main(List<String> args) async {
       if (name == 'place') 'place': null,
       if (name == 'affected') 'affected': [],
       if (name == 'map') 'map': null,
+      if (name == 'map') 'features': [],
       'changed': [],
       if (modes.isEmpty) ...{
         'unchanged': 0,
@@ -280,6 +283,12 @@ Future<void> main(List<String> args) async {
         '--write <file>.');
     exit(1);
   }
+  // Unlike --map's, its block is not the only thing it would print.
+  if (argResults['setup-agent'] == true && writeTo == '-') {
+    _error('--setup-agent --write names the instructions file to write, so '
+        'it takes no -. Without --apply, it prints what it would write.');
+    exit(1);
+  }
 
   final currentPath = Directory.current.path;
 
@@ -319,6 +328,16 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
   final packageName = declaredName;
+
+  // --setup-agent writes the files an agent reads (#300), and reads no config.
+  if (argResults['setup-agent'] == true) {
+    exit(_setupAgent(
+      currentPath,
+      writeTo: writeTo,
+      write: argResults['apply'] == true && !dryRun && !exitOnChange,
+      check: exitOnChange,
+    ));
+  }
 
   // pubspec.lock may be absent in pub workspaces / monorepos where a
   // root-level lock file is used instead. Fall back to empty dependencies
@@ -705,6 +724,8 @@ Future<void> main(List<String> args) async {
       reportRoots: config.reportRoots,
       forbiddenImports: config.forbiddenImports,
       featureDepth: featureDepth,
+      featureNotes: config.featureNotes,
+      sayIssues: sayIssues,
       // - is stdout, as for --moves -: it made a file named - (#277).
       writeTo: writeTo == '-' ? null : writeTo,
       check: exitOnChange,
@@ -1339,6 +1360,14 @@ const _modes = <_Mode>[
     files: false,
     formats: {'text', 'json'},
     takes: {..._configOptions, 'exit-if-changed', 'feature-depth', 'write'},
+  ),
+  (
+    flag: 'setup-agent',
+    does: 'sets up an AI agent',
+    json: 'setup-agent',
+    files: false,
+    formats: {'text', 'json'},
+    takes: {'apply', 'dry-run', 'exit-if-changed', 'write'},
   ),
 ];
 
@@ -2973,19 +3002,8 @@ int _find(
   final fromFile = fromArg == null ? null : _fromFile(currentPath, fromArg);
   if (fromArg != null && fromFile == null) return 1;
 
-  // Only a `part` points at a part file: importing or exporting one does not
-  // compile. So the files that point at it part it.
   final importers = graph.importers;
-  String library(String part) {
-    var file = part;
-    final seen = {file};
-    while (declared[file]?.isPart ?? false) {
-      final owners = [...?importers[file]]..sort();
-      if (owners.isEmpty || !seen.add(owners.first)) break;
-      file = owners.first;
-    }
-    return file;
-  }
+  String library(String part) => _libraryOf(part, declared, importers);
 
   // A part cannot hold an import: it goes in the library the part is of.
   final from = fromFile == null ? null : library(fromFile);
@@ -3067,6 +3085,25 @@ int _find(
     }
   }
   return code;
+}
+
+/// The library [part] belongs to: the file that parts it, up a chain of parts
+/// too, or [part] itself when it is none. Only a `part` points at a part
+/// file, since importing or exporting one does not compile, so the files that
+/// point at it in [importers] part it.
+String _libraryOf(
+  String part,
+  Map<String, ({List<Declaration> declarations, bool isPart})> declared,
+  Map<String, Set<String>> importers,
+) {
+  var file = part;
+  final seen = {file};
+  while (declared[file]?.isPart ?? false) {
+    final owners = [...?importers[file]]..sort();
+    if (owners.isEmpty || !seen.add(owners.first)) break;
+    file = owners.first;
+  }
+  return file;
 }
 
 /// The lines of the project file [path], decoded as [_readGraph] decodes
@@ -3235,9 +3272,11 @@ const _mapEnd = '<!-- /tidy_imports:map -->';
 /// `--map`: a short Markdown outline of the project, for a person or an agent
 /// starting on it (#138): its packages, entry points, features, most imported
 /// files, `forbidden_imports` rules and the count of `--report`'s findings.
-/// Read from the graph `--report` reads, so the counts agree with it. Printed,
-/// or put between the markers of [writeTo], which [check] only compares.
-/// Returns the exit code.
+/// Read from the graph `--report` reads, so the counts agree with it. Under
+/// each feature, its note from [featureNotes] and its main public names
+/// (#301). Printed, or put between the markers of [writeTo], which [check]
+/// only compares. A note for a feature the map does not show goes to
+/// [sayIssues]. Returns the exit code.
 int _map(
   String currentPath,
   String packageName,
@@ -3248,6 +3287,8 @@ int _map(
   required List<String> reportRoots,
   required List<ForbiddenImport> forbiddenImports,
   required int featureDepth,
+  required Map<String, String> featureNotes,
+  required void Function(List<String> issues) sayIssues,
   required String? writeTo,
   required bool check,
 }) {
@@ -3258,7 +3299,9 @@ int _map(
     _error(_unlistable(currentPath, e));
     return 1;
   }
-  final read = _readGraph(currentPath, packageName, scanned, members);
+  final declared = <String, ({List<Declaration> declarations, bool isPart})>{};
+  final read = _readGraph(currentPath, packageName, scanned, members,
+      declarations: declared);
   if (read == null) return 1;
   final (:graph, :directives, :mains, :packages) = read;
 
@@ -3308,6 +3351,33 @@ int _map(
       scope: directives.keys.where(inScope).toSet(), top: 10);
   String code(String text) => '`$text`';
 
+  final shown = {for (final feature in features) feature.name};
+  sayIssues([
+    for (final folder in featureNotes.keys)
+      if (!shown.contains(folder))
+        'option `feature_notes` has a note for `$folder`, which is no feature '
+            'the map shows at feature_depth $featureDepth. Ignoring it.',
+  ]);
+  final names = _mainNames(graph, declared, featureDepth, inScope);
+  // What each feature holds, after the table: its note, and its main names.
+  final holds = [
+    for (final feature in features)
+      if ((featureNotes[feature.name], names[feature.name])
+          case (final note, final held) when note != null || held != null) ...[
+        '- **${feature.name}**${note == null ? '' : ': $note'}',
+        if (held != null) '  ${held.map(code).join(', ')}',
+      ],
+  ];
+  _json?['features'] = [
+    for (final feature in features)
+      {
+        'name': feature.name,
+        'files': feature.files,
+        'names': names[feature.name] ?? const <String>[],
+        'note': featureNotes[feature.name],
+      },
+  ];
+
   final block = [
     _mapStart,
     '## Project map (tidy_imports)',
@@ -3324,6 +3394,7 @@ int _map(
         '| ${feature.name} | ${feature.files} | '
             '${imports[feature.name]?.join(', ') ?? '—'} | '
             '${feature.instability?.toStringAsFixed(2) ?? '—'} |',
+      if (holds.isNotEmpty) ...['', ...holds],
     ],
     if (mostImported.isNotEmpty) ...[
       '',
@@ -3404,6 +3475,165 @@ int _map(
   }
   stdout.writeln('${'✔'.green()} Wrote the map to $writeTo');
   return 0;
+}
+
+/// `--setup-agent` (#300): the block of instructions in [writeTo]
+/// (`AGENTS.md` by default) between its marker lines, the hook that sorts
+/// each Dart file Claude Code writes in `.claude/settings.json`, and the MCP
+/// server in `.mcp.json`. Says what it would write, and writes it under
+/// [write]; under [check], exits 1 when the block is out of date. Every file
+/// is read and edited before the first is written, so one that does not parse
+/// stops the run with nothing written. Returns the exit code.
+int _setupAgent(
+  String currentPath, {
+  required String? writeTo,
+  required bool write,
+  required bool check,
+}) {
+  final instructions = writeTo ?? 'AGENTS.md';
+  final edits = [
+    (instructions, putInstructions),
+    ('.claude/settings.json', addHook),
+    ('.mcp.json', addMcpServer),
+  ];
+  final writes = <(String, File, String)>[];
+  var stale = false;
+  for (final (name, edit) in edits) {
+    // Only inside the project, and through no link, which could lead out.
+    final path = files.projectRelative(currentPath, name, mustExist: false);
+    var linked = false;
+    var at = currentPath;
+    for (final segment in path?.split('/') ?? const <String>[]) {
+      at = '$at/$segment';
+      linked = linked || FileSystemEntity.isLinkSync(at);
+    }
+    if (path == null || path.isEmpty || linked) {
+      _error('$name is outside the project or reached through a link, and '
+          '--setup-agent writes only inside the project. Nothing was '
+          'written.');
+      return 1;
+    }
+    final file = File('$currentPath/$path');
+    final String? before;
+    try {
+      before = file.existsSync() ? file.readAsStringSync() : null;
+    } on FileSystemException catch (e) {
+      _error('could not read $path: ${e.osError?.message ?? e.message}');
+      return 1;
+    }
+    final Edit edited;
+    try {
+      edited = edit(before);
+    } on FormatException catch (e) {
+      _error('$path ${e.message}. Fix it by hand; nothing was written.');
+      return 1;
+    }
+    final (:text, :relaid, :differs) = edited;
+    // A block pasted by hand is not one --exit-if-changed can vouch for.
+    if (name == instructions && (text != null || differs != null)) {
+      stale = true;
+    }
+    if (differs != null) {
+      _warn('$path $differs.');
+      continue;
+    }
+    if (text == null) {
+      stdout.writeln('${'✔'.green()} $path is up to date');
+      continue;
+    }
+    if (relaid) {
+      _warn('$path is laid out otherwise than tidy_imports writes JSON, so '
+          'adding the entry lays out the rest of it again too.');
+    }
+    final diff = unifiedDiff(before ?? '', text, path);
+    _add('changed', {'path': path, 'diff': diff});
+    if (!write) stdout.write('Would write $path:\n$diff');
+    writes.add((path, file, text));
+  }
+
+  // What the check found, not what went wrong: not in the JSON errors.
+  if (check && stale) {
+    stderr.writeln('🚨 the tidy_imports block in $instructions is out of '
+        'date. Run `dart run tidy_imports --setup-agent --apply'
+        '${writeTo == null ? '' : ' --write $writeTo'}`.');
+    return 1;
+  }
+  if (!write) {
+    if (writes.isNotEmpty) {
+      stdout.writeln('Nothing was written: --setup-agent --apply writes it.');
+    }
+    return 0;
+  }
+  for (final (path, file, text) in writes) {
+    try {
+      file.parent.createSync(recursive: true);
+      // rewrite keeps a byte order mark, and reads the file first.
+      file.existsSync()
+          ? files.rewrite(file, text)
+          : file.writeAsStringSync(text);
+    } on FileSystemException catch (e) {
+      _error('could not write $path: ${e.osError?.message ?? e.message}');
+      return 1;
+    }
+    stdout.writeln('${'✔'.green()} Wrote $path');
+  }
+  return 0;
+}
+
+/// The kinds of declaration `--map` names under a feature: what a reader
+/// looks for first, not its variables.
+const _mapKinds = {
+  'class',
+  'mixin',
+  'enum',
+  'extension',
+  'extension type',
+  'typedef',
+  'function',
+};
+
+/// The main public names of each feature at [depth] that has one, at most 5
+/// (#301): the names of [declared] files in [scope], ranked by how many files
+/// outside the feature import the file that declares them, then by how many
+/// import it at all (a barrel's files rank by their use inside), then by
+/// name. A part's names rank by its library's importers. `main` and names
+/// with a `$`, which generated code writes, are left out.
+Map<String, List<String>> _mainNames(
+  ImportGraph graph,
+  Map<String, ({List<Declaration> declarations, bool isPart})> declared,
+  int depth,
+  bool Function(String file) scope,
+) {
+  final importers = graph.importers;
+  final byFeature = <String, List<(String, int, int)>>{};
+  for (final MapEntry(key: file, value: (:declarations, isPart: _))
+      in declared.entries) {
+    final feature = graph.featureOf(file, depth);
+    if (feature == null || !scope(file)) continue;
+    final users = importers[_libraryOf(file, declared, importers)] ?? const {};
+    final outside =
+        users.where((user) => graph.featureOf(user, depth) != feature).length;
+    for (final declaration in declarations) {
+      final name = declaration.name;
+      if (_mapKinds.contains(declaration.kind) &&
+          name != 'main' &&
+          !name.contains(r'$')) {
+        (byFeature[feature] ??= []).add((name, outside, users.length));
+      }
+    }
+  }
+  return {
+    for (final MapEntry(key: feature, value: candidates) in byFeature.entries)
+      feature: {
+        for (final (name, _, _) in candidates
+          ..sort((a, b) => a.$2 != b.$2
+              ? b.$2.compareTo(a.$2)
+              : a.$3 != b.$3
+                  ? b.$3.compareTo(a.$3)
+                  : a.$1.compareTo(b.$1)))
+          name,
+      }.take(5).toList(),
+  };
 }
 
 /// The `test/` and `integration_test/` folders of the packages in [dirs],
@@ -4939,11 +5169,13 @@ final _tools = <String, _Tool>{
   ),
   'project_map': (
     description: 'A short Markdown map of the project: its packages, entry '
-        'points, features and what each imports, the most imported files, '
+        'points, features with what each imports, its main public names and '
+        'its note from the config, the most imported files, '
         'the forbidden_imports rules and the count of import cycles, dead '
         'files and forbidden imports. Read it before working on an unfamiliar '
         'project. Writes nothing. Returns the JSON document of --map, the '
-        'Markdown under "map".',
+        'Markdown under "map" and each feature\'s names and note under '
+        '"features".',
     properties: {},
     required: [],
     writes: false,
