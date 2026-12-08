@@ -47,7 +47,7 @@ void main() {
     test('refuses to climb above the project root', () {
       expect(
         resolveUri('../../../etc/passwd',
-            from: 'lib/a.dart', packageName: 'app'),
+            from: 'bin/a.dart', packageName: 'app'),
         isNull,
       );
     });
@@ -144,7 +144,8 @@ void main() {
       String? uri(String file, String target) => importUri(file, target,
           packageName: 'app', packages: const {'packages/core': 'core'});
 
-      // Resolved against package:app/billing/pay.dart, ../../tool/ climbs out.
+      // Resolved against package:app/billing/pay.dart, ../../tool/ stops at
+      // lib/: it names lib/tool/token.dart (#342).
       expect(uri('lib/billing/pay.dart', 'tool/token.dart'), isNull);
       expect(
           uri('packages/core/lib/a.dart', 'packages/core/tool/t.dart'), isNull);
@@ -190,7 +191,23 @@ void main() {
     });
 
     test('climbing exactly to the root is nothing', () {
-      expect(r('..', from: 'lib/a.dart'), isNull);
+      expect(r('..', from: 'bin/a.dart'), isNull);
+    });
+
+    test('a relative uri under lib/ never climbs out of it (#342)', () {
+      // As Dart resolves it against package:app/src/a.dart.
+      expect(r('../../b.dart', from: 'lib/src/a.dart'), 'lib/b.dart');
+      expect(r('../x/../../y.dart', from: 'lib/src/a.dart'), 'lib/y.dart');
+      expect(r('/../b.dart', from: 'lib/src/a.dart'), 'lib/b.dart');
+      expect(
+        resolveUri('../../b.dart',
+            from: 'packages/core/lib/a.dart',
+            packageName: 'app',
+            packages: {'packages/core': 'core'}),
+        'packages/core/lib/b.dart',
+      );
+      expect(r('../../b.dart', from: 'test/src/a_test.dart'), 'b.dart',
+          reason: 'outside every lib/, it climbs as written');
     });
 
     test('a package uri walks .. the same way a relative one does', () {
@@ -205,6 +222,14 @@ void main() {
             packages: {'packages/core': 'core'}),
         'packages/core/lib/b.dart',
       );
+    });
+
+    test('a percent-encoded uri is decoded, as Dart reads it (#344)', () {
+      expect(r('src/my%20file.dart'), 'lib/src/my file.dart');
+      expect(r('package:app/my%20file.dart'), 'lib/my file.dart');
+      // A malformed escape, or one that is not UTF-8, is read as written.
+      expect(r('my%zz.dart'), 'lib/my%zz.dart');
+      expect(r('my%C3%28.dart'), 'lib/my%C3%28.dart');
     });
   });
 
@@ -439,6 +464,14 @@ void main() {
       expect(uris, ['dart:io', 'src/foo.dart', 'model.g.dart']);
     });
 
+    test('reads a directive with no space before its quote (#345)', () {
+      expect(
+        directiveUris(
+            ["import'dart:io';", 'export"a.dart";', "part'b.g.dart';"]),
+        ['dart:io', 'a.dart', 'b.g.dart'],
+      );
+    });
+
     test('skips `part of`, which points the other way', () {
       expect(directiveUris(["part of 'parent.dart';"]), isEmpty);
     });
@@ -541,6 +574,19 @@ void main() {
 
       expect(uris, ['real.dart']);
     });
+
+    test('reads a uri written as adjacent strings as one (#336)', () {
+      expect(
+        directiveUris([
+          "import 'src/' 'b.dart';",
+          "import 'c/' /* d */ 'd.dart';",
+          "export 'e/'",
+          '    "e.dart";',
+          "import r'f/' r'f.dart';",
+        ]),
+        ['src/b.dart', 'c/d.dart', 'e/e.dart', 'f/f.dart'],
+      );
+    });
   });
 
   group('rewriteForMoves, one move (#106)', () {
@@ -556,6 +602,28 @@ void main() {
             moves: {from: to},
             packageName: 'app',
             packages: packages);
+
+    test('rewrites a uri written as adjacent strings as one (#336)', () {
+      expect(
+        move([
+          "import 'auth/' 'user.dart';",
+          "import 'package:app/auth/'",
+          "    'user.dart' as u; // why",
+          "export 'auth/' // the folder",
+          "    'user.dart' show User;",
+          '',
+          'void main() {}',
+        ], file: 'lib/main.dart'),
+        [
+          "import 'core/user.dart';",
+          "import 'package:app/core/user.dart' as u; // why",
+          "export 'core/user.dart' // the folder",
+          '     show User;',
+          '',
+          'void main() {}',
+        ],
+      );
+    });
 
     test('an importer keeps the form each URI was written in', () {
       expect(
@@ -640,8 +708,11 @@ void main() {
             file: 'lib/src/fake.dart',
             from: 'lib/src/fake.dart',
             to: 'test/fake.dart'),
-        ["import 'package:app/src/model.dart';", "import 'util.dart';"],
-        reason: 'and lib/ reaches outside it by the only form that works',
+        [
+          "import 'package:app/src/model.dart';",
+          "import 'package:app/test/util.dart';",
+        ],
+        reason: "from lib/, Dart stops `..` at lib/: it named lib/test/ (#342)",
       );
     });
 
@@ -789,11 +860,12 @@ void main() {
               {'test/x_test.dart': 'lib/x.dart'}),
           ["import '../../b/test/shared.dart';"]);
       expect(lost, ['tool/token.dart', '../b/test/shared.dart']);
-      // Already from lib/ to outside every lib/: the move adds nothing to it.
+      // From lib/, `..` stops at lib/ (#342): it names lib/tool/env.dart
+      // before the move and after it.
       expect(
           rewrite(["import '../tool/env.dart';"], 'lib/main.dart',
               {'lib/main.dart': 'lib/app/main.dart'}),
-          ["import '../../tool/env.dart';"]);
+          ["import '../tool/env.dart';"]);
       expect(lost, hasLength(2));
     });
 

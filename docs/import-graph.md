@@ -178,7 +178,9 @@ warning below. SDK entries
 package, where dev dependencies resolve — which is exactly what makes it easy
 to miss. Pub never resolves a package's dev dependencies for the packages that
 depend on it, so nobody who depends on yours can build it. Move it to
-`dependencies`.
+`dependencies`. In an app (`publish_to: none` or a `lib/main.dart`) only
+`lib/` counts: nobody depends on an app, so its `bin/` and `hook/` may use dev
+dependencies, but a Flutter release build leaves dev-dependency plugins out.
 
 **A dependency only tests and tools import** — a warning, the mirror case.
 Declared under `dependencies:` and imported only from `test/`, `tool/`,
@@ -336,8 +338,8 @@ flowchart LR
 
 Ids follow path order, so the same graph always prints the same text and a diff
 of two reports shows exactly what changed. Mermaid stops drawing past 500
-edges — the run warns you on stderr; narrow it with a pattern
-(`"lib/features/auth/"`) or switch to DOT.
+edges or 50,000 characters (long paths reach that first) — the run warns you
+on stderr; narrow it with a pattern (`"lib/features/auth/"`) or switch to DOT.
 
 Tests, tools and examples are left out of the drawing, since they would bury
 the architecture — but they still count as importers, so a file only a test

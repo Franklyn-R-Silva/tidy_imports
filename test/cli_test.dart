@@ -1292,6 +1292,32 @@ tidy_imports:
       expect(result.stderr, contains('--exit-if-changed'));
     });
 
+    test('--exit-if-changed fails on lints it could not read (#341)', () {
+      File('${temp.path}/analysis_options.yaml').writeAsStringSync(
+        'linter:\n  rules:\n    - directives_ordering\nbad: [\n',
+      );
+
+      final result = run(['--doctor', '--exit-if-changed']);
+
+      expect(result.exitCode, 1);
+      expect(result.stdout, contains('not valid YAML'));
+      expect(result.stdout, isNot(contains('is on')));
+      expect(result.stdout, isNot(contains('Nothing to change')));
+      expect(run(['--doctor']).exitCode, 0, reason: 'only the gate fails');
+
+      // A file that includes itself is read once: every rule is known.
+      File('${temp.path}/analysis_options.yaml').writeAsStringSync(
+        'include: analysis_options.yaml\nlinter:\n  rules:\n    - avoid_print\n',
+      );
+
+      final looped = run(['--doctor', '--exit-if-changed']);
+
+      expect(looped.exitCode, 0, reason: '${looped.stderr}');
+      expect(looped.stdout, contains('includes itself'));
+      expect(looped.stdout, contains('is on'));
+      expect(looped.stdout, contains('Nothing to change'));
+    });
+
     test('a blank-line fight follows the language version, not the SDK', () {
       // `dart format` at language 3.0 keeps imports tight, so blank_lines off
       // is no fight there, whatever SDK runs it (#43).
@@ -2186,6 +2212,20 @@ tidy_imports:
       expect(result.stdout, contains('class '), reason: 'dead.dart is dashed');
     });
 
+    test('--format=mermaid warns past 50,000 characters too (#348)', () {
+      // Long paths pass Mermaid's maxTextSize well before its 500 edges.
+      for (var i = 0; i < 300; i++) {
+        libFile('${'long_name_' * 19}$i.dart')
+            .writeAsStringSync('class A$i {}\n');
+      }
+
+      final result = run(['--report', '--format=mermaid']);
+
+      expect(result.exitCode, 0);
+      expect((result.stdout as String).length, greaterThan(50000));
+      expect(result.stderr, contains('characters is past the 50000 Mermaid'));
+    });
+
     test('--format=dot prints a digraph', () {
       writeProject();
 
@@ -2379,6 +2419,25 @@ dependencies:
       expect(result.stderr, contains('nothing to report'));
     });
 
+    test('--exit-if-changed with nothing in scope says why in errors (#340)',
+        () {
+      libFile('main.dart').writeAsStringSync('void main() {}\n');
+      final typo =
+          run(['--report', '--exit-if-changed', '--format=json', 'nomatch']);
+      Directory('${temp.path}/lib').deleteSync(recursive: true);
+      final empty = run(['--report', '--exit-if-changed', '--format=json']);
+
+      for (final (result, says) in [
+        (typo, 'no file in scope'),
+        (empty, 'nothing to check'),
+      ]) {
+        expect(result.exitCode, 1, reason: says);
+        final report = jsonDecode(result.stdout as String) as Map;
+        expect(report['ok'], false, reason: says);
+        expect((report['errors'] as List).single, contains(says));
+      }
+    });
+
     test('an unknown --format is an error line', () {
       final result = run(['--report', '--format=svg']);
 
@@ -2475,6 +2534,23 @@ dependencies:
     expect(result.exitCode, 1);
     expect(result.stderr, contains('invalid file pattern'));
     expect(result.stderr, isNot(contains('#0 ')), reason: 'no stack trace');
+  });
+
+  test('a blank file pattern is an error, not every file (#338)', () {
+    final file = libFile('main.dart')..writeAsStringSync(unsorted);
+
+    for (final args in [
+      [''],
+      ['--report', ''],
+    ]) {
+      final result = run(args);
+
+      expect(result.exitCode, 1, reason: '$args');
+      expect(result.stderr,
+          startsWith('Error: a blank file pattern matches every file.'),
+          reason: '$args');
+    }
+    expect(file.readAsStringSync(), unsorted);
   });
 
   test('a pattern after -- that starts with a dash still filters', () {
@@ -3826,6 +3902,78 @@ tidy_imports:
       expect(at('lib/b.dart').readAsStringSync(), "import 'a.dart';\n",
           reason: 'the rename and the first rewrites ran before the write '
               'that failed, and left the tree half moved');
+    }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
+
+    test('a dry run refuses a rename the move would fail (#339)', () {
+      at('lib/a.dart', 'class A {}\n');
+      at('lib/b.dart', "import 'a.dart';\n");
+      at('lib/f/y.dart', 'class Y {}\n');
+      // A folder's time changes when anything is made in it, even if it is
+      // removed again.
+      final lib = Directory('${temp.path}/lib');
+      String tree() => [
+            lib.statSync().modified,
+            for (final entity
+                in lib.listSync(recursive: true)
+                  ..sort((a, b) => a.path.compareTo(b.path)))
+              '${entity.path} ${entity.statSync().modified} '
+                  '${entity is File ? entity.readAsBytesSync() : ''}',
+          ].join('\n');
+      final before = tree();
+
+      for (final args in [
+        ['lib/b.dart', 'lib/n/b.dart'],
+        ['lib/f', 'lib/n/f'],
+      ]) {
+        final ok = run(['--move', ...args, '--dry-run']);
+
+        expect(ok.exitCode, 0, reason: '$args ${ok.stderr}');
+      }
+      expect(tree(), before, reason: 'the check reads, it writes nothing');
+
+      for (final args in [
+        ['lib/b.dart', 'lib/a.dart/b.dart'],
+        ['--dry-run', 'lib/b.dart', 'lib/a.dart/b.dart'],
+      ]) {
+        final result = run(['--move', ...args]);
+
+        expect(result.exitCode, 1, reason: '$args');
+        expect(result.stderr,
+            startsWith('Error: could not move lib/b.dart to lib/a.dart/b.dart'),
+            reason: '$args');
+      }
+      expect(at('lib/b.dart').existsSync(), isTrue);
+    });
+
+    test('a dry run refuses a folder the rename cannot write (#339)', () {
+      at('lib/ro/x.dart', 'class X {}\n');
+      at('lib/c.dart', "import 'ro/x.dart';\n");
+      final locked = Directory('${temp.path}/lib/ro');
+      Process.runSync('chmod', ['555', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+      try {
+        File('${locked.path}/probe').createSync();
+        markTestSkipped('chmod 555 does not stop this user from writing');
+        return;
+      } on FileSystemException {
+        // Read-only, as the test needs.
+      }
+
+      // A folder moved to another parent: its `..` entry changes.
+      for (final (args, says) in [
+        (['lib/ro/x.dart', 'lib/x.dart'], 'lib/ro/x.dart to lib/x.dart'),
+        (['lib/ro', 'lib/sub/ro'], 'lib/ro to lib/sub/ro'),
+      ]) {
+        for (final dry in [false, true]) {
+          final result = run(['--move', ...args, if (dry) '--dry-run']);
+
+          expect(result.exitCode, 1, reason: '$args $dry');
+          expect(result.stderr, startsWith('Error: could not move $says'),
+              reason: '$args $dry');
+        }
+      }
+      expect(at('lib/c.dart').readAsStringSync(), "import 'ro/x.dart';\n");
+      expect(Directory('${temp.path}/lib/sub').existsSync(), isFalse);
     }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
 
     test('a folder it cannot list is one error line (#337)', () {

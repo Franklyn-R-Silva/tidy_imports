@@ -192,6 +192,7 @@ linter:
 
       expect(lints.has('directives_ordering'), isTrue);
       expect(lints.problems.single, contains('dart pub get'));
+      expect(lints.complete, isFalse, reason: 'its rules are unknown');
     });
 
     test('an include cycle is read once and reported', () {
@@ -203,6 +204,7 @@ linter:
 
       expect(lints.has('directives_ordering'), isTrue);
       expect(lints.problems.single, contains('includes itself'));
+      expect(lints.complete, isTrue, reason: 'every rule was read (#341)');
     });
 
     test('a file that does not parse is a problem, not a crash', () {
@@ -212,6 +214,7 @@ linter:
 
       expect(lints.enabled, isEmpty);
       expect(lints.problems.single, contains('not valid YAML'));
+      expect(lints.complete, isFalse);
       expect(lints.problems.single, matches(r'[^.?]\. Its rules are unknown'),
           reason: 'the message ends a sentence already (#213)');
     });

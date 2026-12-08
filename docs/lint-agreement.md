@@ -85,8 +85,10 @@ A file it cannot read or write is one `Error:` line and exit 1.
 dart run tidy_imports --doctor --exit-if-changed
 ```
 
-Exits 1 while a conflict or a fight is left standing. Suggestions do not fail
-the build: nothing is fighting.
+Exits 1 while a conflict or a fight is left standing, or while an
+`analysis_options.yaml` in the chain cannot be read: one that is not valid
+YAML, or an `include:` that does not resolve, holds rules that are unknown, not
+off. Suggestions do not fail the build: nothing is fighting.
 
 `--doctor` judges the **configuration** — what every future run reads — not the
 sorting flags typed next to it.

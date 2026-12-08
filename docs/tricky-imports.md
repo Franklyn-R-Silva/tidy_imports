@@ -9,7 +9,8 @@ other import, and each one has a test.
 **Imports `dart format` wrapped onto several lines**, usually because of a long
 `show` or `as` clause — since Dart 3.7 the tall style puts every name on a line
 of its own. They used to slide out of the sorted block and end up loose below
-the groups:
+the groups. There is no bound on the line count, so a `show` list of 600 names
+is read whole too:
 
 ```dart
 import 'package:flutter_riverpod/flutter_riverpod.dart'
@@ -34,6 +35,13 @@ import 'stub.dart'
     if (dart.library.js_interop) 'web_impl.dart';
 ```
 
+**A URI written as adjacent strings**, `import 'src/' 'b.dart';`, is one URI,
+`src/b.dart`, as Dart reads it. It is sorted by it and read as an edge by
+`--report`, and `--move`, `--relative-imports` and `--package-imports` write it
+back as one string. A comment between the strings is kept, after the new one:
+`import 'src/' /* legacy */ 'b.dart';` becomes
+`import 'package:demo/src/b.dart' /* legacy */ ;`.
+
 **A trailing comment** — line or block, even a block that runs on to the next
 line. Sorted normally, with the comment kept where it was; a path quoted inside
 it is never read as an import, never rewritten, and never becomes an edge in
@@ -47,10 +55,15 @@ import 'package:app/y.dart'; /* was 'package:app/old_y.dart' */
 **A double-quoted URI** holds whatever single quotes it likes:
 `import "it's.dart";` is sorted as `it's.dart`.
 
+**No space before the quote.** `import'dart:io';` is legal Dart. It is sorted
+and read as an edge like `import 'dart:io';`, and kept as written.
+
 **`// ignore:` above an import** travels with it. Sorting used to tear the
 comment off and leave it below the block, silently switching the lint
 suppression off. `// ignore_for_file:` applies to the whole file, so it stays
-at the top.
+at the top. Both are read as the analyzer reads them: `//ignore:`,
+`//  ignore:` and `/// ignore:` are `// ignore:` too, and
+`//  ignore_for_file:` is `// ignore_for_file:`.
 
 **A `/* */` between imports** stays whole, below the block like any other
 comment there, even when a line in it reads like a doc comment or an
@@ -64,7 +77,9 @@ URI decides, so it goes to **Package imports**.
 leaves one, but an unformatted, generated or hand-edited file can. Since 3.0.0
 it is read like any other: it is an edge for `--report`, `--move` rewrites it,
 and the sort writes it back at column 0, as `dart format` would — the comment
-kept in front of it. An annotation or an `// ignore:` above it goes with it.
+on a line of its own right above it, which keeps it with its import through
+`dart format` and the next sort. An annotation or an `// ignore:` above it goes
+with it.
 Before, it was invisible: `--report` called the file it imports dead, and
 `--move` left it pointing at the old path.
 
@@ -77,7 +92,8 @@ is sorted to
 
 ```dart
 // Dart imports:
-/* legacy */ import 'dart:io';
+/* legacy */
+import 'dart:io';
 
 // Package imports:
 import 'package:http/http.dart';
@@ -117,9 +133,11 @@ whole file as it is, and the run fails with an error that names the file
 and the line, as `dart format` does with a syntax error. The summary counts
 such files on a line of their own, apart from files that could not be read or
 written. Read on to the next `;`, the code
-below it was sorted into the imports. That is for a keyword at column 0. An
-indented line that does not read as a whole directive is code, not a broken
-one: `  part = 'x';` in a function body assigns a local named `part`.
+below it was sorted into the imports. The read stops at the first line no
+directive can hold, a quote left open or a `{`. That is for a keyword at
+column 0. An indented line that does not read as a whole directive is code,
+not a broken one: `  part = 'x';` in a function body assigns a local named
+`part`.
 
 A directive ends at its own `;`. Code after it on the same line,
 `import 'c.dart'; void main() => c();`, is not part of it: the sort moves

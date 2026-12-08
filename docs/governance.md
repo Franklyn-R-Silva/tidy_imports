@@ -38,7 +38,8 @@ The project is built so that very little is needed to carry it on:
 - **Everything lives on GitHub:** the code, the issues, the discussions, the CI
   and the releases.
 - **Releasing needs no secret.** Pushing a `v*` tag runs
-  [`publish.yml`](../.github/workflows/publish.yml), which uploads to pub.dev
+  [`publish.yml`](../.github/workflows/publish.yml), which checks that the
+  tagged commit is on `main` and passes the tests, then uploads to pub.dev
   with a short-lived OIDC token; pub.dev only accepts uploads from this
   repository. Admin access to the repository is therefore enough to triage,
   merge and release.
