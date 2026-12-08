@@ -5559,6 +5559,98 @@ Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_import
       expect(check.exitCode, 0, reason: '${check.stderr}');
     });
 
+    test('names the main public names of each feature, and its note (#301)',
+        () {
+      write('tidy_imports.yaml', '''
+feature_depth: 2
+feature_notes:
+  lib/features/cart/: Shopping cart and checkout.
+''');
+      write(
+          'lib/features/auth/login.dart',
+          "import '../../core/api.dart';\n"
+              'class LoginPage {}\n'
+              'class _Hidden {}\n'
+              'int counter = 0;\n');
+      // Nothing imports it: its names come after LoginPage, and the sixth goes.
+      write('lib/features/auth/widgets.dart',
+          'class E {}\nclass D {}\nclass C {}\nclass B {}\nclass A {}\n');
+      write(
+          'lib/features/cart/cart.dart',
+          "import '../../core/api.dart';\n"
+              "import '../auth/login.dart';\n"
+              '/// class NotThis {}\n'
+              'class CartPage {}\n'
+              'enum CartState { empty }\n');
+      write(
+          'lib/core/api.dart',
+          "import 'session.dart';\n"
+              'class ApiClient {}\n'
+              'typedef Json = Map<String, Object?>;\n');
+      write(
+          'lib/core/session.dart',
+          "import 'api.dart';\n"
+              "part 'session.g.dart';\n"
+              'class Session {}\n');
+      write(
+          'lib/core/session.g.dart',
+          "part of 'session.dart';\n"
+              'mixin SessionCodec {}\n'
+              'class \$SessionCopyWith {}\n');
+
+      final result = run(['--map']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          result.stdout,
+          contains('|\n'
+              '\n'
+              '- **lib/core**\n'
+              '  `ApiClient`, `Json`, `Session`, `SessionCodec`\n'
+              '- **lib/features/auth**\n'
+              '  `LoginPage`, `A`, `B`, `C`, `D`\n'
+              '- **lib/features/cart**: Shopping cart and checkout.\n'
+              '  `CartPage`, `CartState`\n'
+              '\n'
+              'Start here'));
+
+      final json =
+          jsonDecode(run(['--map', '--format=json']).stdout as String) as Map;
+      expect(json['map'], contains('- **lib/features/cart**: Shopping cart'));
+      expect((json['features'] as List).first,
+          {'name': 'lib', 'files': 1, 'names': [], 'note': null});
+      expect((json['features'] as List).last, {
+        'name': 'lib/features/cart',
+        'files': 1,
+        'names': ['CartPage', 'CartState'],
+        'note': 'Shopping cart and checkout.',
+      });
+    });
+
+    test('a note for a feature the map does not show is a warning (#301)', () {
+      write('tidy_imports.yaml', '''
+feature_depth: 2
+forbidden_imports:
+  - from: /domain/
+    to: /data/
+feature_notes:
+  lib/features/gone: Gone.
+''');
+      const warning = 'option `feature_notes` has a note for '
+          '`lib/features/gone`, which is no feature the map shows at '
+          'feature_depth 2. Ignoring it.';
+
+      final warned = run(['--map']);
+      expect(warned.exitCode, 0, reason: '${warned.stderr}');
+      expect(warned.stderr, 'Warning: $warning\n');
+      expect(warned.stdout, map);
+
+      final strict = run(['--map', '--strict-config', '--format=json']);
+      expect(strict.exitCode, 1);
+      expect((jsonDecode(strict.stdout as String) as Map)['errors'], [warning]);
+      expect(strict.stderr, contains('Refusing to run under --strict-config'));
+    });
+
     test('--exit-if-changed fails on a stale block and writes nothing', () {
       final agents = File('${temp.path}/AGENTS.md')..writeAsStringSync(map);
       final fresh = run(['--map', '--write', 'AGENTS.md', '--exit-if-changed']);

@@ -72,7 +72,8 @@ is a dependency swap.
   the whole suite.
 - **A map for whoever reads the code next** — [`--map`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#a-map-of-the-project---map)
   writes a short Markdown outline of the project (packages, entry points,
-  features, the files to start from) into `AGENTS.md` or `CLAUDE.md`, and
+  features with their main public names and a line from your config, the
+  files to start from) into `AGENTS.md` or `CLAUDE.md`, and
   `--exit-if-changed` keeps it current in CI.
 - **Move a file, keep its imports** — [`--move`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file)
   moves a Dart file or a folder and rewrites every import, export and part
@@ -368,6 +369,7 @@ The lists, with no flag:
 | `include_files` · `ignored_files` | Regexes on the path from the project root: files outside the scanned folders to sort too · files never sorted nor reported |
 | `tiers` · `test_import_prefixes` | Groups of your own, between Package and Project imports · the file-name prefixes `--test-imports` looks for |
 | `report_roots` · `forbidden_imports` · `ignored_dependencies` · `shared_folder` | For `--report`: extra entry points · imports that are a finding · dependencies it never flags · where code several features import goes |
+| `feature_notes` | For `--map`: one line describing each feature, by its path (`lib/features/cart: Shopping cart and checkout.`) |
 
 → [Every flag and config key](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/configuration.md)
 
