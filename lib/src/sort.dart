@@ -900,6 +900,60 @@ List<String> partUris(List<String> lines) => [
           ..._directiveTargets(body),
     ];
 
+/// The URIs of the `export` directives in [lines] that pass [name] on: none
+/// of their `show` lists leaves it out, and no `hide` names it. The project
+/// files a barrel re-exports [name] from (#296).
+List<String> exportUris(List<String> lines, String name) => [
+      for (final (_, body) in _fileDirectives(lines))
+        if (_leadingCode(body.first).startsWith('export') &&
+            _passesOn(body, name))
+          ..._directiveTargets(body),
+    ];
+
+/// Whether the `show` and `hide` combinators of the directive [body] let
+/// [name] through. Each filters what the one before it let through.
+bool _passesOn(List<String> body, String name) {
+  final mask = _CommentMask();
+  final code = body
+      .map(mask.mask)
+      .join('\n')
+      .replaceAll(_stringLiteral, ' ')
+      .replaceAll(_condition, ' ');
+  String? combinator;
+  var named = false;
+  bool lets() => combinator == null || named == (combinator == 'show');
+  for (final token in _token.allMatches(code)) {
+    final word = token[0]!;
+    if (word == 'show' || word == 'hide') {
+      if (!lets()) return false;
+      combinator = word;
+      named = false;
+    } else if (word == name) {
+      named = true;
+    }
+  }
+  return lets();
+}
+
+/// [lines] with all but their top-level code blanked to spaces: comments,
+/// strings, and what is inside each `{}`, `()` and `[]`, whose brackets
+/// stay. Each line keeps its length. What the declaration reader reads (#296).
+/// A `#!` script line, which Dart allows only first, is blanked too.
+List<String> topLevelCode(List<String> lines) {
+  final scanner = _SourceScanner();
+  final code = <String>[];
+  for (final (index, line) in lines.indexed) {
+    if (index == 0 && line.startsWith('#!')) {
+      code.add(' ' * line.length);
+      continue;
+    }
+    final buffer = StringBuffer();
+    scanner.consume(line, buffer);
+    code.add('$buffer');
+  }
+  return code;
+}
+
 /// Whether [lines] only export: one `export` directive at least, and no code
 /// but `export` and `library` directives. Such a barrel is a feature's public
 /// face, imported from outside by design, so `--report` never suggests moving
@@ -1842,9 +1896,13 @@ class _SourceScanner {
     return null;
   }
 
-  /// Advances the state past [line].
-  void consume(String line) {
+  /// Advances the state past [line]. [topLevel], when given, gets the line
+  /// with all but its top-level code blanked to spaces: comments, strings,
+  /// and what is inside a `{}`, `()` or `[]`, whose brackets stay.
+  void consume(String line, [StringBuffer? topLevel]) {
     var i = 0;
+    // The end of what [topLevel] has of the line.
+    var kept = 0;
     while (i < line.length) {
       if (_commentDepth > 0) {
         final close = line.indexOf('*/', i);
@@ -1899,14 +1957,23 @@ class _SourceScanner {
       // The code of an interpolation ends at the `}` that matches its `${`.
       if (top != null && char == '{') top.braces++;
       if (top != null && char == '}' && top.braces-- == 0) _stack.removeLast();
+      final outside = top == null && _depth == 0;
       // A stray closer in a file that does not compile is not let go below 0.
       if (top == null && '{(['.contains(char)) _depth++;
       if (top == null && '})]'.contains(char) && _depth > 0) _depth--;
       if (top == null && _depth == 0 && char.trim().isNotEmpty) {
         _ended = char == ';' || char == '}';
       }
+      // A bracket that opens from the top level or closes back to it is kept.
+      if (topLevel != null && (outside || top == null && _depth == 0)) {
+        topLevel
+          ..write(' ' * (i - kept))
+          ..write(char);
+        kept = i + 1;
+      }
       i++;
     }
+    topLevel?.write(' ' * (line.length - kept));
     // A one-line string still open at the end of its line never closes. Only
     // malformed source does that, and it is read as closed.
     while (_stack.lastOrNull?.quote?.length == 1) {
