@@ -5891,6 +5891,14 @@ feature_notes:
           "part of 'session.dart';\n"
               'mixin SessionCodec {}\n'
               'class \$SessionCopyWith {}\n');
+      // Outside every lib/, so their names are not even read (#303), and the
+      // map is the one it was.
+      write(
+          'test/cart_test.dart',
+          "import 'package:demo/features/cart/cart.dart';\n"
+              'class CartFake {}\n'
+              'void main() {}\n');
+      write('tool/seed.dart', 'class Seeder {}\n');
 
       final result = run(['--map']);
 

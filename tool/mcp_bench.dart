@@ -53,7 +53,7 @@ Future<void> _bench(String binary, Directory root, int count) async {
   }
   _git(dir, ['init', '-q']);
   _git(dir, ['add', '-A']);
-  _git(dir, ['commit', '-qm', 'bench']);
+  _git(dir, ['commit', '--no-verify', '-qm', 'bench']);
   // Ten files an agent just touched: unsorted, and changed since HEAD.
   final touched = [
     for (var i = 1; i <= 10; i++) 'lib/features/f$i/data/model_0.dart'
