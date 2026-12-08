@@ -11,14 +11,14 @@ const _groupLabels = <List<String>>[
   ['Test', '🧪'],
 ];
 
-/// How many lines a single directive may span before the scanner gives up and
-/// treats the opening line as ordinary source.
+/// How many lines an annotation may span before [_annotationSpan] gives up
+/// and treats its `@` line as ordinary source.
 ///
-/// The bound exists only so malformed input cannot swallow a file. It has to
-/// sit far above anything `dart format` writes: since Dart 3.7 the tall style
-/// puts every `show`/`hide` name on its own line, so a barrel re-exporting 23
-/// symbols is already 25 lines — the old bound of 24 silently dropped it.
-const _maxDirectiveLines = 512;
+/// The bound exists only so malformed input cannot swallow a file. A directive
+/// has none: since Dart 3.7 the tall style puts every `show`/`hide` name on its
+/// own line, and a bound of 512 lines read a long `show` list as one that never
+/// ends. [_scanDirective] stops at the first line no directive holds (#346).
+const _annotationLimit = 512;
 
 /// How [sortImports] shapes a file.
 ///
@@ -1274,10 +1274,10 @@ final _ignoreForFile = RegExp('^// *ignore_for_file:');
 /// behind as code; the column is then where the code after the comment's end
 /// begins, or the end of that line.
 (int, int) _scanDirective(List<String> lines, int start) {
-  final limit = start + _maxDirectiveLines;
   final mask = _CommentMask();
   final code = <String>[];
-  for (var i = start; i < lines.length && i < limit; i++) {
+  var ended = false;
+  for (var i = start; i < lines.length; i++) {
     // A directive never contains the start of another one. Meeting one means
     // the first never terminated, and it is better to give that one up than
     // to swallow the second into it.
@@ -1285,28 +1285,36 @@ final _ignoreForFile = RegExp('^// *ignore_for_file:');
       return (0, 0);
     }
     final masked = mask.mask(lines[i]);
-    // Strings blanked, not cut, so a column of the code is one of the line.
-    code.add(
-        masked.replaceAllMapped(_stringLiteral, (m) => ' ' * m[0]!.length));
-    final joined = code.join('\n');
-    final end = joined.indexOf(';') + 1;
-    if (end == 0) continue;
-    final lastLine = joined.lastIndexOf('\n') + 1;
-    final after = end > lastLine ? end - lastLine : 0;
+    var after = 0;
+    if (!ended) {
+      // Strings blanked, not cut, so a column of the code is one of the line.
+      final line =
+          masked.replaceAllMapped(_stringLiteral, (m) => ' ' * m[0]!.length);
+      after = line.indexOf(';') + 1;
+      if (after == 0) {
+        // No `;` yet. A line no directive holds, a `{` or a quote left open,
+        // means it never comes. Stopping there and not after a number of
+        // lines, a `show` list of any length ends (#346).
+        if (!_directiveLine.hasMatch(line)) return (0, 0);
+        code.add(line);
+        continue;
+      }
+      // The directive is its code up to its first `;`. The code after it on
+      // the line, `void main() => c();`, is not its own: read with it, the
+      // directive never ended (#256). Nor is the `;` of a line of code below,
+      // `print('hi');`: taken for it, the code in between was sorted into the
+      // imports (#160).
+      code.add(line.substring(0, after));
+      if (!_isDirectiveCode(code.join('\n').replaceAll(_condition, ''))) {
+        return (0, 0);
+      }
+      ended = true;
+    }
     // The code past the `;`, or past the end of the comment that kept the
     // directive going, is not its own, comment open or not: kept in the
     // body, it was sorted into the imports.
     final next = masked.indexOf(RegExp(r'\S'), after);
     if (mask.inComment && next < 0) continue;
-    // The directive is its code up to its first `;`. The code after it on
-    // the line, `void main() => c();`, is not its own: read with it, the
-    // directive never ended (#256). Nor is the `;` of a line of code below,
-    // `print('hi');`: taken for it, the code in between was sorted into the
-    // imports (#160).
-    if (!_isDirectiveCode(
-        joined.substring(0, end).replaceAll(_condition, ''))) {
-      return (0, 0);
-    }
     return (
       i - start + 1,
       after > 0
@@ -1332,6 +1340,10 @@ bool _isDirectiveCode(String code) {
   }
   return true;
 }
+
+/// What a line of a directive can hold before its `;`, its strings and
+/// comments blanked: names, `.`, `,`, and a condition's `(`, `==` and `)`.
+final _directiveLine = RegExp(r'^[\w$\s.,()=]*$');
 
 final _token = RegExp(r'[\w$]+|\S');
 final _name = RegExp(r'^[\w$]+$');
@@ -1360,7 +1372,7 @@ final _condition = RegExp(r'\bif\s*\([\w$\s.=]*\)');
 int _annotationSpan(List<String> lines, int start) {
   final mask = _CommentMask();
   var depth = 0;
-  for (var i = start; i < lines.length && i < start + _maxDirectiveLines; i++) {
+  for (var i = start; i < lines.length && i < start + _annotationLimit; i++) {
     if (i > start && !mask.inComment && _startsDirectiveKeyword(lines[i])) {
       return 0;
     }

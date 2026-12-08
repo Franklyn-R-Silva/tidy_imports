@@ -2948,6 +2948,31 @@ void main() {}
               "import 'package:a/a.dart' deferred as a;\n"));
     });
 
+    test('a show list longer than 512 lines ends (#346)', () {
+      final directive = [
+        "import 'package:big/big.dart'",
+        '    show',
+        for (var i = 0; i < 600; i++) '        n$i,',
+        '        last;',
+      ];
+      final lines = [...directive, "import 'dart:io';", '', 'void main() {}'];
+
+      final result = sortImports(lines, 'demo');
+
+      expect(result.unterminatedAt, isNull);
+      expect(
+        result.sortedFile,
+        "// Dart imports:\nimport 'dart:io';\n\n"
+        '// Package imports:\n${directive.join('\n')}\n\n'
+        'void main() {}\n',
+      );
+      expect(directiveUris(lines), ['package:big/big.dart', 'dart:io']);
+
+      // Still cut off at the first line no directive holds: a quote left open.
+      lines[0] = "import 'package:big/big.dart";
+      expect(sortImports(lines, 'demo').unterminatedAt, 1);
+    });
+
     test('a raw-string URI ends its directive like any other (#202)', () {
       final lines = [
         "import r'package:b/b.dart';",
