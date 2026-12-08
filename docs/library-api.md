@@ -107,7 +107,7 @@ sortImports(source.split('\n'), 'my_app',
 |---|---|
 | `TidyConfig.load(root, pubspecYaml)`, `.fromYaml(node)`, `.fromStandalone(node)` | The config reader. `TidyConfig.issues` is what was wrong with it, as finished sentences |
 | `CustomTier(name, pattern)` | One custom group |
-| `ForbiddenImport(from, to)` | One `forbidden_imports` rule, as written |
+| `ForbiddenImport(from, to)` | One `forbidden_imports` rule, as written. `compile()` gives the `(RegExp, RegExp)` pair `ImportGraph.forbidden()` takes |
 
 ## Lints
 
@@ -120,7 +120,7 @@ sortImports(source.split('\n'), 'my_app',
 
 | Symbol | What it is |
 |---|---|
-| `ImportGraph.build(directivesByFile, packageName, {packages})`, `FeatureMetrics`, `Coupling` | The graph behind `--report`: `cycles()`, `cycleWalk()`, `unreachable()`, `fanIn()`, `fanOut()`, `featureOf()`, `features()` (a `FeatureMetrics` each), `coupling()` (a `Coupling` each), `forbidden()` |
+| `ImportGraph.build(directivesByFile, packageName, {packages})`, `FeatureMetrics`, `Coupling` | The graph behind `--report`: `cycles()`, `cycleWalk()`, `unreachable()`, `fanIn()`, `fanOut()`, `featureOf()`, `features()` (a `FeatureMetrics` each), `coupling()` (a `Coupling` each), `forbidden()`, `importers` (the edges reversed) |
 | `resolveUri(uri, from:, packageName:, packages:)` | One URI to a project-relative path, or `null` when it points outside |
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)`, `reportSchemaVersion` | The JSON document, as a map. `reportSchemaVersion` is its version, and the version of the JSON document every CLI mode writes |

@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:test/test.dart';
 
 // Project imports:
+import 'package:tidy_imports/src/config.dart';
 import 'package:tidy_imports/src/graph.dart';
 import 'package:tidy_imports/src/graph_export.dart';
 import 'package:tidy_imports/src/sort.dart';
@@ -1047,6 +1048,31 @@ void main() {
 
     test('forbids nothing without a rule', () {
       expect(graph.forbidden(const []), isEmpty);
+    });
+
+    test('takes a ForbiddenImport compiled', () {
+      expect(
+        graph.forbidden([const ForbiddenImport('^/test/', '^/lib/').compile()]),
+        [('test/login_test.dart', 'lib/features/home/home.dart')],
+      );
+      expect(
+        () => const ForbiddenImport('(', '^/lib/').compile(),
+        throwsA(isA<FormatException>().having((e) => e.message, 'message',
+            startsWith('invalid forbidden_imports pattern "("'))),
+      );
+    });
+  });
+
+  test('importers is the reverse of the edges', () {
+    const graph = ImportGraph({
+      'a': {'b', 'c'},
+      'b': {'c'},
+      'c': {},
+    });
+
+    expect(graph.importers, {
+      'b': {'a'},
+      'c': {'a', 'b'},
     });
   });
 

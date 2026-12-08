@@ -6,6 +6,7 @@ import 'package:yaml/yaml.dart';
 
 // Project imports:
 import 'package:tidy_imports/src/edit_distance.dart';
+import 'package:tidy_imports/src/files.dart' show compilePatterns;
 
 /// Every key the reader below understands.
 ///
@@ -87,6 +88,15 @@ class ForbiddenImport {
   final String to;
 
   const ForbiddenImport(this.from, this.to);
+
+  /// [from] and [to] compiled, the pair `ImportGraph.forbidden` takes. Throws
+  /// a [FormatException] that names a pattern that is not a regular
+  /// expression.
+  (RegExp, RegExp) compile() {
+    final [importer, target] =
+        compilePatterns([from, to], 'forbidden_imports pattern');
+    return (importer, target);
+  }
 }
 
 /// Resolved configuration for a tidy_imports run.
@@ -243,7 +253,7 @@ class TidyConfig {
         return TidyConfig.fromYaml(null, [
           'tidy_imports.yaml '
               '${error is FileSystemException ? 'could not be read' : 'is not valid YAML'}'
-              ' — ${_briefly(error)} Using the defaults.',
+              ' — ${briefly(error)} Using the defaults.',
         ]);
       }
       return TidyConfig.fromStandalone(parsed);
@@ -410,7 +420,7 @@ class TidyConfig {
 /// the offending snippet over four more lines, which is a lot of shape for
 /// something printed as a single sentence — but the position is the useful
 /// half, so the first line is kept whole rather than reduced to `.message`.
-String _briefly(Object error) => _sentence(error is FileSystemException
+String briefly(Object error) => _sentence(error is FileSystemException
     ? error.osError?.message ?? error.message
     : '$error'.split('\n').first.replaceFirst(RegExp('^Error on '), ''));
 
