@@ -2543,7 +2543,7 @@ int _where(
         package: package ?? (here != 0 ? here : lean((_, __) => true)) > 0);
     if (written == null) {
       _error('$path is outside every lib/, so no import in $from, under '
-          'lib/, reaches it: a relative one climbs out of its package.');
+          'lib/, reaches it: Dart stops a relative path at lib/.');
       return 1;
     }
     directive = "import '$written';";

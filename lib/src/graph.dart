@@ -358,7 +358,8 @@ int _min(int a, int b) => a < b ? a : b;
 /// Three forms name a project file: a `package:` URI of the root package or
 /// of one of [packages], a path relative to [from], and a root-relative one.
 /// All go through the same segment walk, so `.`, `..` and empty segments mean
-/// the same thing in each; a URI climbing above the project is null.
+/// the same thing in each; a URI climbing above the project is null. A
+/// relative URI in a file under a `lib/` never climbs out of that `lib/`.
 ///
 /// Root-relative means a leading `/`, which Dart resolves against the `lib/`
 /// of the importing file's own package — `export '/features/x.dart'` from
@@ -376,6 +377,7 @@ String? resolveUri(
 
   final List<String> base;
   final String rest;
+  var floor = 0;
   if (uri.startsWith('/')) {
     final root = libraryRoot(from, packages);
     // Outside a lib/ there is no package root to be relative to.
@@ -410,6 +412,9 @@ String? resolveUri(
   } else {
     base = from.split('/')..removeLast();
     rest = uri;
+    // Dart resolves it against the file's `package:` URI, where `..` stops at
+    // the package: `../../b.dart` from lib/src/a.dart is lib/b.dart (#342).
+    floor = (libraryRoot(from, packages)?.split('/').length ?? 1) - 1;
   }
 
   final parts = [...base];
@@ -417,7 +422,7 @@ String? resolveUri(
     if (segment == '.' || segment.isEmpty) continue;
     if (segment == '..') {
       if (parts.isEmpty) return null;
-      parts.removeLast();
+      if (parts.length > floor) parts.removeLast();
       continue;
     }
     parts.add(segment);

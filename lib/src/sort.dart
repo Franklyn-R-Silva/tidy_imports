@@ -990,10 +990,10 @@ List<String> rewriteForMoves(
 /// `avoid_relative_lib_imports` reports (#145). One outside every `lib/` has
 /// no `package:` form, so it is reached by a relative path from a file
 /// outside every `lib/` too, and by nothing from one under `lib/`: a relative
-/// path there resolves against the file's `package:` URI and climbs out of
-/// the package (#278). One whose `package:` URI names another package's file
-/// from [file], when two packages share a name, is reached by a relative path
-/// (#250).
+/// path there resolves against the file's `package:` URI, where `..` stops at
+/// the package's `lib/` (#278, #342). One whose `package:` URI names another
+/// package's file from [file], when two packages share a name, is reached by
+/// a relative path (#250).
 String? importUri(
   String file,
   String target, {
