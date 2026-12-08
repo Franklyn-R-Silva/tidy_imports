@@ -439,6 +439,14 @@ void main() {
       expect(uris, ['dart:io', 'src/foo.dart', 'model.g.dart']);
     });
 
+    test('reads a directive with no space before its quote (#345)', () {
+      expect(
+        directiveUris(
+            ["import'dart:io';", 'export"a.dart";', "part'b.g.dart';"]),
+        ['dart:io', 'a.dart', 'b.g.dart'],
+      );
+    });
+
     test('skips `part of`, which points the other way', () {
       expect(directiveUris(["part of 'parent.dart';"]), isEmpty);
     });
