@@ -3270,6 +3270,25 @@ ignored_files:
       expect(answers.last['result'], isEmpty);
     });
 
+    test('an id that is not a string or an integer is refused (#332)',
+        () async {
+      final answers = await session([
+        // Infinity, which cannot be written back: it stopped the server.
+        '{"jsonrpc":"2.0","id":1e400,"method":"ping"}',
+        // Past 64 bits: it came back as 12345678901234567000.0.
+        '{"jsonrpc":"2.0","id":12345678901234567890,"method":"ping"}',
+        '{"jsonrpc":"2.0","id":1.5,"method":"ping"}',
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'ping'},
+      ]);
+
+      expect([
+        for (final a in answers) (a['error'] as Map?)?['code']
+      ], [
+        -32600, -32600, -32600, null, //
+      ]);
+      expect([for (final a in answers) a['id']], [null, null, null, 2]);
+    });
+
     test('--mcp takes no other option', () {
       final result = run(['--mcp', '--flat']);
 
