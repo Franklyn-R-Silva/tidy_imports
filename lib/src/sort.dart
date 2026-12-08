@@ -650,6 +650,18 @@ ImportSortData sortImports(
     sortedLines.add('');
   }
 
+  // An annotation on top annotates the first directive, and `dart format`
+  // takes away any blank line between the two: written, it came back on
+  // every sort (#333).
+  void closeUnderAnnotation() {
+    if (!_endsInAnnotation(sortedLines)) return;
+    while (sortedLines.lastOrNull?.trim().isEmpty ?? false) {
+      sortedLines.removeLast();
+    }
+  }
+
+  closeUnderAnnotation();
+
   var hasPrevious = false;
 
   void addSeparator() {
@@ -666,8 +678,9 @@ ImportSortData sortImports(
       final cut = directive.pragmaStart;
       if (cut > 0) {
         sortedLines.addAll(leading.take(cut));
-        // A blank line under an annotation already parts it from the block.
+        // A blank line under a note already parts it from the block.
         if (leading[cut - 1].trim().isNotEmpty) sortedLines.add('');
+        closeUnderAnnotation();
         leading = leading.sublist(cut);
       }
     }
@@ -1319,6 +1332,25 @@ int _annotationSpan(List<String> lines, int start) {
     if (depth <= 0) return i - start + 1;
   }
   return 0;
+}
+
+/// Whether the last code in [lines] is an annotation, with only comments and
+/// blank lines under it.
+bool _endsInAnnotation(List<String> lines) {
+  final mask = _CommentMask();
+  var annotation = false;
+  for (var i = 0; i < lines.length; i++) {
+    final code = mask.mask(lines[i]).trimLeft();
+    if (code.isEmpty) continue;
+    annotation = code.startsWith('@');
+    if (!annotation) continue;
+    // A wrapped annotation's other lines are that annotation too.
+    final end = i + _annotationSpan(lines, i);
+    while (i + 1 < end) {
+      mask.mask(lines[++i]);
+    }
+  }
+  return annotation;
 }
 
 /// [head], the lines above a directive's own pragmas, cut into what is merged
