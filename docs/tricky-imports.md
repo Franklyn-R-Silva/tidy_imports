@@ -53,7 +53,9 @@ and read as an edge like `import 'dart:io';`, and kept as written.
 **`// ignore:` above an import** travels with it. Sorting used to tear the
 comment off and leave it below the block, silently switching the lint
 suppression off. `// ignore_for_file:` applies to the whole file, so it stays
-at the top.
+at the top. Both are read as the analyzer reads them: `//ignore:`,
+`//  ignore:` and `/// ignore:` are `// ignore:` too, and
+`//  ignore_for_file:` is `// ignore_for_file:`.
 
 **A `/* */` between imports** stays whole, below the block like any other
 comment there, even when a line in it reads like a doc comment or an

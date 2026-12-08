@@ -1174,13 +1174,14 @@ bool _isAttachedComment(String line) =>
 /// Whether [line] opens a comment that belongs to the file or to a
 /// declaration, never to a directive: a doc comment, which documents the
 /// declaration below it, and `// ignore_for_file:`, which applies to the whole
-/// file and was glued under a group header (#164).
+/// file and was glued under a group header (#164). The analyzer reads
+/// `/// ignore:` as an `// ignore:`, so that one belongs to its directive
+/// (#334); it takes any spaces before `ignore_for_file:`, but only two slashes.
 bool _isFileComment(String line) {
   final trimmed = line.trimLeft();
-  return trimmed.startsWith('///') ||
+  return trimmed.startsWith('///') && !_isIgnorePragma(trimmed) ||
       trimmed.startsWith('/**') ||
-      trimmed.startsWith('// ignore_for_file:') ||
-      trimmed.startsWith('//ignore_for_file:');
+      _ignoreForFile.hasMatch(trimmed);
 }
 
 /// The runs of [lines], from [from] on, that are file comments
@@ -1227,10 +1228,14 @@ List<(int, int)> _fileComments(List<String> lines, int from) {
 /// `// ignore_for_file:` is deliberately excluded: it applies to the whole
 /// file and conventionally opens it, so gluing it to an import would drag it
 /// down under a group header.
-bool _isIgnorePragma(String line) {
-  final trimmed = line.trimLeft();
-  return trimmed.startsWith('// ignore:') || trimmed.startsWith('//ignore:');
-}
+///
+/// Read as the analyzer reads it (`IgnoreInfo.isIgnoreComment`): two slashes
+/// or more, any spaces, then `ignore:`. `//  ignore:` and `/// ignore:` were
+/// left behind, and their import lost the suppression (#334).
+bool _isIgnorePragma(String line) => _ignorePragma.hasMatch(line.trimLeft());
+
+final _ignorePragma = RegExp('^//+ *ignore:');
+final _ignoreForFile = RegExp('^// *ignore_for_file:');
 
 /// How many lines the directive starting at [start] spans, and the column of
 /// its last line right after its `;`: (0, 0) when it never terminates — the
