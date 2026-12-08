@@ -60,7 +60,7 @@ you type still win over both.
 | — | `include_files` | `[]` | Regexes on the project-relative path: Dart files outside the [directories scanned](getting-started.md#directories-scanned) to sort and report too |
 | — | `ignored_files` | `[]` | Regexes on the project-relative path: files never sorted nor reported |
 | — | `report_roots` | `[]` | [Extra entry points](import-graph.md#what-counts-as-an-entry-point) for `--report` |
-| `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report` and `--map` |
+| `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report`, `--map` and `--place` |
 | — | `shared_folder` | none | Where `--report` suggests moving [a file several features import](import-graph.md#files-in-another-features-folder), such as `lib/core`: a folder inside a `lib/`, from the project root. `\` reads as `/`, and `.` and empty segments are dropped, so `./lib/core/` is `lib/core` |
 | — | `feature_notes` | `{}` | [One line `--map` prints under a feature](import-graph.md#a-map-of-the-project---map), by the feature's path from the project root as the map names it (`lib/features/cart`), read as `shared_folder` is. A line break in a note is a space. A note with no text, or for a feature the map does not show, is a warning, or an error under `--strict-config` |
 | — | `forbidden_imports` | `[]` | [Imports `--report` treats as findings](import-graph.md#imports-a-rule-forbids): `from` and `to` regexes on the project-relative path |
@@ -72,7 +72,7 @@ with one `Error:` line, so nothing is ignored in silence:
 
 | Flag | What it does |
 |---|---|
-| `--dry-run` | Say what would change; write nothing. With `--doctor`, only beside `--apply`; with `--setup-agent`, a run without `--apply` writes nothing anyway. `--report`, `--deps`, `--where`, `--find`, `--affected` and `--map` write nothing anyway, and refuse it |
+| `--dry-run` | Say what would change; write nothing. With `--doctor`, only beside `--apply`; with `--setup-agent`, a run without `--apply` writes nothing anyway. `--report`, `--deps`, `--where`, `--find`, `--place`, `--affected` and `--map` write nothing anyway, and refuse it |
 | `--exit-if-changed` | Exit 1 if anything is unsorted — or, with `--report`, on any finding; with `--doctor`, on a conflict, a fight or an `analysis_options.yaml` it cannot read; with `--setup-agent`, when the block of instructions is out of date. Writes nothing |
 | `--diff` | With `--dry-run` or `--exit-if-changed`: print a unified diff of each file that would change, `pubspec.yaml` included under `--sort-pubspec` |
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
@@ -83,6 +83,8 @@ with one `Error:` line, so nothing is ignored in silence:
 | `--where <uri-or-path>` | [The file a `package:` URI names](getting-started.md#finding-a-file-and-the-import-that-reaches-it), or a path's `package:` URI, with its package. Writes nothing |
 | `--from <file>` | With `--where`: read a relative URI from `<file>`, or print the import `<file>` needs to reach the path or `package:` URI. With `--find`: print the import `<file>` needs to use the name |
 | `--find <name>...` | [The file that declares each public top-level name](getting-started.md#finding-where-a-name-is-declared---find), with its kind, line, `package:` URI and the files that export it. Exit 1 when one is declared nowhere. Writes nothing |
+| `--place <file-name>` | [The folder for a new file](getting-started.md#where-a-new-file-goes---place), from where the project keeps the files with its suffix (`_repository`, `_page`), with each feature written `*`, and how many of them it holds. Exit 1 when no folder holds 3 of them or more and two in every three. Writes nothing |
+| `--feature <folder>` | With `--place`: the full path in that feature, such as `lib/features/cart` |
 | `--move <from> <to>` | [Move a Dart file or a folder](getting-started.md#moving-a-file) and rewrite every import, export and part that points at it, then sort the files it touched. With `--dry-run` (and `--diff`), write nothing |
 | `--moves <file>` | [Several moves in one run](getting-started.md#several-moves-at-once---moves), all or nothing: one `<from> <to>` pair a line (or a `--move` line `--report` prints), `#` for a comment, `-` for stdin |
 | `--deps <path>...` | [One file's neighbourhood](import-graph.md#one-file---deps): the project files and packages it imports, the files that import it, the tests that reach it and its cycle. Writes nothing |
@@ -92,7 +94,7 @@ with one `Error:` line, so nothing is ignored in silence:
 | `--map` | [A short Markdown map of the project](import-graph.md#a-map-of-the-project---map): packages, entry points, features, the most imported files, rules, and how many cycles, dead files and forbidden imports `--report` finds. Sorts nothing |
 | `--write <file>` | With `--map`: put the map between its two marker lines in `<file>`, or at its end; `-` prints it. With `--exit-if-changed`, write nothing and exit 1 when that block is out of date. With `--setup-agent`: the instructions file, `AGENTS.md` by default |
 | `--setup-agent` | [Set up an AI agent in one command](agents.md#all-of-it-in-one-command---setup-agent): say what it would write, and with `--apply` write it: the block of instructions in `AGENTS.md` between two marker lines, the hook that sorts each Dart file Claude Code writes in `.claude/settings.json`, and the MCP server in `.mcp.json`. Keeps what the files hold; writes nothing outside the project or through a link |
-| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where`, `--find`, `--map`, `--affected` and `--move` as tools. Takes no other option |
+| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where`, `--find`, `--place`, `--map`, `--affected` and `--move` as tools. Takes no other option |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |
 | `-v`, `--version` | Print the version |

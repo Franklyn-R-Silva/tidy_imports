@@ -33,6 +33,10 @@ const agentInstructions = '''
   the import that reaches it, run
   `dart run tidy_imports --find <Name> --from <the file you are editing>`.
   Do not grep for it.
+- Before creating a Dart file, run
+  `dart run tidy_imports --place <file name> --feature <its feature folder>`
+  and put it where it says. If it exits 1, the layout has no clear answer:
+  ask.
 - Before deleting a Dart file, run `dart run tidy_imports --report`. Delete it
   only if it is listed under the files no entry point reaches.
 - Before you finish, run `dart run tidy_imports --report --since=HEAD`
