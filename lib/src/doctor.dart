@@ -24,7 +24,13 @@ class LintState {
   /// a file that does not parse. Rules from there are unknown, not off.
   final List<String> problems;
 
-  const LintState(this.enabled, [this.problems = const []]);
+  /// Whether every rule was read. False when a file could not be read or
+  /// parsed, or an include does not resolve; a file that includes itself is
+  /// read once, so the rules stay complete (#341).
+  final bool complete;
+
+  const LintState(this.enabled,
+      [this.problems = const [], this.complete = true]);
 
   /// Whether [rule] is on.
   bool has(String rule) => enabled.containsKey(rule);
@@ -51,6 +57,7 @@ LintState readLints(
   final enabled = <String, String>{};
   final ignored = <String>{};
   final problems = <String>[];
+  var complete = true;
   final visiting = <String>{};
 
   void apply(String path, String label) {
@@ -63,6 +70,7 @@ LintState readLints(
     final text = read(path);
     if (text == null) {
       problems.add('$label could not be read. Its rules are unknown here.');
+      complete = false;
       visiting.remove(path);
       return;
     }
@@ -78,6 +86,7 @@ LintState readLints(
       problems.add('$label is not valid YAML — $message'
           '${RegExp(r'[.?!]$').hasMatch(message) ? '' : '.'} '
           'Its rules are unknown here.');
+      complete = false;
       visiting.remove(path);
       return;
     }
@@ -98,6 +107,7 @@ LintState readLints(
       if (target == null) {
         problems.add('`include: $reference` in $label does not resolve — run '
             '`dart pub get`, so the rules it brings can be read.');
+        complete = false;
         continue;
       }
       apply(target, reference);
@@ -144,7 +154,7 @@ LintState readLints(
 
   apply(_normalize(optionsPath), 'analysis_options.yaml');
   enabled.removeWhere((rule, _) => ignored.contains(rule));
-  return LintState(enabled, problems);
+  return LintState(enabled, problems, complete);
 }
 
 /// The file an `include:` of [reference], written in [from], points at.
