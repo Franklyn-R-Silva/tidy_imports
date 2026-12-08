@@ -5538,12 +5538,16 @@ lib/core/session.dart
       write(
           'lib/main.dart',
           "import 'a.dart';\nimport 'cart/cart.dart';\n"
-              "import 'router.dart';\nvoid main() {}\n");
+              "import 'router.dart';\nimport 'user.dart';\nvoid main() {}\n");
       git(['add', '-A']);
       git(['commit', '-q', '--no-verify', '-m', 'cart']);
-      // Not committed: a new file nothing reaches, and the old one deleted.
+      // Not committed: a new file nothing reaches, and the old one deleted. A
+      // new model with its generated part, which git ignores: the part was
+      // not there at the ref, or it was fixed as a file nothing reaches.
       write('lib/new_dead.dart', '\n');
       File('${temp.path}/lib/old_dead.dart').deleteSync();
+      write('lib/user.dart', "part 'user.g.dart';\n");
+      write('lib/user.g.dart', "part of 'user.dart';\n");
 
       final json = run(['--report', '--since=base', '--format=json']);
 
@@ -5608,6 +5612,81 @@ lib/core/session.dart
               as Map)['results'] as List;
       expect([for (final result in results) (result as Map)['ruleId']],
           ['import-cycle', 'unreachable-file', 'forbidden-import']);
+    }, skip: skip);
+
+    test('a crafted tree writes nothing outside its folder', () async {
+      commitBase();
+      // What git takes on stdin, as `git` takes its arguments.
+      Future<String> gitIn(List<String> args, String input) async {
+        final process =
+            await Process.start('git', args, workingDirectory: temp.path);
+        final out = process.stdout.transform(utf8.decoder).join();
+        final err = process.stderr.transform(utf8.decoder).join();
+        process.stdin.write(input);
+        await process.stdin.close();
+        expect(await process.exitCode, 0, reason: await err);
+        return (await out).trim();
+      }
+
+      // A commit no checkout would write, but git stores: a tree named `..`,
+      // a link named like a Dart file, names with `\` and `:`, a hidden
+      // folder. Each holds Dart that, written, is a file nothing reaches.
+      final dart = await gitIn(
+          ['hash-object', '-w', '--stdin'], "import 'main.dart';\n");
+      final lib = await gitIn(
+          ['mktree'],
+          [
+            git(['ls-tree', 'HEAD:lib']).trim(),
+            '120000 blob $dart\tlink.dart',
+            '100644 blob $dart\ta\\b.dart',
+            '100644 blob $dart\ta:b.dart',
+            '',
+          ].join('\n'));
+      final up = await gitIn(
+          ['mktree'], '100644 blob $dart\ttidy_imports_298_escape.dart\n');
+      final root = await gitIn(
+          ['mktree'],
+          [
+            for (final line in git(['ls-tree', 'HEAD']).trim().split('\n'))
+              if (!line.endsWith('\tlib')) line,
+            '040000 tree $lib\tlib',
+            '040000 tree $up\t..',
+            '040000 tree $up\t.hidden',
+            '',
+          ].join('\n'));
+      final crafted =
+          git(['commit-tree', root, '-p', 'HEAD', '-m', 'crafted']).trim();
+      // The commit HEAD and the ref share is the crafted one.
+      git(['reset', '-q', '--soft', crafted]);
+      final escape =
+          File('${Directory.systemTemp.path}/tidy_imports_298_escape.dart');
+      addTearDown(() {
+        if (escape.existsSync()) escape.deleteSync();
+      });
+      final scratchBefore = scratch();
+
+      final result = run(['--report', '--since=$crafted', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final since =
+          (jsonDecode(result.stdout as String) as Map)['since'] as Map;
+      const none = {
+        'cycles': <Object>[],
+        'forbidden': <Object>[],
+        'unreachable': <Object>[],
+        'misplaced': <Object>[],
+        'dependencies': {
+          'unused': <Object>[],
+          'devOnly': <Object>[],
+          'testOnly': <Object>[],
+        },
+        'coupling': <Object>[],
+      };
+      // None of them was read as a file at the ref.
+      expect(since['new'], none);
+      expect(since['fixed'], none);
+      expect(escape.existsSync(), isFalse);
+      expect(scratch(), scratchBefore);
     }, skip: skip);
 
     test('a ref git does not have is one error, exit 1', () {

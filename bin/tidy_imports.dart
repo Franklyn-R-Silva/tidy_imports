@@ -1798,9 +1798,7 @@ Future<int> _report(
     _Findings fixed
   })? change;
   if (since != null) {
-    final base = await _treeAt(currentPath, since, {
-      for (final path in scanned.keys) _relative(currentPath, path),
-    });
+    final base = await _treeAt(currentPath, since, graph);
     if (base == null) return 1;
     final root = base.dir.path;
     final _Read? before;
@@ -3488,52 +3486,83 @@ String? _mergeBase(String currentPath, String ref, String what) =>
 /// that commit (#298). Nothing in the repository is written: git lists the
 /// tree and prints each file, and the index and the worktrees stay as they
 /// are. Only regular files are written, never a link, and none whose path
-/// could leave the folder. The files git ignores that the report reads now,
-/// [scanned], are copied in: generated code that is not committed was there
-/// then too, or every cycle through it would be new. Null, once the error is
-/// said, when git cannot answer.
+/// could leave the folder or lies in a folder the walk never enters (`.x/`).
+/// Two kinds of file the report reads [now] are copied from the working tree
+/// instead: one git ignores whose importer or owner was there at the ref
+/// (generated code, never committed, or every cycle through it would be
+/// new), and one in a submodule, whose files the tree does not hold. Null,
+/// once the error is said, when git cannot answer.
 Future<({Directory dir, String commit})?> _treeAt(
   String currentPath,
   String ref,
-  Set<String> scanned,
+  ImportGraph now,
 ) async {
   final what = 'the project at $ref';
   final commit = _mergeBase(currentPath, ref, what);
   if (commit == null) return null;
-  final tree = _git(currentPath, ['ls-tree', '-r', '-z', commit], what);
+  final tree = _git(currentPath, ['ls-tree', '-r', '-z', '-l', commit], what);
   if (tree == null) return null;
-  final ignored = _git(currentPath,
-      ['ls-files', '-z', '--others', '--ignored', '--exclude-standard'], what);
+  // --directory names an ignored folder (build/, .dart_tool/) once, unread.
+  final ignored = _git(
+      currentPath,
+      [
+        'ls-files',
+        '-z',
+        '--others',
+        '--ignored',
+        '--exclude-standard',
+        '--directory',
+      ],
+      what);
   if (ignored == null) return null;
 
-  // Path -> blob, from `<mode> blob <object>\t<path>`, the path relative to
-  // the project.
-  final blobs = <String, String>{};
+  // Path -> blob and its size, from `<mode> <type> <object> <size>\t<path>`,
+  // the path relative to the project; and the submodules.
+  final blobs = <String, (String, int)>{};
+  final submodules = <String>[];
   for (final entry in tree.split('\x00')) {
     final tab = entry.indexOf('\t');
     if (tab < 0) continue;
-    final [mode, _, blob, ...] = entry.substring(0, tab).split(' ');
+    final [mode, _, blob, size, ...] =
+        entry.substring(0, tab).split(RegExp(' +'));
     final path = entry.substring(tab + 1);
-    final name = path.split('/').last;
+    final segments = path.split('/');
+    final name = segments.last;
+    if (mode == '160000') submodules.add('$path/');
     if (mode.startsWith('100') &&
         (name.endsWith('.dart') || name == 'pubspec.yaml') &&
         !path.contains(RegExp(r'[\\:]')) &&
-        path.split('/').every((s) => s.isNotEmpty && s != '.' && s != '..')) {
-      blobs[path] = blob;
+        segments
+            .take(segments.length - 1)
+            .every((s) => s.isNotEmpty && !s.startsWith('.'))) {
+      blobs[path] = (blob, int.parse(size));
     }
   }
 
   final dir = Directory.systemTemp.createTempSync('tidy_imports_since_');
   var done = false;
   try {
-    // One process for every file: `git show` would be one for each.
+    // One process for every file: `git show` would be one for each. Its
+    // output, `<object> blob <size>\n<content>\n` for each in the order
+    // asked, goes straight into one buffer of that size.
+    final bytes = Uint8List(blobs.values.fold(
+        0,
+        (sum, blob) =>
+            sum + '${blob.$1} blob ${blob.$2}\n'.length + blob.$2 + 1));
+    var at = 0;
     final git = await Process.start('git', ['cat-file', '--batch'],
         workingDirectory: currentPath);
-    final chunks = <List<int>>[];
-    final read = git.stdout.forEach(chunks.add);
+    final read = git.stdout.forEach((chunk) {
+      if (at + chunk.length <= bytes.length) {
+        bytes.setRange(at, at + chunk.length, chunk);
+      }
+      at += chunk.length;
+    });
     final errors =
         git.stderr.transform(const Utf8Decoder(allowMalformed: true)).join();
-    blobs.values.forEach(git.stdin.writeln);
+    for (final (blob, _) in blobs.values) {
+      git.stdin.writeln(blob);
+    }
     await git.stdin.close();
     await read;
     if (await git.exitCode != 0) {
@@ -3542,30 +3571,35 @@ Future<({Directory dir, String commit})?> _treeAt(
           'failed${said.isEmpty ? '.' : ': $said'}');
       return null;
     }
-    final bytes = Uint8List(chunks.fold(0, (sum, chunk) => sum + chunk.length));
-    var at = 0;
-    for (final chunk in chunks) {
-      bytes.setRange(at, at += chunk.length, chunk);
+    if (at != bytes.length) {
+      _error('--since reads $what from git, and `git cat-file --batch` gave '
+          '$at bytes where the tree holds ${bytes.length}.');
+      return null;
     }
-    // `<object> blob <size>\n<content>\n` for each, in the order asked.
     at = 0;
-    for (final path in blobs.keys) {
-      final end = bytes.indexOf(10, at);
-      final header = end < 0 ? null : latin1.decode(bytes.sublist(at, end));
-      final size = int.tryParse(header?.split(' ').last ?? '');
-      if (size == null || !header!.contains(' blob ')) {
-        _error('--since reads $what from git, and `git cat-file --batch` '
-            'did not give $path: ${header ?? 'nothing'}');
-        return null;
-      }
+    for (final MapEntry(key: path, value: (blob, size)) in blobs.entries) {
+      at += '$blob blob $size\n'.length;
       File('${dir.path}/$path')
         ..createSync(recursive: true)
-        ..writeAsBytesSync(
-            Uint8List.sublistView(bytes, end + 1, end + 1 + size));
-      at = end + 1 + size + 1;
+        ..writeAsBytesSync(Uint8List.sublistView(bytes, at, at + size));
+      at += size + 1;
     }
-    for (final path in ignored.split('\x00')) {
-      if (!scanned.contains(path) || blobs.containsKey(path)) continue;
+
+    final ignoredPaths = ignored.split('\x00').toSet();
+    final ignoredDirs = [
+      for (final path in ignoredPaths)
+        if (path.endsWith('/')) path,
+    ];
+    final importers = now.importers;
+    // shortcut: an ignored file only another ignored file imports is left
+    // out; walk the importers to a fixed point if generated code chains.
+    for (final path in now.edges.keys) {
+      final copied = !blobs.containsKey(path) &&
+          (submodules.any(path.startsWith) ||
+              (ignoredPaths.contains(path) ||
+                      ignoredDirs.any(path.startsWith)) &&
+                  (importers[path] ?? const <String>{}).any(blobs.containsKey));
+      if (!copied) continue;
       File('${dir.path}/$path').parent.createSync(recursive: true);
       File('$currentPath/$path').copySync('${dir.path}/$path');
     }

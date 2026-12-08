@@ -515,8 +515,11 @@ dependencies between features at `--feature-depth`. The working tree is the
   trees, so a new rule does not make the old code's violations new. Each tree
   is checked against its own `pubspec.yaml`.
 - **Generated code git ignores** (`*.g.dart`, `injection.config.dart`) was
-  never committed, so it is taken from the working tree for both: a cycle
-  through it is not new.
+  never committed, so it is taken from the working tree for both when the
+  file that owns or imports it was there at the ref: a cycle through it is
+  not new, and the part of a model the change adds is not an old dead file. A
+  git submodule's files are taken from the working tree too, so its findings
+  are neither new nor fixed.
 - `--format=json` keeps every key of the report, the whole project's, and
   adds `since`: `ref`, `commit` and the findings `new` and `fixed`, each with
   the keys `cycles`, `forbidden`, `unreachable`, `misplaced`, `dependencies`
@@ -525,8 +528,10 @@ dependencies between features at `--feature-depth`. The working tree is the
   drawing cannot show a difference: `--format=mermaid` and `dot` are refused.
 - Nothing in the repository is written. git lists the tree and prints its
   `.dart` files and pubspecs into a temporary folder, which is deleted before
-  the report is printed; the index, the worktrees and the working tree stay as
-  they are. A ref git does not have is one `Error:` line and exit 1: a CI
+  the report is printed (a run killed meanwhile can leave it in the system's
+  temporary folder); the index, the worktrees and the working tree stay as
+  they are. A link, and a path that would leave that folder, are not
+  written. A ref git does not have is one `Error:` line and exit 1: a CI
   clone needs `fetch-depth: 0` (see
   [CI](ci.md#only-the-findings-a-pull-request-adds)).
 
