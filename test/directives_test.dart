@@ -494,6 +494,57 @@ void main() {}
       );
     });
 
+    test('//  ignore: and /// ignore: travel with their import (#334)', () {
+      final result = sortImports([
+        "import 'dart:io';",
+        '//  ignore: deprecated_member_use',
+        "import 'package:x/x.dart';",
+        '/// ignore: unused_import',
+        "import 'package:b/b.dart';",
+        "import 'package:a/a.dart';",
+        '',
+        'void main() {}',
+      ], 'demo');
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+import 'dart:io';
+
+// Package imports:
+import 'package:a/a.dart';
+/// ignore: unused_import
+import 'package:b/b.dart';
+//  ignore: deprecated_member_use
+import 'package:x/x.dart';
+
+void main() {}
+''',
+      );
+    });
+
+    test('//  ignore_for_file: between imports goes above them (#334)', () {
+      for (final attach in [false, true]) {
+        final result = sortImports([
+          "import 'package:b/b.dart';",
+          '//  ignore_for_file: unused_import',
+          "import 'dart:io';",
+          '',
+          'class Api {}',
+        ], 'demo', options: SortOptions(attachComments: attach));
+
+        expect(
+          result.sortedFile,
+          '//  ignore_for_file: unused_import\n\n'
+          "// Dart imports:\nimport 'dart:io';\n\n"
+          "// Package imports:\nimport 'package:b/b.dart';\n\n"
+          'class Api {}\n',
+          reason: 'attach $attach',
+        );
+      }
+    });
+
     test('a plain comment above an import does not travel with it', () {
       final lines = [
         '// explicação qualquer',
