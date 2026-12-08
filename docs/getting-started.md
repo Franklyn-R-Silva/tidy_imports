@@ -382,6 +382,45 @@ dart run tidy_imports --add-missing lib/features/home/home_page.dart
 - Names from pub packages are not added: that needs an index of every
   dependency. Neither is removing an import: that is `--remove-unused`.
 
+## Where a new file goes: `--place`
+
+You are about to create `cart_repository.dart`. `--place` says the folder from
+where the project already keeps its `*_repository.dart` files, and the count
+the answer rests on:
+
+```sh
+dart run tidy_imports --place cart_repository.dart --feature-depth=2
+# lib/features/*/data/
+#   12 of 12 *_repository.dart files are in lib/features/*/data/
+
+dart run tidy_imports --place cart_repository.dart --feature-depth=2 --feature lib/features/cart
+# lib/features/cart/data/cart_repository.dart
+#   12 of 12 *_repository.dart files are in lib/features/*/data/
+```
+
+- The suffix is the last `_word` of the name: `_repository`, `_page`,
+  `_bloc`, `_service`, `_test`. It looks at the paths of the files that end
+  in it, and reads none of them. Files under `test/` and `integration_test/`
+  count only for `_test`: a fake or a page object there is no place for the
+  real file.
+- Each file's [feature](import-graph.md#coupling-between-features) is written
+  `*`, so the `data/` folder of every feature is one folder,
+  `lib/features/*/data/`. The common `lib/features/<name>/` layout needs
+  `--feature-depth=2` or `feature_depth: 2`; at 1 the error says the depth that
+  finds the pattern. Files that all sit in one feature keep its real folder,
+  such as `lib/services/`, and then the answer is the full path.
+- `--feature <folder>` gives the full path in that feature, one that does not
+  exist yet too. A folder that is not directly in the one the features live
+  in (`lib/features/`) is an error.
+- It suggests a folder only when it holds 3 of those files or more and two in
+  every three. Fewer files, a tie or a split is one `Error:` line that lists
+  the folders with their counts, and exit 1: a guess would put the file in
+  the wrong place with the tool's authority.
+- In a workspace a member's files are in its own folders
+  (`packages/core/lib/src/*/`). It creates and moves nothing.
+  `--format=json` answers in
+  [the JSON document](ci.md#json-for-scripts-and-agents), mode `place`.
+
 ## What is on by default
 
 Almost nothing. `tidy_imports` sorts and groups your imports and changes

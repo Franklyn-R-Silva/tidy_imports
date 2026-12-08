@@ -3191,6 +3191,7 @@ ignored_files:
         'where',
         'find_name',
         'add_missing_imports',
+        'place_file',
         'project_map',
         'affected_tests',
         'move_files',
@@ -3198,6 +3199,7 @@ ignored_files:
       expect(tools['move_files']['annotations'],
           {'readOnlyHint': false, 'destructiveHint': true});
       expect(tools['file_deps']['annotations'], {'readOnlyHint': true});
+      expect(tools['place_file']['annotations'], {'readOnlyHint': true});
       expect(tools['file_deps']['inputSchema']['required'], ['paths']);
       expect(tools.values.map((t) => t['inputSchema']['additionalProperties']),
           everyElement(false));
@@ -3444,6 +3446,24 @@ ignored_files:
           file.readAsStringSync(),
           "// Project imports:\nimport 'package:demo/a.dart';\n\n"
           'var foo = Foo();\n');
+    });
+
+    test('place_file answers with --place\'s document (#302)', () async {
+      for (final name in ['a_test.dart', 'b_test.dart']) {
+        File('${temp.path}/test/$name').writeAsStringSync('');
+      }
+      final [placed, nowhere] = await session([
+        call(1, 'place_file', {'name': 'c_test.dart'}),
+        call(2, 'place_file', {'name': 'c_widget.dart', 'feature': 'lib'}),
+      ]);
+
+      expect((placed['result'] as Map)['isError'], false);
+      expect((document(placed)['place'] as Map)['path'], 'test/c_test.dart');
+      expect((nowhere['result'] as Map)['isError'], true);
+      expect(document(nowhere)['errors'], [
+        'no project file is named *_widget.dart, so the layout suggests no '
+            'folder for c_widget.dart.',
+      ]);
     });
 
     test('--mcp takes no other option', () {
@@ -4663,6 +4683,148 @@ User  typedef  lib/legacy/user.dart:1
       (
         ['--find', 'User', '--from', '../elsewhere.dart'],
         'Error: --from takes a file inside the project',
+      ),
+    ]) {
+      test('refuses ${args.join(' ')}', () {
+        final result = run(args);
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, isEmpty);
+        expect(result.stderr, startsWith(error));
+      });
+    }
+  });
+
+  group('--place (#302)', () {
+    void write(String path) =>
+        File('${temp.path}/$path').createSync(recursive: true);
+
+    // Repositories in each feature's data/, models in a member's features,
+    // services in one folder, blocs split evenly, pages split unevenly. A fake
+    // of each repository and a page object under the test folders, which are
+    // no place for the real file: the counts below leave them out.
+    setUp(() {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\nworkspace:\n  - packages/core\n');
+      File('${temp.path}/packages/core/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: shop_core\n');
+      for (final feature in ['cart', 'order', 'user']) {
+        write('lib/features/$feature/data/${feature}_repository.dart');
+        write('test/fakes/fake_${feature}_repository.dart');
+        write('lib/features/$feature/bloc/${feature}_bloc.dart');
+        write('lib/blocs/${feature}_list_bloc.dart');
+        write('lib/services/${feature}_service.dart');
+        write('packages/core/lib/src/$feature/${feature}_model.dart');
+      }
+      write('lib/features/cart/cart_page.dart');
+      write('lib/features/user/user_page.dart');
+      write('lib/features/order/view/order_page.dart');
+      write('integration_test/pages/login_page.dart');
+    });
+
+    test('gives the folder and the count, and the path in a feature', () {
+      final folder =
+          run(['--place', 'wish_repository.dart', '--feature-depth=2']);
+      final path = run([
+        '--place',
+        'wish_repository.dart',
+        '--feature-depth=2',
+        '--feature',
+        'lib/features/wish/',
+      ]);
+      final one = run(['--place', 'push_service.dart']);
+
+      expect(folder.exitCode, 0, reason: '${folder.stderr}');
+      expect(folder.stdout, '''
+lib/features/*/data/
+  3 of 3 *_repository.dart files are in lib/features/*/data/
+''');
+      expect(path.stdout, '''
+lib/features/wish/data/wish_repository.dart
+  3 of 3 *_repository.dart files are in lib/features/*/data/
+''');
+      // Files in one feature keep its folder, which is the whole answer.
+      expect(one.exitCode, 0, reason: '${one.stderr}');
+      expect(one.stdout, startsWith('lib/services/push_service.dart\n'));
+    });
+
+    test('answers in the --format=json envelope, in a workspace member', () {
+      final result = run([
+        '--place=wish_model.dart',
+        '--feature=packages/core/lib/src/wish',
+        '--format=json',
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect(json['mode'], 'place');
+      expect(json['place'], {
+        'name': 'wish_model.dart',
+        'suffix': '_model',
+        'files': 3,
+        'folder': 'packages/core/lib/src/*/',
+        'path': 'packages/core/lib/src/wish/wish_model.dart',
+        'folders': [
+          {'folder': 'packages/core/lib/src/*/', 'files': 3},
+        ],
+      });
+    });
+
+    test('a tie or a split suggests nothing, and exit 1', () {
+      final tie = run(['--place', 'x_bloc.dart', '--feature-depth=2']);
+      final split =
+          run(['--place', 'x_page.dart', '--feature-depth=2', '--format=json']);
+
+      expect(tie.exitCode, 1);
+      expect(tie.stdout, isEmpty);
+      expect(
+          tie.stderr,
+          'Error: no clear folder for *_bloc.dart: 3 in lib/blocs/, 3 in '
+          'lib/features/*/bloc/. --place names one that holds 3 of them or '
+          'more and two in every three.\n');
+      expect(split.exitCode, 1);
+      final json = jsonDecode(split.stdout as String) as Map;
+      expect((json['place'] as Map)['folder'], isNull);
+      expect((json['place'] as Map)['folders'], [
+        {'folder': 'lib/features/*/', 'files': 2},
+        {'folder': 'lib/features/order/view/', 'files': 1},
+      ]);
+    });
+
+    test('says the --feature-depth that finds the pattern', () {
+      final result = run(['--place', 'wish_repository.dart']);
+
+      expect(result.exitCode, 1);
+      expect(
+          result.stderr,
+          endsWith(' At --feature-depth=2, 3 of 3 are in '
+              'lib/features/*/data/.\n'));
+    });
+
+    test('warns that --feature does not move a one-folder answer', () {
+      final result =
+          run(['--place', 'push_service.dart', '--feature', 'lib/cart']);
+
+      expect(result.exitCode, 0);
+      expect(result.stderr, contains('--feature does not change where'));
+    });
+
+    for (final (args, error) in [
+      (
+        ['--place', 'x_widget.dart'],
+        'Error: no project file is named *_widget.dart',
+      ),
+      (['--place', 'main.dart'], 'Error: --place takes the name of a Dart'),
+      (['--place', 'cart_repository'], 'Error: --place takes the name of'),
+      (
+        [
+          '--place',
+          'x_repository.dart',
+          '--feature-depth=2',
+          '--feature=lib/x'
+        ],
+        'Error: --feature takes a folder in lib/features/,',
       ),
     ]) {
       test('refuses ${args.join(' ')}', () {

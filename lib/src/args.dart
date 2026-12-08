@@ -126,9 +126,9 @@ Run modes
                                  instead of the text — what changed or would
                                  change, the warnings and the errors — and
                                  nothing else on stdout.
-      --feature-depth=<n>        With --report or --map: how many folders
-                                 under lib/ make a feature (lib/src/ is
-                                 looked through). Default 1;
+      --feature-depth=<n>        With --report, --map or --place: how many
+                                 folders under lib/ make a feature (lib/src/
+                                 is looked through). Default 1;
                                  lib/features/<name>/ wants 2.
       --where <uri-or-path>      The project file a package: URI names, with its
                                  package; or, given a path, its package: URI.
@@ -152,6 +152,15 @@ Run modes
                                  one does; list the other names with the
                                  reason. Needs a project that resolves
                                  (dart pub get).
+      --place <file-name>        The folder for a new file, from where the
+                                 project keeps the files with its suffix, the
+                                 last _word of the name: each feature's own
+                                 folder written * (lib/features/*/data/), and
+                                 how many of them it holds. Exit 1 when no
+                                 folder holds 3 of them or more and two in
+                                 every three. Writes nothing.
+      --feature <folder>         With --place: the full path in that feature
+                                 (lib/features/cart).
       --move <from> <to>         Move the Dart file or the folder <from> to
                                  <to>, both paths from the project root, and
                                  rewrite every import, export and part that
@@ -216,8 +225,8 @@ Run modes
                                  --exit-if-changed, exit 1 when the block is
                                  out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
-                                 --where, --find, --add-missing, --map,
-                                 --affected and --move as MCP
+                                 --where, --find, --add-missing, --place,
+                                 --map, --affected and --move as MCP
                                  tools on stdin and stdout, for an AI agent.
                                  Each tool answers with its mode's
                                  --format=json document.
@@ -277,6 +286,7 @@ Examples
   dart run tidy_imports --affected --since=origin/main  # tests to run
   dart run tidy_imports --find UserRepository --from lib/main.dart
   dart run tidy_imports --add-missing lib/main.dart  # imports it forgot
+  dart run tidy_imports --place cart_repository.dart --feature lib/features/cart
   dart run tidy_imports --map --write AGENTS.md  # a map for agents
   dart run tidy_imports --setup-agent --apply    # instructions, hook, MCP
   claude mcp add tidy_imports -- dart run tidy_imports --mcp

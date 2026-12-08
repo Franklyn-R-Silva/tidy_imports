@@ -126,6 +126,16 @@ void main() {
         'lib/b.dart',
       },
     ),
+    'place': (
+      ['--place=a_page.dart'],
+      {
+        ...config,
+        '--feature-depth=2',
+        '--feature=lib/x',
+        '--format=text',
+        '--format=json',
+      },
+    ),
     'affected': (
       ['--affected', 'lib/a.dart'],
       {
