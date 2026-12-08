@@ -433,6 +433,30 @@ void main() {}
         reason: "sorted by it's.dart, not by a truncated `it`",
       );
     });
+
+    test('a directive with no space before its quote is sorted (#345)', () {
+      final result = sortImports([
+        "import 'package:z/z.dart';",
+        "import'dart:io';",
+        'import"package:a/a.dart";',
+        '',
+        'void main() {}',
+      ], 'demo');
+
+      expect(
+        result.sortedFile,
+        '''
+// Dart imports:
+import'dart:io';
+
+// Package imports:
+import"package:a/a.dart";
+import 'package:z/z.dart';
+
+void main() {}
+''',
+      );
+    });
   });
 
   group('leading // ignore: pragmas', () {
@@ -2665,7 +2689,7 @@ void main() {}
     for (final flat in [false, true]) {
       test(
           'an annotation over a blank line on top of a headerless block '
-          'keeps one blank line (${flat ? '--flat' : '--no-comments'})', () {
+          'keeps none (${flat ? '--flat' : '--no-comments'})', () {
         final result = twice(
           [
             "import 'package:demo/z.dart';",
@@ -2679,8 +2703,9 @@ void main() {}
 
         expect(
           result.sortedFile,
-          startsWith("@Deprecated('old')\n\nimport 'dart:io';\n"),
-          reason: 'a second blank line is one dart format takes away',
+          startsWith("@Deprecated('old')\nimport 'dart:io';\n"),
+          reason: 'dart format takes away a blank line under an annotation, '
+              'and the next sort put it back (#333)',
         );
       });
     }
@@ -3135,7 +3160,12 @@ void g() {}
         'void main() {}',
       ]);
 
-      expect(result.sortedFile, startsWith("@TestOn('vm')\n"));
+      expect(
+        result.sortedFile,
+        startsWith("@TestOn('vm')\n// Dart imports:\nimport 'dart:io';\n"),
+        reason: 'dart format takes away a blank line under an annotation, '
+            'and the next sort put it back (#333)',
+      );
     });
 
     // With no header above the block, the next run read what was attached to
@@ -3162,7 +3192,7 @@ void g() {}
 
         expect(
           result.sortedFile,
-          startsWith("// why io\n@Deprecated('x')\n\n"
+          startsWith("// why io\n@Deprecated('x')\n"
               "// ignore: unused_import\nimport 'dart:io';\n"),
           reason: 'the // ignore: still has to sit right above its import',
         );
@@ -3190,7 +3220,7 @@ void g() {}
       final noComments = mode == '--no-comments';
       final top = mode == 'grouped'
           ? "// Package imports:\n@Deprecated('x')\n"
-          : "@Deprecated('x')\n\n";
+          : "@Deprecated('x')\n";
 
       for (final order in copies.keys) {
         test(

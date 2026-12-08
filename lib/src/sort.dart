@@ -657,6 +657,18 @@ ImportSortData sortImports(
     sortedLines.add('');
   }
 
+  // An annotation on top annotates the first directive, and `dart format`
+  // takes away any blank line between the two: written, it came back on
+  // every sort (#333).
+  void closeUnderAnnotation() {
+    if (!_endsInAnnotation(sortedLines)) return;
+    while (sortedLines.lastOrNull?.trim().isEmpty ?? false) {
+      sortedLines.removeLast();
+    }
+  }
+
+  closeUnderAnnotation();
+
   var hasPrevious = false;
 
   void addSeparator() {
@@ -673,8 +685,9 @@ ImportSortData sortImports(
       final cut = directive.pragmaStart;
       if (cut > 0) {
         sortedLines.addAll(leading.take(cut));
-        // A blank line under an annotation already parts it from the block.
+        // A blank line under a note already parts it from the block.
         if (leading[cut - 1].trim().isNotEmpty) sortedLines.add('');
+        closeUnderAnnotation();
         leading = leading.sublist(cut);
       }
     }
@@ -913,9 +926,7 @@ bool onlyExports(List<String> lines) {
 ///
 /// A URI that has to be re-aimed and that no URI can replace — from under
 /// `lib/` to a file outside every `lib/` — is left as written, and its new
-/// target goes to [unreachable] (#278). One that already went from `lib/` to
-/// outside every `lib/` is re-aimed by its relative path, as written before:
-/// the move adds nothing to it.
+/// target goes to [unreachable] (#278).
 List<String> rewriteForMoves(
   List<String> lines, {
   required String file,
@@ -997,10 +1008,10 @@ List<String> rewriteForMoves(
 /// `avoid_relative_lib_imports` reports (#145). One outside every `lib/` has
 /// no `package:` form, so it is reached by a relative path from a file
 /// outside every `lib/` too, and by nothing from one under `lib/`: a relative
-/// path there resolves against the file's `package:` URI and climbs out of
-/// the package (#278). One whose `package:` URI names another package's file
-/// from [file], when two packages share a name, is reached by a relative path
-/// (#250).
+/// path there resolves against the file's `package:` URI, where `..` stops at
+/// the package's `lib/` (#278, #342). One whose `package:` URI names another
+/// package's file from [file], when two packages share a name, is reached by
+/// a relative path (#250).
 String? importUri(
   String file,
   String target, {
@@ -1148,9 +1159,10 @@ String _uriOf(RegExpMatch match) => match.group(1) ?? match.group(2)!;
 /// legal Dart, and [_directiveTargets] reads the URI from anywhere in the body
 /// precisely so that shape works — so it is matched up to whitespace or end of
 /// line. `startsWith('import ')` missed it, and the directive slid out of the
-/// sorted block: the failure the multi-line scanner exists to prevent.
-final _opensImport = RegExp(r'^import(?:\s|$)');
-final _opensExport = RegExp(r'^export(?:\s|$)');
+/// sorted block: the failure the multi-line scanner exists to prevent. A quote
+/// may follow it too: `import'dart:io';` is legal Dart (#345).
+final _opensImport = RegExp(r'''^import(?=[\s'"]|$)''');
+final _opensExport = RegExp(r'''^export(?=[\s'"]|$)''');
 final _opensLibrary = RegExp(r'^library\b');
 
 /// Whether [line], a line with no code on it, opens a note that belongs to the
@@ -1329,6 +1341,25 @@ int _annotationSpan(List<String> lines, int start) {
   return 0;
 }
 
+/// Whether the last code in [lines] is an annotation, with only comments and
+/// blank lines under it.
+bool _endsInAnnotation(List<String> lines) {
+  final mask = _CommentMask();
+  var annotation = false;
+  for (var i = 0; i < lines.length; i++) {
+    final code = mask.mask(lines[i]).trimLeft();
+    if (code.isEmpty) continue;
+    annotation = code.startsWith('@');
+    if (!annotation) continue;
+    // A wrapped annotation's other lines are that annotation too.
+    final end = i + _annotationSpan(lines, i);
+    while (i + 1 < end) {
+      mask.mask(lines[++i]);
+    }
+  }
+  return annotation;
+}
+
 /// [head], the lines above a directive's own pragmas, cut into what is merged
 /// as one piece: an annotation however `dart format` wrapped it, or a note (a
 /// run of comment lines), each with any `// ignore:` right above it. Line by
@@ -1376,7 +1407,8 @@ bool _startsDirectiveKeyword(String line) =>
     _anyDirective.hasMatch(_leadingCode(line));
 
 /// Matched against a raw line, it says the keyword sits at column 0.
-final _anyDirective = RegExp(r'^(?:import|export|part|library)(?:\s|$)');
+final _anyDirective =
+    RegExp(r'''^(?:import|export|part|library)(?=[\s'"]|$)''');
 
 /// [line] with its comments masked out and its indentation dropped: where a
 /// directive keyword is looked for. `dart format` writes every directive at
@@ -1387,7 +1419,7 @@ String _leadingCode(String line) => _CommentMask().mask(line).trimLeft();
 /// Whether a line, read through [_leadingCode], opens an `import`, `export` or
 /// `part` directive — the kinds that name another file, plus `part of`, which
 /// [_partOf] tells apart once the whole directive is read.
-final _fileDirective = RegExp(r'^(?:import|export|part)(?:\s|$)');
+final _fileDirective = RegExp(r'''^(?:import|export|part)(?=[\s'"]|$)''');
 
 /// A `part of` directive, whatever whitespace separates its two words.
 final _partOf = RegExp(r'^\s*part\s+of\b');
