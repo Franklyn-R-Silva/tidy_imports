@@ -1304,6 +1304,18 @@ tidy_imports:
       expect(result.stdout, isNot(contains('is on')));
       expect(result.stdout, isNot(contains('Nothing to change')));
       expect(run(['--doctor']).exitCode, 0, reason: 'only the gate fails');
+
+      // A file that includes itself is read once: every rule is known.
+      File('${temp.path}/analysis_options.yaml').writeAsStringSync(
+        'include: analysis_options.yaml\nlinter:\n  rules:\n    - avoid_print\n',
+      );
+
+      final looped = run(['--doctor', '--exit-if-changed']);
+
+      expect(looped.exitCode, 0, reason: '${looped.stderr}');
+      expect(looped.stdout, contains('includes itself'));
+      expect(looped.stdout, contains('is on'));
+      expect(looped.stdout, contains('Nothing to change'));
     });
 
     test('a blank-line fight follows the language version, not the SDK', () {

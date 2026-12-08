@@ -3666,7 +3666,7 @@ int _doctor(
   } else {
     final inForce = importLints.where(lints.has).toList();
     // Rules in a file it could not read are unknown, not off (#341).
-    if (inForce.isNotEmpty || lints.problems.isEmpty) {
+    if (inForce.isNotEmpty || lints.complete) {
       stdout.writeln(inForce.isEmpty
           ? '┃  ${'✔'.green()} None of ${importLints.join(', ')} is on'
           : '┃  Lints that read imports: ${inForce.join(', ')}');
@@ -3729,12 +3729,11 @@ int _doctor(
   final conflicts = count(FindingKind.conflict);
   final fights = count(FindingKind.fight);
   final suggestions = count(FindingKind.suggestion);
-  final unread = lints.problems.length;
   final tally = [
     if (conflicts > 0) _plural(conflicts, 'conflict'),
     if (fights > 0) _plural(fights, 'fight'),
     if (suggestions > 0) _plural(suggestions, 'suggestion'),
-    if (unread > 0) '${_plural(unread, 'problem')} reading the lints',
+    if (!lints.complete) 'lints it could not read',
   ];
   stdout.writeln(tally.isEmpty
       ? '┗━━ ${'✔'.green()} Nothing to change'
@@ -3760,7 +3759,7 @@ int _doctor(
     }
   }
 
-  final standing = conflicts + (fixed ? 0 : fights) + unread;
+  final standing = conflicts + (fixed ? 0 : fights) + (lints.complete ? 0 : 1);
   if (failOnFindings && standing > 0) {
     stderr.writeln('\n🚨 ${_plural(standing, 'problem')} between the '
         'configuration and the toolchain. Failing because --exit-if-changed '
