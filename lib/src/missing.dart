@@ -69,10 +69,17 @@ List<UndefinedName> undefinedNames(
     if (source == null || line < 1 || line > source.length) continue;
     final text = source[line - 1];
     final at = column - 1;
-    if (at < 0 || to < from || at + to - from > text.length) continue;
-    // `undefined_annotation` covers the `@` too.
-    var span = text.substring(at, at + to - from);
-    if (span.startsWith('@')) span = span.substring(1);
+    if (at < 0 || to < from || at > text.length) continue;
+    // `undefined_annotation` covers the `@` and the arguments, which can run
+    // onto more lines: `@Name(…)`. The name is what follows the `@`, and
+    // `@p.Name`, with an import prefix, is none, as `p.Name` is not.
+    // shortcut: `@Name.named()` is left out with it; tell the two apart by
+    // the file's import prefixes if a project needs it.
+    final span = text.startsWith('@', at)
+        ? _annotation.firstMatch(text.substring(at))![1]!
+        : (at + to - from > text.length
+            ? ''
+            : text.substring(at, at + to - from));
     if (!_name.hasMatch(span) || !seen.add((file, span))) continue;
     found.add((file: file, name: span, line: line));
   }
@@ -80,3 +87,4 @@ List<UndefinedName> undefinedNames(
 }
 
 final _name = RegExp(r'^[A-Za-z_$][\w$]*$');
+final _annotation = RegExp(r'^@\s*([\w$.]*)');
