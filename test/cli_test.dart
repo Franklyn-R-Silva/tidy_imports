@@ -1253,6 +1253,27 @@ tidy_imports:
           File('${temp.path}/pubspec.yaml').readAsStringSync(), 'name: demo\n');
     });
 
+    test('--apply never writes through a linked tidy_imports.yaml', () {
+      lints(['directives_ordering']);
+      final outside = Directory.systemTemp.createTempSync('tidy_imports_link_');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      final target = File('${outside.path}/config.yaml')
+        ..writeAsStringSync('emojis: false\n');
+      try {
+        Link('${temp.path}/tidy_imports.yaml').createSync(target.path);
+      } on FileSystemException {
+        markTestSkipped('this platform does not allow creating a link here');
+        return;
+      }
+
+      final result = run(['--doctor', '--apply']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr,
+          contains('could not write tidy_imports.yaml: it is a link'));
+      expect(target.readAsStringSync(), 'emojis: false\n');
+    });
+
     test('--apply fails when it cannot read the file it edits (#194)', () {
       lints(['directives_ordering']);
       final locked = File('${temp.path}/tidy_imports.yaml')
@@ -6208,6 +6229,34 @@ feature_notes:
       expect(agents.readAsStringSync(), '$prose\n$map');
     });
 
+    test('--write takes a file in the project, never through a link', () {
+      final outside = Directory.systemTemp.createTempSync('tidy_imports_link_');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      final sibling = outside.path.split(Platform.pathSeparator).last;
+
+      final above = run(['--map', '--write', '../$sibling/map.md']);
+      expect(above.exitCode, 1);
+      expect(above.stderr, contains('writes a file in the project'));
+      expect(File('${outside.path}/map.md').existsSync(), isFalse);
+
+      final target = File('${outside.path}/target.md')
+        ..writeAsStringSync('hello\n');
+      try {
+        Link('${temp.path}/AGENTS.md').createSync(target.path);
+        Link('${temp.path}/docs').createSync(outside.path);
+      } on FileSystemException {
+        markTestSkipped('this platform does not allow creating a link here');
+        return;
+      }
+      for (final path in ['AGENTS.md', 'docs/map.md']) {
+        final result = run(['--map', '--write', path]);
+        expect(result.exitCode, 1, reason: path);
+        expect(result.stderr, contains('not through a link'), reason: path);
+      }
+      expect(target.readAsStringSync(), 'hello\n');
+      expect(File('${outside.path}/map.md').existsSync(), isFalse);
+    });
+
     test('names the packages --where names, an example/ app too (#259)', () {
       write('example/pubspec.yaml', 'name: demo_example\n');
       write('example/lib/main.dart', 'void main() {}\n');
@@ -6977,6 +7026,10 @@ class _FullDisk implements File {
   List<int> bytes;
 
   _FullDisk(this.bytes);
+
+  // No file there, so no link: rewrite checks for one first.
+  @override
+  String get path => 'full-disk';
 
   @override
   Uint8List readAsBytesSync() => Uint8List.fromList(bytes);
