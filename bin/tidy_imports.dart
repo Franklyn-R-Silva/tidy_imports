@@ -2650,7 +2650,8 @@ void _printMetrics(
 /// read: a graph missing a node is missing every edge that left it.
 /// [apps] is what [_subPackages] takes. [declarations], when given, gets what
 /// each file declares at its top level, read in the same pass (#296); with
-/// [libOnly], only the files under a `lib/`, the ones `--map` names (#303).
+/// [libOnly], only the files under a `lib/` that no generator wrote, the ones
+/// `--map` names (#303, #392).
 ({
   ImportGraph graph,
   Map<String, List<String>> directives,
@@ -2683,7 +2684,11 @@ void _printMetrics(
     }
     directives[path] = sort.directiveUris(lines);
     if (sort.declaresMain(lines)) mains.add(path);
-    if (!libOnly || path.startsWith('lib/') || path.contains('/lib/')) {
+    // A generated file's public names are the generator's plumbing, such as
+    // freezed's `XPatterns` (#392).
+    if (!libOnly ||
+        (path.startsWith('lib/') || path.contains('/lib/')) &&
+            !sort.isGenerated(lines)) {
       declarations?[path] = topLevelDeclarations(lines);
     }
   }
@@ -3084,7 +3089,9 @@ int _find(
       final path = library(file);
       final at = _packageOf(path, graph);
       final exportedBy = exporters(path, name);
-      final directive = from == null || from == path
+      // A part that no library parts is no library: no import reaches it.
+      final orphan = declared[path]?.isPart ?? false;
+      final directive = from == null || from == path || orphan
           ? null
           : _importLine(from, path,
               directives: directives,
@@ -3115,6 +3122,8 @@ int _find(
       stdout.writeln(switch (directive) {
         final line? => '  import for $from:\n    $line',
         _ when from == path => '  $from declares it: no import needed',
+        _ when orphan => '  no import reaches it: $path is a part that no '
+            'library parts',
         _ => '  no import in $from, under lib/, reaches it: Dart stops a '
             'relative path at lib/',
       });
@@ -3236,8 +3245,12 @@ Map<String, List<String>>? _missingImports(
           _libraryOf(other, declared, importers),
     }.toList()
       ..sort();
-    final imported =
-        declaring.where((d) => graph.edges[path]?.contains(d) ?? false);
+    // An export puts no name in scope: only an import counts (#388).
+    final uris = sort.importUris(_lines(currentPath, path) ?? const []);
+    final imported = declaring.where((d) => uris.any((uri) =>
+        resolveUri(uri,
+            from: path, packageName: packageName, packages: graph.packages) ==
+        d));
     final target = declaring.length == 1 ? declaring.single : null;
     final directive = target == null || target == path
         ? null
@@ -3258,6 +3271,8 @@ Map<String, List<String>>? _missingImports(
             'keeps $name out',
       0 => 'no project file declares $name at its top level: it may be a '
           "package's, an extension member or a typo",
+      1 when declared[target]?.isPart ?? false =>
+        'no import reaches $target: it is a part that no library parts',
       1 when directive == null =>
         'no import under lib/ reaches $target: Dart stops a relative path at '
             'lib/',
@@ -5230,12 +5245,14 @@ final _tools = <String, _Tool>{
         'description': 'A git ref: compare with the project at the commit it '
             'and HEAD share, uncommitted and untracked files included.',
       },
+      'feature_depth': _featureDepthSchema,
     },
     required: [],
     writes: false,
     args: (a) => [
           '--report',
           if (_string(a, 'since') case final since?) '--since=$since',
+          ..._featureDepth(a),
           '--',
           ..._strings(a, 'patterns'),
         ],
@@ -5365,12 +5382,14 @@ final _tools = <String, _Tool>{
         'description': 'The feature folder the file is for, from the project '
             'root, such as lib/features/cart.',
       },
+      'feature_depth': _featureDepthSchema,
     },
     required: ['name'],
     writes: false,
     args: (a) => [
           '--place=${_string(a, 'name', required: true)}',
           if (_string(a, 'feature') case final feature?) '--feature=$feature',
+          ..._featureDepth(a),
         ],
   ),
   'project_map': (
@@ -5382,10 +5401,10 @@ final _tools = <String, _Tool>{
         'project. Writes nothing. Returns the JSON document of --map, the '
         'Markdown under "map" and each feature\'s names and note under '
         '"features".',
-    properties: {},
+    properties: {'feature_depth': _featureDepthSchema},
     required: [],
     writes: false,
-    args: (a) => ['--map'],
+    args: (a) => ['--map', ..._featureDepth(a)],
   ),
   'affected_tests': (
     description: 'The tests that reach the changed files through the import '
@@ -5513,6 +5532,26 @@ Map<String, Object> _pathsSchema(String description) => {
       'type': 'array',
       'items': {'type': 'string'},
       'description': description,
+    };
+
+/// The `feature_depth` of the tools whose mode takes `--feature-depth`: a
+/// `lib/features/<name>/` project had no way to ask at depth 2 (#391).
+const _featureDepthSchema = <String, Object>{
+  'type': 'integer',
+  'minimum': 1,
+  'description': 'How many folders under lib/ make a feature, as '
+      'feature_depth in the config, which it overrides. '
+      'lib/features/<name>/ wants 2.',
+};
+
+/// `--feature-depth` from the `feature_depth` in a tool's [arguments], none
+/// when it is missing.
+List<String> _featureDepth(Map<Object?, Object?> arguments) =>
+    switch (arguments['feature_depth']) {
+      null => const [],
+      final int depth => ['--feature-depth=$depth'],
+      _ =>
+        throw const FormatException('"feature_depth" must be a whole number.'),
     };
 
 /// The list of strings under [key] in a tool's [arguments], empty when it is
