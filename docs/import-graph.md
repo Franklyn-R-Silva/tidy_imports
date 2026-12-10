@@ -362,7 +362,7 @@ dart run tidy_imports --report --format=json > imports.json
 {
   "schemaVersion": 1,
   "tool": "tidy_imports",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "mode": "report",
   "ok": true,           // false when the run exits 1
   "changed": [],

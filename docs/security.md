@@ -10,13 +10,16 @@ These are the tool's security requirements. A way to break one is a
 vulnerability; please report it.
 
 1. **It stays inside the project.** It reads and writes only files under the
-   directory it runs in. A path argument that resolves outside it is refused,
-   and file discovery does not follow links out of it.
-2. **It writes only what it says.** Sorted Dart files; `pubspec.yaml` with
-   `--sort-pubspec`; the configuration with `--doctor --apply`; files moved and
-   the imports pointing at them with `--move` and `--moves`; the map block in
-   the `--write` file with `--map`. `--dry-run` and `--exit-if-changed` write
-   nothing.
+   directory it runs in, besides the temporary copy `--report --since` makes
+   of the tree at the ref. A path argument that resolves outside it is
+   refused, and file discovery does not follow links out of it.
+2. **It writes only what it says.** Sorted Dart files, with the imports
+   `--add-missing` adds; `pubspec.yaml` with `--sort-pubspec`; the
+   configuration with `--doctor --apply`; files moved and the imports pointing
+   at them with `--move` and `--moves`; the map block in the `--write` file
+   with `--map`; the instructions block in `AGENTS.md` (or the `--write`
+   file), `.claude/settings.json` and `.mcp.json` with
+   `--setup-agent --apply`. `--dry-run` and `--exit-if-changed` write nothing.
 3. **A failed write does not lose the file.** When a write fails partway (a
    full disk), the original bytes are put back.
 4. **It runs no code from the project.** Dart files, `pubspec.yaml`,
@@ -32,10 +35,11 @@ vulnerability; please report it.
 
 - **It is not a sandbox.** It runs with your permissions, like any developer
   tool.
-- **`--remove-unused` runs the Dart SDK on the project.** It calls
-  `dart fix --code=unused_import`, and the analyzer honours the project's
-  `analysis_options.yaml`, including analyzer plugins it enables. On a project
-  you do not trust, leave that flag off.
+- **`--remove-unused` and `--add-missing` run the Dart SDK on the project.**
+  They call `dart fix --code=unused_import` and `dart analyze --format=json`,
+  and the analyzer honours the project's `analysis_options.yaml`, including
+  analyzer plugins it enables. On a project you do not trust, leave those
+  flags off.
 - **Edits are not transactional across files.** A run that stops halfway
   (killed, or a disk that fills) leaves some files sorted and some not. Keep
   the project under version control.
@@ -72,7 +76,7 @@ Who might attack, and how:
 | 1 | Project files → tool | Dart sources, file and directory names, links, `pubspec.yaml`, `pubspec.lock`, `tidy_imports.yaml`, `analysis_options.yaml`, stdin. All untrusted. |
 | 2 | Command line → tool | Flags and path arguments. Trusted as the user's intent, but paths are still checked against the project root. |
 | 3 | Tool → file system | Writes and renames, confined to the project, and `--report --since`'s copy of the tree at the ref, in a new temporary folder it deletes before it prints (a killed run can leave it). |
-| 4 | Tool → subprocesses | `dart fix`, only with `--remove-unused`. `git`, only with `--affected --since` and `--report --since`; a ref that starts with `-` is refused. `--report --since` reads the tree at the ref with `git ls-tree` and `git cat-file --batch` and writes nothing into the repository, its index or its worktrees; of the tree it copies only regular `.dart` files and pubspecs, never a link, and skips a path with `\` or `:`, or with a folder that is empty or starts with `.` (`..` among them), so nothing is written outside its folder; a test builds such a commit with `git mktree`. Arguments are passed as a list, never through a shell. |
+| 4 | Tool → subprocesses | `dart fix`, only with `--remove-unused`. `dart analyze --format=json`, only with `--add-missing`, on the run's files. The tool itself, once for each `--mcp` call (boundary 8). `git`, only with `--affected --since` and `--report --since`; a ref that starts with `-` is refused. `--report --since` reads the tree at the ref with `git ls-tree` and `git cat-file --batch` and writes nothing into the repository, its index or its worktrees; of the tree it copies only regular `.dart` files and pubspecs, never a link, and skips a path with `\` or `:`, or with a folder that is empty or starts with `.` (`..` among them), so nothing is written outside its folder; a test builds such a commit with `git mktree`. Arguments are passed as a list, never through a shell. |
 | 5 | Tool → CI log | `--format=github` annotations and `--report --format=sarif`, read by GitHub. |
 | 6 | Repository → pub.dev | `publish.yml` on a `v*` tag of a commit on `main` whose tests pass, through an OIDC token. |
 | 7 | Third-party code → package and pipeline | Three runtime dependencies (`args`, `tint`, `yaml`), dev dependencies, GitHub Actions. |
@@ -111,8 +115,8 @@ Following Saltzer and Schroeder:
 
 | Weakness | How it is countered |
 |---|---|
-| Path traversal (CWE-22) and link following (CWE-59) | `projectRelative` and `_readDir` above; `test/cli_test.dart` covers linked directories (#69, #104), `test/graph_test.dart` import URIs that climb above the root. |
-| OS command injection (CWE-78) | The only subprocess is `Process.runSync` on the running Dart SDK with a fixed argument list; no shell, no project text in the arguments. |
+| Path traversal (CWE-22) and link following (CWE-59) | `projectRelative`, `_readDir` and `rewrite` above; `test/cli_test.dart` covers linked directories (#69, #104) and, since 3.1.0, a write through a link or outside the project by `--map --write`, `--sort-pubspec` and `--doctor --apply`; `test/graph_test.dart` covers import URIs that climb above the root. |
+| OS command injection (CWE-78) | Each subprocess of boundary 4 is a fixed program with an argument list; no shell. The only text from the project in the arguments is the file paths `--add-missing` hands to `dart analyze`; a git ref may not start with `-`. |
 | Code injection (CWE-94) and unsafe deserialisation (CWE-502) | Configuration is parsed by `package:yaml` into plain data; nothing is evaluated; no `dart:mirrors`. |
 | Workflow command injection in CI logs (CWE-74) | `--format=github` escapes `%`, `\r`, `\n`, `:` and `,` in GitHub workflow commands (`lib/src/graph_export.dart`); SARIF and JSON go through `jsonEncode`. |
 | Memory safety (CWE-119, CWE-416, CWE-787) | Dart is memory-safe, and the package uses no `dart:ffi`. |

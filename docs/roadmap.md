@@ -25,7 +25,29 @@ understand and reorganise Dart files:
 - **The library API changes** 2.0.0 announced (#143). Nothing changes on the
   command line.
 
-## After 3.0.0
+## 3.1.0
+
+Shipped on 2026-12-10; the [CHANGELOG](../CHANGELOG.md) lists every change.
+It was tracked in the [3.1.0 milestone](https://github.com/Franklyn-R-Silva/tidy_imports/milestone/23),
+with the plan in [#304](https://github.com/Franklyn-R-Silva/tidy_imports/issues/304).
+3.0.0 gave people and AI coding agents the import graph by file; 3.1.0 gave
+it to them by name:
+
+- **A bug sweep** of 3.0.0: the sorter's directive reader, the graph, `--move`,
+  `--doctor` and the MCP server.
+- **Names:** where a name is declared and the import that reaches it
+  (`--find`, #296), the imports `dart analyze` reports as missing
+  (`--add-missing`, #297), each feature's main names and a note from the
+  config in `--map` (#301), and the folder for a new file (`--place`, #302).
+- **Judging a change:** `--report --since=<git-ref>` reports only the findings
+  a change adds, so a project with old findings can turn the report on in CI
+  (#298).
+- **Setting up the agent:** `--setup-agent` writes the instructions, the sort
+  hook and the MCP config (#300), and the hook runs in the package of the file
+  it sorts (#299). Every read-only graph call is 3-4x faster, with no cache
+  (#303).
+
+## After 3.1.0
 
 - Minor and patch releases driven by the issue tracker.
 - Keep up with each new Dart SDK: CI already runs the suite on the beta

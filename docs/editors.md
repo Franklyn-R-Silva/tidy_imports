@@ -172,7 +172,7 @@ checks.
 # pubspec.yaml at the workspace root (melos 7 and newer)
 dev_dependencies:
   melos: ^8.0.0
-  tidy_imports: ^3.0.0
+  tidy_imports: ^3.1.0
 
 workspace:
   - packages/core
