@@ -362,7 +362,7 @@ dart run tidy_imports --report --format=json > imports.json
 {
   "schemaVersion": 1,
   "tool": "tidy_imports",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "mode": "report",
   "ok": true,           // false when the run exits 1
   "changed": [],
@@ -772,7 +772,8 @@ dart run tidy_imports --map --write AGENTS.md
 outside it. A marker quoted inside a line of text is text. A file without
 the block gets it at the end, and a missing file is created. `--write -`
 prints the block, as `--map` alone does. A file with only
-one of the two lines is one `Error:` and is not written. With
+one of the two lines is one `Error:` and is not written, and so is a file
+outside the project or reached through a link. With
 `--exit-if-changed` it writes nothing and exits 1 when the block is out of
 date, so CI keeps the map true:
 

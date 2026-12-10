@@ -1615,7 +1615,12 @@ String _dartExecutable() {
 /// not parse, or it names nothing.
 String? _pubspecName(String dir) {
   final pubspec = File('$dir/pubspec.yaml');
-  if (!pubspec.existsSync()) return null;
+  // A linked pubspec makes no package, as it makes none for the walk: it can
+  // lead out of the project, and --sort-pubspec would write through it.
+  if (FileSystemEntity.typeSync(pubspec.path, followLinks: false) !=
+      FileSystemEntityType.file) {
+    return null;
+  }
   try {
     final name = (loadYaml(pubspec.readAsStringSync()) as YamlMap?)?['name'];
     return name is String && name.isNotEmpty ? name : null;
@@ -3623,7 +3628,21 @@ int _map(
     stdout.writeln(block);
     return 0;
   }
-  final file = File(writeTo);
+  // In the project, and through no link: one can lead out of it.
+  final relative =
+      files.projectRelative(currentPath, writeTo, mustExist: false);
+  var path = currentPath;
+  var linked = false;
+  for (final segment in relative?.split('/') ?? const <String>[]) {
+    path = '$path/$segment';
+    linked = linked || FileSystemEntity.isLinkSync(path);
+  }
+  if (relative == null || linked) {
+    _error('--map --write writes a file in the project, not through a link, '
+        'and $writeTo is not one.');
+    return 1;
+  }
+  final file = File(path);
   final String before;
   try {
     before = file.existsSync() ? file.readAsStringSync() : '';
@@ -3655,11 +3674,8 @@ int _map(
     stdout.writeln('${'✔'.green()} The map in $writeTo is up to date');
     return 0;
   }
-  // From the project root as every path of the document; as typed outside it.
-  _add('changed', {
-    'path': files.projectRelative(currentPath, writeTo, mustExist: false) ??
-        files.toPosix(writeTo),
-  });
+  // From the project root as every path of the document.
+  _add('changed', {'path': relative});
   // What the check found, not what went wrong: not in the JSON errors, as an
   // unsorted file is not (#276).
   if (check) {

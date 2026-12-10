@@ -72,7 +72,7 @@ the CI run. No signing key is stored anywhere; the GitHub CLI fetches the
 Sigstore roots it checks against.
 
 ```sh
-version=3.0.0
+version=3.1.0
 curl -fsSLO "https://pub.dev/api/archives/tidy_imports-$version.tar.gz"
 gh attestation verify "tidy_imports-$version.tar.gz" \
   --repo Franklyn-R-Silva/tidy_imports \

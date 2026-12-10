@@ -1,6 +1,133 @@
-## Unreleased
+## 3.1.0 (2026-12-10)
+
+3.0.0 gave people and AI coding agents the import graph by file; 3.1.0 gives
+it to them by name. `--find` says where a name is declared and the import
+that reaches it, `--add-missing` writes the imports `dart analyze` says are
+missing, `--map` lists the main names of each feature, `--place` says where a
+new file goes, and `--setup-agent` sets an agent up in one command.
+`--report --since` reports only what a change adds, so a team with an old
+codebase can turn the report on in CI. A bug sweep of 3.0.0 fixes the
+sorter's directive reader, the graph, `--move` and the MCP server, and the
+graph calls are 3-4x faster. Nothing breaks: every feature is a new flag or a
+new config key.
+
+### Features
+
+* `--find <name>...`: the file that declares a public top-level name (a class
+  with any modifier, mixin, enum, extension, extension type, typedef,
+  function, getter, setter or variable), its `package:` URI, the barrels that
+  export it, and with `--from <file>` the import line to write. In JSON under
+  `find`, and as the MCP tool `find_name` (#296)
+* `--add-missing [<files>]` runs `dart analyze --format=json` and, for each
+  undefined name that exactly one project file declares, adds the import
+  `--where --from` would write. Any other name is listed with the reason, and
+  nothing is written for it. `--dry-run`, `--diff` and `--exit-if-changed`
+  work as for a sort. In JSON under `added` and `notAdded`, and as the MCP
+  tool `add_missing_imports` (#297)
+* `--map` lists up to five main public names under each feature, and the
+  feature's one-line note from the new config key `feature_notes`. The JSON
+  gains `features` (#301)
+* `--place <file name>`: the folder for a new file, from where the project
+  keeps the files with the same suffix (`_repository`, `_page`).
+  `--feature <folder>` names its feature. It exits 1 when the layout has no
+  clear answer. In JSON under `place`, and as the MCP tool `place_file`
+  (#302)
+* `--report --since=<git-ref>` reports only the findings a change adds to the
+  import graph since the commit the ref and `HEAD` share, and lists the ones
+  it fixed. `--exit-if-changed` fails only on added findings, SARIF carries
+  only those, and the JSON gains `since`. The MCP tool `import_report` takes
+  `since` (#298)
+* `--setup-agent` shows, as a diff, the agent instructions block for
+  `AGENTS.md` (`--write <file>` picks another file), the Claude Code sort hook
+  for `.claude/settings.json` and the MCP server for `.mcp.json`. `--apply`
+  writes them. It never replaces an entry already there, and
+  `--exit-if-changed` fails when the instructions block is out of date (#300)
+* The agent hook in `docs/agents.md` runs in the package of the file it
+  sorts, the nearest `pubspec.yaml` that lists tidy_imports, so it works from
+  a monorepo root (#299)
+* Every read-only graph call (`--report`, `--deps`, `--where`, `--affected`,
+  `--move --dry-run` and the MCP tools that run them) is 3-4x faster on a
+  large project: a file's directives are read only up to its first
+  declaration. No cache is needed (#303)
+* The library adds `ForbiddenImport.compile()`, `ImportGraph.importers` and
+  `LintState.complete` (#341, #350)
+
+### Fixes
+
+* The MCP server died on a request id of `1e400`, and gave back another
+  number for an integer past 64 bits. Both are refused, and the server goes
+  on (#332)
+* An annotation above the first import no longer gets a blank line under it
+  that `dart format` takes out again (#333)
+* `//  ignore:` (two spaces) and `/// ignore:` above an import stay with it
+  (#334)
+* `--report` no longer fails an app for a dev dependency imported from its
+  `bin/` or `hook/`; one imported from its `lib/` still counts (#335)
+* A URI written as adjacent strings (`'package:a/' 'b.dart'`) is read and
+  rewritten as one URI (#336)
+* `--move` of a folder with a subfolder it cannot list is one `Error:` line,
+  not a crash (#337)
+* An empty file pattern `""` is an error, not every file (#338)
+* `--move --dry-run` refuses a rename the real move would fail (#339)
+* `--report --exit-if-changed --format=json` with nothing in scope says why
+  it failed in `errors` (#340)
+* `--doctor --exit-if-changed` fails when `analysis_options.yaml`, or a file
+  it includes, cannot be read or is not valid YAML, or an `include:` does not
+  resolve. It passed having read no rule (#341)
+* A relative import under `lib/` that climbs above it stops at `lib/`, as
+  Dart resolves it, in the graph (#342) and in `--package-imports` (#371)
+* After a `library` directive, an annotation on the first import stays on
+  that import (#343)
+* A percent-encoded import URI is decoded, as Dart reads it (#344)
+* A directive with no space before its quote (`import'a.dart';`) is sorted
+  and read (#345)
+* A valid directive longer than 512 lines is read, not reported as never
+  ending (#346)
+* A `/* */` in front of an import stays with it through `dart format` (#347)
+* `--format=mermaid` warns when the drawing passes Mermaid's 50,000-character
+  limit (#348)
+* `--add-missing` imports the class of an annotation with arguments, such as
+  `@Marker()` (#387)
+* `--add-missing` no longer says a file already imports a name when the file
+  only exports it (#388)
+* `--find --from` and `--add-missing` no longer give an import of a part that
+  no library parts (#389)
+* The MCP tools `place_file`, `project_map` and `import_report` take
+  `feature_depth`, so `place_file` answers on a `lib/features/<name>/`
+  project (#391)
+* `--map` leaves the names in generated files (freezed, riverpod_generator)
+  out of a feature's main names (#392)
+
+### Security
+
+* `--map --write` no longer writes outside the project or through a link
+  ([GHSA-wv8f-98j6-6jwj](https://github.com/Franklyn-R-Silva/tidy_imports/security/advisories/GHSA-wv8f-98j6-6jwj))
+* `--sort-pubspec` no longer writes through a linked `pubspec.yaml` to a file
+  outside the project
+  ([GHSA-4mm2-c262-62hp](https://github.com/Franklyn-R-Silva/tidy_imports/security/advisories/GHSA-4mm2-c262-62hp))
+
+### Upgrade notes
+
+* `--map`'s block now lists the main names of each feature, so a CI step
+  that runs `--map --write <file> --exit-if-changed` fails until one
+  `--map --write <file>` after the upgrade (#301)
+* New config key `feature_notes`: a map from a feature's folder to the
+  one-line note `--map` shows for it (#301)
+* `--report --since` reads the history from git, so a CI checkout needs it,
+  such as `fetch-depth: 0` in GitHub Actions (#298)
+* With `--attach-comments` off, a one-line `/* note */` right above an import
+  now moves with that import instead of going below the block (#347)
+* The MCP server answers a request id that is not a string or an integer
+  with `Invalid request` and a `null` id (#332)
+
+### Docs and CI
 
 * The README shows the OpenSSF Scorecard badge (#378)
+* A `v*` tag is published only when its commit is on `main` and passed the
+  tests (#349)
+* The coverage gate keeps two files that share a name apart (#351)
+* `docs/architecture.md` and `docs/ci.md` say what an MCP tool call costs,
+  measured with the new `tool/mcp_bench.dart` (#303)
 
 ## 3.0.0 (2026-12-05)
 

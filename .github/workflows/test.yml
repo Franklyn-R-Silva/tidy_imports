@@ -1,5 +1,9 @@
 name: test
 
+# test, min-sdk and pana run on pull requests only: the ruleset requires a PR
+# to be up to date with main, so main after a merge has the tree the PR
+# already tested, and the tag's `verify` job in publish.yml runs the tests
+# again before publishing. `check` still runs on main for the README badge.
 on:
   push:
     branches: [master, main]
@@ -56,6 +60,7 @@ jobs:
     # The check names `test (stable)` and `test (beta)` are required by the
     # branch ruleset; `label` keeps them and only decorates the extra entry.
     name: test (${{ matrix.sdk }})${{ matrix.label }}
+    if: github.event_name == 'pull_request'
     runs-on: ${{ matrix.os }}
     # Normally ~2.5 min; the CLI tests spawn processes, and a hung one would
     # otherwise hold the runner for GitHub's six-hour default.
@@ -103,6 +108,7 @@ jobs:
 
   min-sdk:
     name: min SDK (3.0.0)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -136,6 +142,7 @@ jobs:
 
   pana:
     name: pana
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -154,10 +161,13 @@ jobs:
       # Unpinned on purpose: pub.dev always scores with the latest pana.
       # Threshold 0 = fail on any point below the maximum (160/160 today).
       # pana converts the pubspec `screenshots:` to WebP; without these tools
-      # it scores the example/screenshots section 0/10.
+      # it scores the example/screenshots section 0/10. On the ubuntu-26.04
+      # image 20261207 `apt-get install webp` said "Unable to locate package";
+      # add-apt-repository enables universe and refreshes the index.
       - name: Score the package as pub.dev will
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq webp
+          sudo add-apt-repository -y universe
+          sudo apt-get install -y -qq webp
           dart pub global activate pana
           dart pub global run pana --exit-code-threshold 0
 

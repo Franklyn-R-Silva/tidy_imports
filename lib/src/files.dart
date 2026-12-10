@@ -250,7 +250,12 @@ List<File> filesNamed(String currentPath, String dir, String name) => [
 /// Opening for a write empties the file, so a write that fails partway — a
 /// full disk — left it truncated, and the original was gone (#62). The old
 /// bytes go back before the error does.
+///
+/// A link is refused: it can lead out of the project, which is never written.
 void rewrite(File file, String text) {
+  if (FileSystemEntity.isLinkSync(file.path)) {
+    throw FileSystemException('it is a link', file.path);
+  }
   final before = file.readAsBytesSync();
   try {
     file.writeAsStringSync('${byteOrderMark(before)}$text');
