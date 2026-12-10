@@ -3226,7 +3226,7 @@ ignored_files:
       expect((document(sneaky)['errors'] as List).single,
           contains('starts with "-"'));
       expect(tools['import_report']['inputSchema']['properties'].keys,
-          ['patterns', 'since']);
+          ['patterns', 'since', 'feature_depth']);
       expect((sneakyReport['result'] as Map)['isError'], true);
       expect((document(sneakyReport)['errors'] as List).single,
           contains('starts with "-"'));
@@ -3464,6 +3464,38 @@ ignored_files:
         'no project file is named *_widget.dart, so the layout suggests no '
             'folder for c_widget.dart.',
       ]);
+    });
+
+    test('place_file, project_map and import_report take feature_depth (#391)',
+        () async {
+      for (final feature in ['auth', 'cart', 'home']) {
+        Directory('${temp.path}/lib/features/$feature/data')
+            .createSync(recursive: true);
+        File('${temp.path}/lib/features/$feature/data/${feature}_repository'
+                '.dart')
+            .writeAsStringSync('');
+      }
+      final [placed, mapped, reported, wrong] = await session([
+        call(1, 'place_file', {
+          'name': 'order_repository.dart',
+          'feature': 'lib/features/order',
+          'feature_depth': 2,
+        }),
+        call(2, 'project_map', {'feature_depth': 2}),
+        call(3, 'import_report', {'feature_depth': 2}),
+        call(4, 'place_file',
+            {'name': 'a_repository.dart', 'feature_depth': '2'}),
+      ]);
+
+      expect((placed['result'] as Map)['isError'], false);
+      expect((document(placed)['place'] as Map)['path'],
+          'lib/features/order/data/order_repository.dart');
+      expect((document(mapped)['features'] as List).map((f) => f['name']),
+          contains('lib/features/cart'));
+      expect((reported['result'] as Map)['isError'], false);
+      expect((wrong['result'] as Map)['isError'], true);
+      expect(((wrong['result'] as Map)['content'] as List).single['text'],
+          '"feature_depth" must be a whole number.');
     });
 
     test('--mcp takes no other option', () {

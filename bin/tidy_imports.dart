@@ -5230,12 +5230,14 @@ final _tools = <String, _Tool>{
         'description': 'A git ref: compare with the project at the commit it '
             'and HEAD share, uncommitted and untracked files included.',
       },
+      'feature_depth': _featureDepthSchema,
     },
     required: [],
     writes: false,
     args: (a) => [
           '--report',
           if (_string(a, 'since') case final since?) '--since=$since',
+          ..._featureDepth(a),
           '--',
           ..._strings(a, 'patterns'),
         ],
@@ -5365,12 +5367,14 @@ final _tools = <String, _Tool>{
         'description': 'The feature folder the file is for, from the project '
             'root, such as lib/features/cart.',
       },
+      'feature_depth': _featureDepthSchema,
     },
     required: ['name'],
     writes: false,
     args: (a) => [
           '--place=${_string(a, 'name', required: true)}',
           if (_string(a, 'feature') case final feature?) '--feature=$feature',
+          ..._featureDepth(a),
         ],
   ),
   'project_map': (
@@ -5382,10 +5386,10 @@ final _tools = <String, _Tool>{
         'project. Writes nothing. Returns the JSON document of --map, the '
         'Markdown under "map" and each feature\'s names and note under '
         '"features".',
-    properties: {},
+    properties: {'feature_depth': _featureDepthSchema},
     required: [],
     writes: false,
-    args: (a) => ['--map'],
+    args: (a) => ['--map', ..._featureDepth(a)],
   ),
   'affected_tests': (
     description: 'The tests that reach the changed files through the import '
@@ -5513,6 +5517,26 @@ Map<String, Object> _pathsSchema(String description) => {
       'type': 'array',
       'items': {'type': 'string'},
       'description': description,
+    };
+
+/// The `feature_depth` of the tools whose mode takes `--feature-depth`: a
+/// `lib/features/<name>/` project had no way to ask at depth 2 (#391).
+const _featureDepthSchema = <String, Object>{
+  'type': 'integer',
+  'minimum': 1,
+  'description': 'How many folders under lib/ make a feature, as '
+      'feature_depth in the config, which it overrides. '
+      'lib/features/<name>/ wants 2.',
+};
+
+/// `--feature-depth` from the `feature_depth` in a tool's [arguments], none
+/// when it is missing.
+List<String> _featureDepth(Map<Object?, Object?> arguments) =>
+    switch (arguments['feature_depth']) {
+      null => const [],
+      final int depth => ['--feature-depth=$depth'],
+      _ =>
+        throw const FormatException('"feature_depth" must be a whole number.'),
     };
 
 /// The list of strings under [key] in a tool's [arguments], empty when it is

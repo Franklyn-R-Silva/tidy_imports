@@ -320,13 +320,13 @@ JSON document, so it reads the config and the files fresh on every call:
 |---|---|---|
 | `sort_imports` | a sort of `files`, or of the project | yes |
 | `check_imports` | `--exit-if-changed --diff` on `files`, or on the project | no |
-| `import_report` | `--report`, narrowed by `patterns`, and `--since` the git ref `since` | no |
+| `import_report` | `--report`, narrowed by `patterns`, `--since` the git ref `since`, and `--feature-depth` from `feature_depth` | no |
 | `file_deps` | `--deps` on `paths`, with `depth`: a whole number or `"all"` | no |
 | `where` | `--where` on `query`, with `from` | no |
 | `find_name` | `--find` on `names`, with `from` | no |
 | `add_missing_imports` | `--add-missing` on `files`, or on the project | yes |
-| `place_file` | `--place` on `name`, with `--feature` from `feature` | no |
-| `project_map` | `--map`, the Markdown under `map`, each feature's names and note under `features` | no |
+| `place_file` | `--place` on `name`, with `--feature` from `feature` and `--feature-depth` from `feature_depth` | no |
+| `project_map` | `--map`, with `--feature-depth` from `feature_depth`: the Markdown under `map`, each feature's names and note under `features` | no |
 | `affected_tests` | `--affected` on `paths`, or `--since` the git ref `since` | no |
 | `move_files` | `--move` of a file or a folder from `from` to `to`, or one `--moves` run of the `[from, to]` pairs in `moves`, all or nothing; `dry_run` is true unless set to false, and adds `--diff` | yes |
 
