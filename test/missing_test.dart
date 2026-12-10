@@ -120,6 +120,19 @@ void run(Object o) {
       expect(names('undefined_unqualified_name_write', 3, 5), ['total']);
     });
 
+    test('reads the name of an annotation with arguments (#387)', () {
+      // What Dart 3.13.5 covers: the whole annotation, arguments included.
+      final lines = ['@Marker()', '@ Marker(', '  1,', ')', '@p.Missing()'];
+      List<String> names(int line, int length) => [
+            for (final found in undefinedNames(
+                report('undefined_annotation', line, 1, length), (_) => lines))
+              found.name,
+          ];
+      expect(names(1, 9), ['Marker']);
+      expect(names(2, 16), ['Marker'], reason: 'on three lines');
+      expect(names(5, 12), isEmpty, reason: 'p is an import prefix');
+    });
+
     test('leaves out a prefixed name, another code and an unreadable file', () {
       final lines = ['  m.Foo? q;'];
       expect(undefinedNames(report('undefined_class', 1, 3, 5), (_) => lines),
