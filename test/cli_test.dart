@@ -3280,7 +3280,7 @@ ignored_files:
       expect((document(sneaky)['errors'] as List).single,
           contains('starts with "-"'));
       expect(tools['import_report']['inputSchema']['properties'].keys,
-          ['patterns', 'since']);
+          ['patterns', 'since', 'feature_depth']);
       expect((sneakyReport['result'] as Map)['isError'], true);
       expect((document(sneakyReport)['errors'] as List).single,
           contains('starts with "-"'));
@@ -3518,6 +3518,38 @@ ignored_files:
         'no project file is named *_widget.dart, so the layout suggests no '
             'folder for c_widget.dart.',
       ]);
+    });
+
+    test('place_file, project_map and import_report take feature_depth (#391)',
+        () async {
+      for (final feature in ['auth', 'cart', 'home']) {
+        Directory('${temp.path}/lib/features/$feature/data')
+            .createSync(recursive: true);
+        File('${temp.path}/lib/features/$feature/data/${feature}_repository'
+                '.dart')
+            .writeAsStringSync('');
+      }
+      final [placed, mapped, reported, wrong] = await session([
+        call(1, 'place_file', {
+          'name': 'order_repository.dart',
+          'feature': 'lib/features/order',
+          'feature_depth': 2,
+        }),
+        call(2, 'project_map', {'feature_depth': 2}),
+        call(3, 'import_report', {'feature_depth': 2}),
+        call(4, 'place_file',
+            {'name': 'a_repository.dart', 'feature_depth': '2'}),
+      ]);
+
+      expect((placed['result'] as Map)['isError'], false);
+      expect((document(placed)['place'] as Map)['path'],
+          'lib/features/order/data/order_repository.dart');
+      expect((document(mapped)['features'] as List).map((f) => f['name']),
+          contains('lib/features/cart'));
+      expect((reported['result'] as Map)['isError'], false);
+      expect((wrong['result'] as Map)['isError'], true);
+      expect(((wrong['result'] as Map)['content'] as List).single['text'],
+          '"feature_depth" must be a whole number.');
     });
 
     test('--mcp takes no other option', () {
@@ -4643,6 +4675,20 @@ User  typedef  lib/legacy/user.dart:1
 
       expect(result.stdout,
           contains('  lib/core/user.dart declares it: no import needed\n'));
+    });
+
+    test('a part that no library parts gives no import (#389)', () {
+      write(
+          'lib/orphan.dart', "part of 'core/user.dart';\n\nclass Orphan {}\n");
+
+      final result = run(['--find', 'Orphan', '--from', 'lib/core/user.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, isNot(contains('import for')));
+      expect(
+          result.stdout,
+          contains('  no import reaches it: lib/orphan.dart is a part that no '
+              'library parts\n'));
     });
 
     test('from a part, the import is for its library', () {
@@ -6145,12 +6191,19 @@ feature_notes:
           'lib/core/session.dart',
           "import 'api.dart';\n"
               "part 'session.g.dart';\n"
+              "part 'session.freezed.dart';\n"
               'class Session {}\n');
       write(
           'lib/core/session.g.dart',
           "part of 'session.dart';\n"
               'mixin SessionCodec {}\n'
               'class \$SessionCopyWith {}\n');
+      // A generator's public names are its plumbing, not the feature's (#392).
+      write(
+          'lib/core/session.freezed.dart',
+          '// GENERATED CODE - DO NOT MODIFY BY HAND\n'
+              "part of 'session.dart';\n"
+              'extension SessionPatterns on Session {}\n');
       // Outside every lib/, so their names are not even read (#303), and the
       // map is the one it was.
       write(
@@ -6874,6 +6927,23 @@ void run() => print([Foo(), stdin]);
       expect(file.readAsStringSync(), contains("import 'src/a.dart';\n"));
     });
 
+    test('adds no import of a part that no library parts (#389)', () {
+      libFile('a.dart')
+          .writeAsStringSync("part of 'c.dart';\n\nclass Foo {}\n");
+      libFile('c.dart').writeAsStringSync('class C {}\n');
+      final file = libFile('b.dart')..writeAsStringSync(uses);
+      analyzerSays(['Foo']);
+
+      final result = addMissing(['--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(file.readAsStringSync(), isNot(contains('a.dart')));
+      final document = jsonDecode(result.stdout as String) as Map;
+      expect(document['added'], isEmpty);
+      expect((document['notAdded'] as List).single['reason'],
+          'no import reaches lib/a.dart: it is a part that no library parts');
+    });
+
     test('lists a name several files or none declare, and adds nothing', () {
       libFile('a.dart').writeAsStringSync('class Foo {}\n');
       libFile('c.dart').writeAsStringSync('class Foo {}\n');
@@ -6949,6 +7019,18 @@ void run() => print([Foo(), stdin]);
       expect(document['changed'], isEmpty);
       expect((document['notAdded'] as List).single['reason'],
           startsWith('it imports lib/a.dart already'));
+    });
+
+    test('imports a file the file only exports (#388)', () {
+      libFile('a.dart').writeAsStringSync('class Foo {}\n');
+      final file = libFile('b.dart')
+        ..writeAsStringSync("export 'a.dart';\n\nFoo make() => Foo();\n");
+      analyzerSays(['Foo']);
+
+      final result = addMissing();
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(file.readAsStringSync(), contains("import 'a.dart';\n"));
     });
 
     test('a report that is not the analyzer\'s stops the run', () {

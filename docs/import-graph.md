@@ -751,9 +751,11 @@ Health: 0 cycles · 1 dead file · 0 forbidden imports. Run `dart run tidy_impor
   reads them. They are ranked by how many files outside the feature import
   the file that declares them, then by how many import it at all (so behind
   a barrel, the files the feature itself uses most come first), then by
-  name. A part's names rank by its library. `main`, private names and names
-  with a `$`, which generated code writes, are left out. A feature with
-  neither a note nor a name has no line.
+  name. A part's names rank by its library. `main`, private names, names
+  with a `$` and every name of a generated file (one that opens with
+  `// GENERATED CODE - DO NOT MODIFY BY HAND`, as freezed's and
+  riverpod_generator's do) are left out. A feature with neither a note nor
+  a name has no line.
 - **Start here**: the ten most imported files.
 - **Rules**: each `forbidden_imports` rule.
 - **Health**: the counts `--report` prints with no pattern: cycles, files no
