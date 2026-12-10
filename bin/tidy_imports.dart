@@ -2649,7 +2649,8 @@ void _printMetrics(
 /// Null, once every file it could not read is said, when one could not be
 /// read: a graph missing a node is missing every edge that left it.
 /// [apps] is what [_subPackages] takes. [declarations], when given, gets what
-/// each file declares at its top level, read in the same pass (#296).
+/// each file declares at its top level, read in the same pass (#296); with
+/// [libOnly], only the files under a `lib/`, the ones `--map` names (#303).
 ({
   ImportGraph graph,
   Map<String, List<String>> directives,
@@ -2662,6 +2663,7 @@ void _printMetrics(
   List<String> members, {
   bool apps = false,
   Map<String, ({List<Declaration> declarations, bool isPart})>? declarations,
+  bool libOnly = false,
 }) {
   final directives = <String, List<String>>{};
   final mains = <String>{};
@@ -2681,7 +2683,9 @@ void _printMetrics(
     }
     directives[path] = sort.directiveUris(lines);
     if (sort.declaresMain(lines)) mains.add(path);
-    declarations?[path] = topLevelDeclarations(lines);
+    if (!libOnly || path.startsWith('lib/') || path.contains('/lib/')) {
+      declarations?[path] = topLevelDeclarations(lines);
+    }
   }
 
   if (unreadable.isNotEmpty) {
@@ -3485,7 +3489,7 @@ int _map(
   }
   final declared = <String, ({List<Declaration> declarations, bool isPart})>{};
   final read = _readGraph(currentPath, packageName, scanned, members,
-      declarations: declared);
+      declarations: declared, libOnly: true);
   if (read == null) return 1;
   final (:graph, :directives, :mains, :packages) = read;
 

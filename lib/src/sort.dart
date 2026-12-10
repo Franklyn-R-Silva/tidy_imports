@@ -1167,11 +1167,18 @@ String? importUri(
 /// Shares the sorter's scanner, so a directive inside a `/* */` block or a
 /// string literal is text here too. One on the line a `/* */` closes on is
 /// not (#197): the comment's end is masked to spaces in its first line.
+///
+/// Dart allows no directive below a declaration, so the reading stops at the
+/// first line that begins one: reading on to the end of each file was most
+/// of what every graph mode cost (#303). The code after a directive's `;` on
+/// its line is still read (#256).
 Iterable<(int, List<String>)> _fileDirectives(List<String> lines) sync* {
   // Masked in place, so the copy, not [lines].
   final view = [...lines];
   final scanner = _SourceScanner();
   var index = 0;
+  // Whether view[index] is what follows a directive's `;` on its line.
+  var rest = false;
   while (index < view.length) {
     final code = scanner.codeStart(lines[index]);
     if (code != null) {
@@ -1180,8 +1187,17 @@ Iterable<(int, List<String>)> _fileDirectives(List<String> lines) sync* {
       while (start < view.length && _isIgnorePragma(view[start])) {
         start++;
       }
-      if (start < view.length &&
-          _fileDirective.hasMatch(_leadingCode(view[start]))) {
+      final lead = start < view.length ? _leadingCode(view[start]) : '';
+      if (!rest &&
+          start == index &&
+          lead.isNotEmpty &&
+          scanner.startsDeclaration &&
+          !_header.hasMatch(lead) &&
+          !(index == 0 && lead.startsWith('#!'))) {
+        return;
+      }
+      rest = false;
+      if (start < view.length && _fileDirective.hasMatch(lead)) {
         final (span, end) = _scanDirective(view, start);
         if (span > 0) {
           // Cut at its `;`: a string in the code after it is no URI (#256).
@@ -1198,6 +1214,7 @@ Iterable<(int, List<String>)> _fileDirectives(List<String> lines) sync* {
           // another directive.
           if (_leadingCode(view[last].substring(end)).isNotEmpty) {
             view[last] = ' ' * end + view[last].substring(end);
+            rest = true;
             continue;
           }
           scanner.consume(lines[last]);
@@ -1234,6 +1251,8 @@ bool isGenerated(List<String> lines) => lines.take(5).any((line) =>
 /// only it imports, dead (#189). On the line a `/* */` closes on, the code
 /// after the `*/` is read the same way (#201).
 bool declaresMain(List<String> lines) {
+  // A match below has the word main on its line, and most files have none.
+  if (!lines.any(_mainWord.hasMatch)) return false;
   final scanner = _SourceScanner();
   for (final line in lines) {
     final at = scanner.codeStart(line);
@@ -1254,6 +1273,8 @@ bool declaresMain(List<String> lines) {
   }
   return false;
 }
+
+final _mainWord = RegExp(r'\bmain\b');
 
 // `Future` and `FutureOr` may come without a type argument: `Future main()`
 // declares an entry point as surely as `Future<void> main()` does.
@@ -1566,6 +1587,10 @@ final _fileDirective = RegExp(r'''^(?:import|export|part)(?=[\s'"]|$)''');
 
 /// A `part of` directive, whatever whitespace separates its two words.
 final _partOf = RegExp(r'^\s*part\s+of\b');
+
+/// What a line above a file's last directive may begin with: a directive,
+/// `library` or an annotation. `augment` too, which only reads on further.
+final _header = RegExp(r'^(?:@|(?:import|export|part|library|augment)\b)');
 
 /// Whether the directive [body] is a `part of`, with its comments masked out
 /// so `part /* owner */ of` reads as one.

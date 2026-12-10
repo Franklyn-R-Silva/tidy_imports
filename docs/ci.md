@@ -353,9 +353,11 @@ of stdout; what the modes say on stderr goes to stderr.
 A tool call costs what its command costs, because it runs that command.
 Nothing is kept between calls, so a repeated call takes as long as the first,
 and every read-only tool reads every Dart file again: its time grows with the
-size of the source, about 1.3 s for each 10 MB of Dart on a Ryzen 7 5800H
-laptop, so 1 s at about 1,500 files of a usual size and 6.5 s at 10,000.
-`check_imports` on a few files stays under 0.1 s, and memory under 80 MB.
+size of the source. On a Ryzen 7 5800H laptop a read-only tool takes about
+0.35 s on 2,000 files of a usual size and 1.5-2 s on 10,000; `project_map`,
+which also reads what each file under `lib/` declares, takes about three
+times that. `check_imports` on a few files stays under 0.1 s, and memory
+under 80 MB.
 [The architecture notes](architecture.md) have the numbers and the script
 that measures them.
 
