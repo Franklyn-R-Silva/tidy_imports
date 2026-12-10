@@ -3241,8 +3241,12 @@ Map<String, List<String>>? _missingImports(
           _libraryOf(other, declared, importers),
     }.toList()
       ..sort();
-    final imported =
-        declaring.where((d) => graph.edges[path]?.contains(d) ?? false);
+    // An export puts no name in scope: only an import counts (#388).
+    final uris = sort.importUris(_lines(currentPath, path) ?? const []);
+    final imported = declaring.where((d) => uris.any((uri) =>
+        resolveUri(uri,
+            from: path, packageName: packageName, packages: graph.packages) ==
+        d));
     final target = declaring.length == 1 ? declaring.single : null;
     final directive = target == null || target == path
         ? null
