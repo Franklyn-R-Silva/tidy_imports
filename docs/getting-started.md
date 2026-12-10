@@ -344,6 +344,44 @@ dart run tidy_imports --find UserRepository --from lib/features/home/home_page.d
   nothing. `--format=json` answers in
   [the JSON document](ci.md#json-for-scripts-and-agents), mode `find`.
 
+## Adding the imports the analyzer finds missing: `--add-missing`
+
+Code uses three names from other files of the project, and their imports are
+missing. `--add-missing` asks the analyzer which names are undefined, finds
+the file that declares each as `--find` does, adds its import and sorts the
+file:
+
+```sh
+dart run tidy_imports --add-missing lib/features/home/home_page.dart
+# ┏━━ Finding missing imports (dart analyze --format=json)
+# ┃  lib/features/home/home_page.dart:14  UserRepository  import '../auth/data/user_repository.dart';
+# ┃  lib/features/home/home_page.dart:20  Session  not added: 2 project files declare Session: import the one you mean
+# ┗━━ 1 to add, 1 not added
+```
+
+- It runs `dart analyze --format=json` on the files of the run, or on the
+  whole project when no pattern is given, so the project has to resolve: run
+  `dart pub get` first. The analyzer decides what is undefined; tidy_imports
+  never guesses from the text.
+- A name gets an import only when exactly one project file declares it at its
+  top level. A name two files declare, or none (a package's name, an
+  extension member, a typo), is listed with the reason and the candidates, and
+  nothing is written for it.
+- The import is the one `--find --from` gives, in the same form:
+  `--relative-imports`, `--package-imports`, the config, or else what the
+  project writes. It names the declaring file, a part's library for a name in
+  a `part`.
+- Not added either: a name the file declares itself, or whose file it imports
+  already behind a `show`, a `hide` or a prefix; a name written with a prefix
+  (`p.Name`); a name in a `part`, which cannot hold imports; a name in a
+  generated file.
+- `--dry-run` and `--diff` show the change and write nothing, and
+  `--exit-if-changed` fails when an import is missing. With `--format=json`,
+  [the JSON document](ci.md#json-for-scripts-and-agents) of the sort has
+  `added` and `notAdded`.
+- Names from pub packages are not added: that needs an index of every
+  dependency. Neither is removing an import: that is `--remove-unused`.
+
 ## Where a new file goes: `--place`
 
 You are about to create `cart_repository.dart`. `--place` says the folder from

@@ -954,6 +954,44 @@ List<String> topLevelCode(List<String> lines) {
   return code;
 }
 
+/// [lines] with the whole directive lines [imports] put where Dart takes an
+/// import, for the sort to file them (#297): under the last `import` or
+/// `export`; else under the `library` directive; else above the first
+/// declaration and the comments right above it, so a header parted from it by
+/// a blank line stays on top.
+List<String> addImports(List<String> lines, List<String> imports) {
+  final last = _fileDirectives(lines)
+      .where((d) => !_leadingCode(d.$2.first).startsWith('part'))
+      .lastOrNull;
+  var at = last == null ? -1 : last.$1 + last.$2.length;
+  if (at < 0) {
+    final code = topLevelCode(lines);
+    final library =
+        code.indexWhere((line) => _opensLibrary.hasMatch(line.trimLeft()));
+    if (library >= 0) {
+      at = code.indexWhere((line) => line.contains(';'), library) + 1;
+      if (at == 0) at = lines.length;
+    } else {
+      at = code.indexWhere((line) => line.trim().isNotEmpty);
+      if (at < 0) at = lines.length;
+      // Whether each line begins outside a `/* */`, where a blank line is
+      // one between the header and the declaration.
+      final scanner = _SourceScanner();
+      final inCode = <bool>[];
+      for (final (index, line) in lines.indexed) {
+        inCode.add(scanner.startsInCode);
+        if (index > 0 || !line.startsWith('#!')) scanner.consume(line);
+      }
+      final floor = lines.firstOrNull?.startsWith('#!') ?? false ? 1 : 0;
+      while (
+          at > floor && (lines[at - 1].trim().isNotEmpty || !inCode[at - 1])) {
+        at--;
+      }
+    }
+  }
+  return [...lines.take(at), ...imports, ...lines.skip(at)];
+}
+
 /// Whether [lines] only export: one `export` directive at least, and no code
 /// but `export` and `library` directives. Such a barrel is a feature's public
 /// face, imported from outside by design, so `--report` never suggests moving
