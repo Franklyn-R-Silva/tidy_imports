@@ -4591,6 +4591,20 @@ User  typedef  lib/legacy/user.dart:1
           contains('  lib/core/user.dart declares it: no import needed\n'));
     });
 
+    test('a part that no library parts gives no import (#389)', () {
+      write(
+          'lib/orphan.dart', "part of 'core/user.dart';\n\nclass Orphan {}\n");
+
+      final result = run(['--find', 'Orphan', '--from', 'lib/core/user.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, isNot(contains('import for')));
+      expect(
+          result.stdout,
+          contains('  no import reaches it: lib/orphan.dart is a part that no '
+              'library parts\n'));
+    });
+
     test('from a part, the import is for its library', () {
       final result = run([
         '--find',
@@ -6790,6 +6804,23 @@ void run() => print([Foo(), stdin]);
       file.writeAsStringSync(uses);
       expect(addMissing(['--relative-imports']).exitCode, 0);
       expect(file.readAsStringSync(), contains("import 'src/a.dart';\n"));
+    });
+
+    test('adds no import of a part that no library parts (#389)', () {
+      libFile('a.dart')
+          .writeAsStringSync("part of 'c.dart';\n\nclass Foo {}\n");
+      libFile('c.dart').writeAsStringSync('class C {}\n');
+      final file = libFile('b.dart')..writeAsStringSync(uses);
+      analyzerSays(['Foo']);
+
+      final result = addMissing(['--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(file.readAsStringSync(), isNot(contains('a.dart')));
+      final document = jsonDecode(result.stdout as String) as Map;
+      expect(document['added'], isEmpty);
+      expect((document['notAdded'] as List).single['reason'],
+          'no import reaches lib/a.dart: it is a part that no library parts');
     });
 
     test('lists a name several files or none declare, and adds nothing', () {
