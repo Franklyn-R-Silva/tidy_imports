@@ -6869,6 +6869,18 @@ void run() => print([Foo(), stdin]);
           startsWith('it imports lib/a.dart already'));
     });
 
+    test('imports a file the file only exports (#388)', () {
+      libFile('a.dart').writeAsStringSync('class Foo {}\n');
+      final file = libFile('b.dart')
+        ..writeAsStringSync("export 'a.dart';\n\nFoo make() => Foo();\n");
+      analyzerSays(['Foo']);
+
+      final result = addMissing();
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(file.readAsStringSync(), contains("import 'a.dart';\n"));
+    });
+
     test('a report that is not the analyzer\'s stops the run', () {
       final file = libFile('b.dart')..writeAsStringSync(uses);
       analyzed.writeAsStringSync('Analyzing demo...\n');

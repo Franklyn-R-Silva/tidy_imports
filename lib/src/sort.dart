@@ -900,6 +900,14 @@ List<String> partUris(List<String> lines) => [
           ..._directiveTargets(body),
     ];
 
+/// The URIs of the `import` directives in [lines]: the files whose names the
+/// file can use, which an `export` does not give it (#388).
+List<String> importUris(List<String> lines) => [
+      for (final (_, body) in _fileDirectives(lines))
+        if (_leadingCode(body.first).startsWith('import'))
+          ..._directiveTargets(body),
+    ];
+
 /// The URIs of the `export` directives in [lines] that pass [name] on: none
 /// of their `show` lists leaves it out, and no `hide` names it. The project
 /// files a barrel re-exports [name] from (#296).
