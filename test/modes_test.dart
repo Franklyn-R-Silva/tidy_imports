@@ -39,6 +39,7 @@ void main() {
         ...config,
         '--sort-pubspec',
         '--remove-unused',
+        '--add-missing',
         '--exit-if-changed',
         '--dry-run',
         '--diff',

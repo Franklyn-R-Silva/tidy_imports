@@ -215,6 +215,8 @@ jobs:
 
 Under `--remove-unused` a failing `dart fix` exits with whatever code `dart fix`
 returned, so a broken analysis stays distinguishable from an unsorted file.
+Under `--add-missing`, a `dart analyze` that prints no report is an error and
+exit 1; its own exit code, 3 when it finds errors, is not.
 
 Every user error is one line on stderr — never a stack trace. An option or a
 `--format` the run's mode does not take is one: refused, never ignored, so a
@@ -267,6 +269,7 @@ dart run tidy_imports --exit-if-changed --format=json
 | `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, the config file `--doctor --apply` wrote, each file `--setup-agent` writes or would write, always with its `"diff"`. Not yet a file only `dart fix` changed under `--remove-unused` |
 | `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |
 | `skipped` | A sort, a check or a dry run: each file left alone, as `{"path", "reason"}`. The reason is `generated` |
+| `added`, `notAdded` | Under `--add-missing` only. `added`: each name that got an import, `{"path", "line", "name", "target", "directive"}`: the file and line the analyzer reported it on, the project file the import reaches and the import line. `notAdded`: each other name, `{"path", "line", "name", "reason", "candidates"}`, `candidates` the files that declare it, none or several. The files are in `changed` too |
 | `where` | `--where`: `{"path", "uri", "package", "member", "directive"}`. `uri` is `null` for a file outside every `lib/`, `member` is `null` for the root package, and `directive` is `null` without `--from`. `changed` is empty |
 | `find` | `--find`: one entry per declaration, `{"name", "kind", "path", "declaredIn", "line", "uri", "package", "member", "exportedBy", "directive"}`. `kind` is `class`, `mixin`, `enum`, `extension`, `extension type`, `typedef`, `function`, `getter`, `setter` or `variable`. `path` is the file to import: the library, for a name declared in a part. `declaredIn` is the file `line` is in, the part or `path`. `exportedBy` lists the project files that export `path` and let the name through. `uri`, `member` and `directive` are as in `where`; `directive` is also `null` when `--from` is `path` or a part of it, and from another part it is the line for that part's library, with a warning. A name declared nowhere is in `errors`. `changed` is empty |
 | `place` | `--place`: `{"name", "suffix", "files", "folder", "path", "folders"}`. `suffix` is the last `_word` of `name`, `files` how many project files end in it (those under `test/` and `integration_test/` only for `_test`), and `folders` their folders with how many each holds, the most first, each feature's own folder written `*` (`lib/features/*/data/`) when they are in two or more features. `folder` is the first of them when it holds 3 or more and two in every three, else `null`, with the reason in `errors`. `path` is the full path: `folder` and `name` when `folder` has no `*`, the `--feature` folder in place of the `*` with `--feature`, else `null`. `null` itself when the name was refused. `changed` is empty |
@@ -321,6 +324,7 @@ JSON document, so it reads the config and the files fresh on every call:
 | `file_deps` | `--deps` on `paths`, with `depth`: a whole number or `"all"` | no |
 | `where` | `--where` on `query`, with `from` | no |
 | `find_name` | `--find` on `names`, with `from` | no |
+| `add_missing_imports` | `--add-missing` on `files`, or on the project | yes |
 | `place_file` | `--place` on `name`, with `--feature` from `feature` | no |
 | `project_map` | `--map`, the Markdown under `map`, each feature's names and note under `features` | no |
 | `affected_tests` | `--affected` on `paths`, or `--since` the git ref `since` | no |

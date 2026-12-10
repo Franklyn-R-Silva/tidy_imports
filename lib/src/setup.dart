@@ -33,6 +33,10 @@ const agentInstructions = '''
   the import that reaches it, run
   `dart run tidy_imports --find <Name> --from <the file you are editing>`.
   Do not grep for it.
+- When the analyzer says a name is undefined, run
+  `dart run tidy_imports --add-missing <the files you changed>`. It imports
+  each name that one project file declares, and lists the rest with the
+  reason: fix those by hand.
 - Before creating a Dart file, run
   `dart run tidy_imports --place <file name> --feature <its feature folder>`
   and put it where it says. If it exits 1, the layout has no clear answer:

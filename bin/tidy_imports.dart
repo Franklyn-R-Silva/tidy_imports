@@ -22,6 +22,7 @@ import 'package:tidy_imports/src/edit_distance.dart';
 import 'package:tidy_imports/src/files.dart' as files;
 import 'package:tidy_imports/src/graph.dart';
 import 'package:tidy_imports/src/graph_export.dart';
+import 'package:tidy_imports/src/missing.dart';
 import 'package:tidy_imports/src/pubspec_sort.dart' as pubspec_sort;
 import 'package:tidy_imports/src/setup.dart';
 import 'package:tidy_imports/src/sort.dart' as sort;
@@ -47,6 +48,7 @@ Future<void> main(List<String> args) async {
     ..addFlag('package-imports')
     ..addFlag('attach-comments')
     ..addFlag('remove-unused')
+    ..addFlag('add-missing', negatable: false)
     ..addFlag('group-by-folder')
     ..addOption('group-by-folder-depth', valueHelp: 'n')
     ..addFlag('separate-relative-imports')
@@ -164,6 +166,10 @@ Future<void> main(List<String> args) async {
       if (modes.isEmpty) ...{
         'unchanged': 0,
         'skipped': [],
+        if (argResults['add-missing'] == true) ...{
+          'added': [],
+          'notAdded': [],
+        },
       },
       'warnings': [],
       'errors': [],
@@ -650,12 +656,24 @@ Future<void> main(List<String> args) async {
     ));
   }
 
+  // The form of a directive tidy_imports writes: the typed flag, else the
+  // config [form], else (null) what the project already writes. A config with
+  // both gets neither, and two typed flags have been refused by now, so both
+  // on means one was typed.
+  bool? importForm(TidyConfig form) {
+    final relativeImports = resolve('relative-imports', form.relativeImports);
+    final packageImports = resolve('package-imports', form.packageImports);
+    return relativeImports && packageImports
+        ? argResults.wasParsed('package-imports')
+        : packageImports
+            ? true
+            : (relativeImports ? false : null);
+  }
+
   if (where != null || find) {
-    // The directive's form: the typed flag, else the config, else (null) what
-    // the project already writes. A config with both gets neither, and two
-    // typed flags have been refused by now, so both on means one was typed.
-    // The config is that of the package --from is in, as the sort reads it
-    // for that file (#63): the root's gave a line the next run rewrote (#232).
+    // The directive's form is from the config of the package --from is in,
+    // as the sort reads it for that file (#63): the root's gave a line the
+    // next run rewrote (#232).
     final fromArg = argResults['from'] as String?;
     final fromPath = fromArg == null
         ? null
@@ -672,14 +690,7 @@ Future<void> main(List<String> args) async {
           files.toPosix(fromRoot.replaceFirst(currentPath, '')).substring(1);
       sayIssues([for (final issue in own.issues) '$dir: $issue']);
     }
-    final form = own ?? config;
-    final relativeImports = resolve('relative-imports', form.relativeImports);
-    final packageImports = resolve('package-imports', form.packageImports);
-    final package = relativeImports && packageImports
-        ? argResults.wasParsed('package-imports')
-        : packageImports
-            ? true
-            : (relativeImports ? false : null);
+    final package = importForm(own ?? config);
     exit(where != null
         ? _where(
             currentPath,
@@ -872,11 +883,13 @@ Future<void> main(List<String> args) async {
   // One file's content as the run leaves it: null for a generated file — the
   // generator orders its own output and `build_runner` writes it back (#71) —
   // else the sort's result and the text to write when it changed. The sort
-  // loop and --stdin share it, so an editor gets what a run would write.
+  // loop and --stdin share it, so an editor gets what a run would write. The
+  // import lines [imports] go in first, for the sort to file (#297).
   ({sort.ImportSortData result, String output})? sortContent(
     String filePath,
-    String rawContent,
-  ) {
+    String rawContent, {
+    List<String> imports = const [],
+  }) {
     // Keep the file's line ending (CRLF on Windows): rewriting it to LF made
     // a whole-file diff. The first line break decides, as it does for
     // `dart format`: one stray CRLF line used to turn an LF file into CRLF
@@ -900,7 +913,7 @@ Future<void> main(List<String> args) async {
 
     final sortWith = sorters[owner.root] ?? sortFile;
     final result = sortWith(
-      lines,
+      imports.isEmpty ? lines : sort.addImports(lines, imports),
       owner.name,
       _libRelativePath(owner.root, filePath),
     );
@@ -982,6 +995,22 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
 
+  // `dart analyze` says which names are undefined, and --find's reader which
+  // project file declares each (#297). Before `dart fix`, which only removes
+  // imports; the sort loop puts the lines in and files them.
+  final missing = argResults['add-missing'] == true
+      ? _missingImports(
+          currentPath,
+          packageName,
+          dartFiles,
+          narrowed: argResults.rest.isNotEmpty,
+          includeFiles: config.includeFiles,
+          members: members,
+          package: importForm(config),
+        )
+      : const <String, List<String>>{};
+  if (missing == null) exit(1);
+
   // Whether an import is *used* is a question about resolved elements, not
   // about text, and this tool deliberately never resolves anything. The
   // analyzer already answers it — and ships with every SDK — so `dart fix`
@@ -1041,7 +1070,8 @@ Future<void> main(List<String> args) async {
       failed++;
       continue;
     }
-    final sorted = sortContent(filePath, rawContent);
+    final adding = missing[filePath] ?? const [];
+    final sorted = sortContent(filePath, rawContent, imports: adding);
     if (sorted == null) {
       generated++;
       _add('skipped', {'path': path.substring(1), 'reason': 'generated'});
@@ -1057,7 +1087,8 @@ Future<void> main(List<String> args) async {
     }
     checked++;
     duplicatesRemoved += sorted.result.duplicatesRemoved;
-    if (!sorted.result.updated) {
+    // Read with the added imports, a file the sort leaves alone has changed.
+    if (!sorted.result.updated && adding.isEmpty) {
       unchanged++;
       continue;
     }
@@ -1384,6 +1415,7 @@ const _Mode _sort = (
     ..._configOptions,
     'sort-pubspec',
     'remove-unused',
+    'add-missing',
     'exit-if-changed',
     'dry-run',
     'diff',
@@ -3104,6 +3136,158 @@ String _libraryOf(
     file = owners.first;
   }
   return file;
+}
+
+/// `--add-missing` (#297): the import lines to add to each of the run's
+/// [runFiles], by its key. One for each name `dart analyze` reports as
+/// undefined there that exactly one project file declares, its library
+/// imported in the form [package] asks for, as `--find --from` gives it. Each
+/// name is said and put in the document's `added`, or in `notAdded` with the
+/// reason and the candidates: no guess is written. Under [narrowed] the
+/// analyzer reads only [runFiles], else the whole project. Null once an error
+/// says why the analyzer gave no answer.
+Map<String, List<String>>? _missingImports(
+  String currentPath,
+  String packageName,
+  Map<String, File> runFiles, {
+  required bool narrowed,
+  required List<String> includeFiles,
+  required List<String> members,
+  required bool? package,
+}) {
+  if (runFiles.isEmpty) return {};
+  // shortcut: a path the analyzer spells another way (a symlink, the case of
+  // a drive letter) matches no run file; compare resolved paths if one does.
+  final keys = {for (final key in runFiles.keys) files.toPosix(key): key};
+  String? keyOf(String file) => keys[files.toPosix(File(file).absolute.path)];
+  final args = [
+    'analyze',
+    '--format=json',
+    // shortcut: every file on the command line; analyze the folders instead
+    // if a long pattern run passes what the system takes.
+    if (narrowed)
+      for (final key in runFiles.keys) _relative(currentPath, key),
+  ];
+  stdout.writeln('┏━━ Finding missing imports (dart analyze --format=json)');
+
+  // The tests hand in a recorded report: they never run the analyzer.
+  final recorded = Platform.environment['TIDY_IMPORTS_ANALYZE_REPORT'];
+  final ProcessResult result;
+  try {
+    result = recorded != null
+        ? ProcessResult(0, 0, File(recorded).readAsStringSync(), '')
+        : Process.runSync(_dartExecutable(), args,
+            workingDirectory: currentPath,
+            stdoutEncoding: utf8,
+            stderrEncoding: utf8);
+  } on ProcessException catch (e) {
+    _error('could not run `dart analyze`: ${e.message}');
+    stderr.writeln('--add-missing needs the Dart SDK on PATH.');
+    return null;
+  } on FileSystemException catch (e) {
+    _error('could not read $recorded: ${e.osError?.message ?? e.message}');
+    return null;
+  }
+  final List<UndefinedName> undefined;
+  try {
+    // Only the run's files: the analyzer reads the whole project unnarrowed.
+    undefined = undefinedNames('${result.stdout}', (file) {
+      final key = keyOf(file);
+      return key == null
+          ? null
+          : _lines(currentPath, _relative(currentPath, key));
+    });
+  } on FormatException {
+    stderr.writeln('${result.stderr}'.trim());
+    _error('`dart analyze` gave no report (exit ${result.exitCode}). It '
+        'needs a project that resolves: try `dart pub get` first.');
+    return null;
+  }
+
+  // The project's declarations, read as --find reads them.
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return null;
+  }
+  final declared = <String, ({List<Declaration> declarations, bool isPart})>{};
+  final read = _readGraph(currentPath, packageName, scanned, members,
+      apps: true, declarations: declared);
+  if (read == null) return null;
+  final (:graph, :directives, mains: _, packages: _) = read;
+  final importers = graph.importers;
+
+  final imports = <String, List<String>>{};
+  var added = 0;
+  var notAdded = 0;
+  for (final (:file, :name, :line) in undefined) {
+    final key = keyOf(file)!;
+    final path = _relative(currentPath, key);
+    final declaring = {
+      for (final MapEntry(key: other, value: (:declarations, isPart: _))
+          in declared.entries)
+        if (declarations.any((d) => d.name == name))
+          _libraryOf(other, declared, importers),
+    }.toList()
+      ..sort();
+    final imported =
+        declaring.where((d) => graph.edges[path]?.contains(d) ?? false);
+    final target = declaring.length == 1 ? declaring.single : null;
+    final directive = target == null || target == path
+        ? null
+        : _importLine(path, target,
+            directives: directives,
+            graph: graph,
+            packageName: packageName,
+            package: package);
+    final reason = switch (declaring.length) {
+      _ when declared[path]?.isPart ?? false =>
+        'it is a part, which cannot hold imports: add it to its library',
+      _ when sort.isGenerated(_lines(currentPath, path) ?? const []) =>
+        'it is generated: its generator writes its imports',
+      _ when declaring.contains(path) =>
+        'it declares $name itself, so no import is missing',
+      _ when imported.isNotEmpty =>
+        'it imports ${imported.first} already: a show, a hide or a prefix '
+            'keeps $name out',
+      0 => 'no project file declares $name at its top level: it may be a '
+          "package's, an extension member or a typo",
+      1 when directive == null =>
+        'no import under lib/ reaches $target: Dart stops a relative path at '
+            'lib/',
+      1 => null,
+      final n => '$n project files declare $name: import the one you mean',
+    };
+    if (reason == null) {
+      added++;
+      final lines = imports[key] ??= [];
+      if (!lines.contains(directive)) lines.add(directive!);
+      stdout.writeln('┃  $path:$line  $name  $directive');
+      _add('added', {
+        'path': path,
+        'line': line,
+        'name': name,
+        'target': target,
+        'directive': directive,
+      });
+    } else {
+      notAdded++;
+      stdout.writeln('┃  $path:$line  $name  not added: $reason');
+      _add('notAdded', {
+        'path': path,
+        'line': line,
+        'name': name,
+        'reason': reason,
+        'candidates': declaring,
+      });
+    }
+  }
+  stdout.writeln(undefined.isEmpty
+      ? '┗━━ No name is missing an import'
+      : '┗━━ $added to add, $notAdded not added');
+  return imports;
 }
 
 /// The lines of the project file [path], decoded as [_readGraph] decodes
@@ -5139,6 +5323,24 @@ final _tools = <String, _Tool>{
           '--',
           ..._strings(a, 'names'),
         ],
+  ),
+  'add_missing_imports': (
+    description: 'Add the imports the analyzer reports as missing in the '
+        'given Dart files, or in the whole project when none is given, then '
+        'sort them. A name gets the import of the one project file that '
+        'declares it at its top level. A name declared nowhere, or in several '
+        'files, is listed under "notAdded" with the reason and the '
+        'candidates, and nothing is written for it. Runs dart analyze, so the '
+        'project must resolve (dart pub get). Returns the JSON document of '
+        '--add-missing: "added", "notAdded" and the files changed. "files" '
+        'holds regular expressions on the path, as in sort_imports.',
+    properties: {
+      'files': _pathsSchema('Dart files or regular expressions, from the '
+          'project root. None looks at the whole project.'),
+    },
+    required: [],
+    writes: true,
+    args: (a) => ['--add-missing', '--', ..._strings(a, 'files')],
   ),
   'place_file': (
     description: 'Suggest the folder for a new Dart file from where the '
