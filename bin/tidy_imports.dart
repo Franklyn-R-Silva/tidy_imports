@@ -1615,7 +1615,12 @@ String _dartExecutable() {
 /// not parse, or it names nothing.
 String? _pubspecName(String dir) {
   final pubspec = File('$dir/pubspec.yaml');
-  if (!pubspec.existsSync()) return null;
+  // A linked pubspec makes no package, as it makes none for the walk: it can
+  // lead out of the project, and --sort-pubspec would write through it.
+  if (FileSystemEntity.typeSync(pubspec.path, followLinks: false) !=
+      FileSystemEntityType.file) {
+    return null;
+  }
   try {
     final name = (loadYaml(pubspec.readAsStringSync()) as YamlMap?)?['name'];
     return name is String && name.isNotEmpty ? name : null;

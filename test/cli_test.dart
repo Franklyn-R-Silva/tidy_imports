@@ -913,6 +913,39 @@ export 'package:demo/z.dart';
     expect(foreign.readAsStringSync(), unsorted);
   });
 
+  test('--sort-pubspec never writes through a linked pubspec.yaml', () {
+    final outside = Directory.systemTemp.createTempSync('tidy_imports_link_');
+    addTearDown(() => outside.deleteSync(recursive: true));
+    const deps = 'name: other\ndependencies:\n  b: any\n  a: any\n';
+    final foreign = File('${outside.path}/pubspec.yaml')
+      ..writeAsStringSync(deps);
+    File('${temp.path}/packages/linked/lib/a.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('void a() {}\n');
+
+    try {
+      Link('${temp.path}/packages/linked/pubspec.yaml')
+          .createSync(foreign.path);
+    } on FileSystemException {
+      markTestSkipped('this platform does not allow creating a link here');
+      return;
+    }
+
+    // A folder whose pubspec is a link is no package, as the walk says.
+    final result = run(['--sort-pubspec']);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.stdout, isNot(contains('packages/linked/pubspec.yaml')));
+    expect(foreign.readAsStringSync(), deps);
+
+    // The root's own pubspec is read through a link, never written.
+    File('${temp.path}/pubspec.yaml').deleteSync();
+    Link('${temp.path}/pubspec.yaml').createSync(foreign.path);
+    final root = run(['--sort-pubspec']);
+    expect(root.exitCode, 1);
+    expect(root.stderr, contains('could not write pubspec.yaml: it is a link'));
+    expect(foreign.readAsStringSync(), deps);
+  });
+
   test('reports an invalid ignored_files pattern instead of crashing', () {
     File('${temp.path}/pubspec.yaml').writeAsStringSync('''
 name: demo
