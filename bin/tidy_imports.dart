@@ -3089,7 +3089,9 @@ int _find(
       final path = library(file);
       final at = _packageOf(path, graph);
       final exportedBy = exporters(path, name);
-      final directive = from == null || from == path
+      // A part that no library parts is no library: no import reaches it.
+      final orphan = declared[path]?.isPart ?? false;
+      final directive = from == null || from == path || orphan
           ? null
           : _importLine(from, path,
               directives: directives,
@@ -3120,6 +3122,8 @@ int _find(
       stdout.writeln(switch (directive) {
         final line? => '  import for $from:\n    $line',
         _ when from == path => '  $from declares it: no import needed',
+        _ when orphan => '  no import reaches it: $path is a part that no '
+            'library parts',
         _ => '  no import in $from, under lib/, reaches it: Dart stops a '
             'relative path at lib/',
       });
@@ -3267,6 +3271,8 @@ Map<String, List<String>>? _missingImports(
             'keeps $name out',
       0 => 'no project file declares $name at its top level: it may be a '
           "package's, an extension member or a typo",
+      1 when declared[target]?.isPart ?? false =>
+        'no import reaches $target: it is a part that no library parts',
       1 when directive == null =>
         'no import under lib/ reaches $target: Dart stops a relative path at '
             'lib/',

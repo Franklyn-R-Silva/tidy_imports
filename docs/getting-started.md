@@ -327,7 +327,8 @@ dart run tidy_imports --find UserRepository --from lib/features/home/home_page.d
 - Several names in one run: `--find User Session`. A name two files declare
   gives both, never a guess.
 - A name declared in a `part` is given under the library that owns the part,
-  the file to import, with the line in the part.
+  the file to import, with the line in the part. A part that no library
+  parts yet gets no import line: importing a part does not compile.
 - Each project file that `export`s the declaring file is listed as
   `exported by`, when its `show` and `hide` let the name through. The import
   line names the declaring file, which always compiles and never adds a
@@ -374,7 +375,7 @@ dart run tidy_imports --add-missing lib/features/home/home_page.dart
 - Not added either: a name the file declares itself, or whose file it imports
   already behind a `show`, a `hide` or a prefix; a name written with a prefix
   (`p.Name`); a name in a `part`, which cannot hold imports; a name in a
-  generated file.
+  generated file; a name declared only in a part that no library parts.
 - `--dry-run` and `--diff` show the change and write nothing, and
   `--exit-if-changed` fails when an import is missing. With `--format=json`,
   [the JSON document](ci.md#json-for-scripts-and-agents) of the sort has
