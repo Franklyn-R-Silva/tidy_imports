@@ -6091,12 +6091,19 @@ feature_notes:
           'lib/core/session.dart',
           "import 'api.dart';\n"
               "part 'session.g.dart';\n"
+              "part 'session.freezed.dart';\n"
               'class Session {}\n');
       write(
           'lib/core/session.g.dart',
           "part of 'session.dart';\n"
               'mixin SessionCodec {}\n'
               'class \$SessionCopyWith {}\n');
+      // A generator's public names are its plumbing, not the feature's (#392).
+      write(
+          'lib/core/session.freezed.dart',
+          '// GENERATED CODE - DO NOT MODIFY BY HAND\n'
+              "part of 'session.dart';\n"
+              'extension SessionPatterns on Session {}\n');
       // Outside every lib/, so their names are not even read (#303), and the
       // map is the one it was.
       write(

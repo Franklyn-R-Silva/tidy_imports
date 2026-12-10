@@ -2650,7 +2650,8 @@ void _printMetrics(
 /// read: a graph missing a node is missing every edge that left it.
 /// [apps] is what [_subPackages] takes. [declarations], when given, gets what
 /// each file declares at its top level, read in the same pass (#296); with
-/// [libOnly], only the files under a `lib/`, the ones `--map` names (#303).
+/// [libOnly], only the files under a `lib/` that no generator wrote, the ones
+/// `--map` names (#303, #392).
 ({
   ImportGraph graph,
   Map<String, List<String>> directives,
@@ -2683,7 +2684,11 @@ void _printMetrics(
     }
     directives[path] = sort.directiveUris(lines);
     if (sort.declaresMain(lines)) mains.add(path);
-    if (!libOnly || path.startsWith('lib/') || path.contains('/lib/')) {
+    // A generated file's public names are the generator's plumbing, such as
+    // freezed's `XPatterns` (#392).
+    if (!libOnly ||
+        (path.startsWith('lib/') || path.contains('/lib/')) &&
+            !sort.isGenerated(lines)) {
       declarations?[path] = topLevelDeclarations(lines);
     }
   }
