@@ -2,6 +2,7 @@ name: ✨ Feature request
 description: Suggest an idea or improvement for tidy_imports
 title: "[Feature]: "
 labels: ["enhancement"]
+type: Feature
 assignees: ["Franklyn-R-Silva"]
 body:
   - type: textarea
@@ -22,3 +23,15 @@ body:
       label: Example
       description: Optional. The before/after, or the config you'd expect.
       render: yaml
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Optional. Other ways you considered, or how you work around it today.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the [existing issues](https://github.com/Franklyn-R-Silva/tidy_imports/issues?q=is%3Aissue) and this is not one of them.
+          required: true

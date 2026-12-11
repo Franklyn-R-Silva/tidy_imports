@@ -1,0 +1,45 @@
+name: 📚 Documentation
+description: Something in the README, a guide or the API docs is missing, wrong or unclear
+title: "[Docs]: "
+labels: ["documentation"]
+type: Task
+assignees: ["Franklyn-R-Silva"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Only the first box and the checkbox at the end are required.
+        A small docs fix doesn't need an issue: you can open the pull request directly.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong?
+      description: What you read, what you expected it to say, and what actually happened. If you'd like to send the fix yourself, say so.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: The documentation is
+      options:
+        - Missing
+        - Wrong or outdated
+        - Confusing
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: Optional. A link to the page, or the file and section.
+      placeholder: "README.md, Getting started"
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested change
+      description: Optional. The wording you would expect.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the [existing issues](https://github.com/Franklyn-R-Silva/tidy_imports/issues?q=is%3Aissue) and this is not one of them.
+          required: true
