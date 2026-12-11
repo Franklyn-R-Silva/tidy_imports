@@ -2,22 +2,39 @@ name: 🐛 Bug report
 description: tidy_imports did something wrong, crashed, or fought another tool
 title: "[Bug]: "
 labels: ["bug"]
+type: Bug
 assignees: ["Franklyn-R-Silva"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Only the first box is required — a short report
+        Thanks for reporting! Only the first box and the checkbox at the end are required — a short report
         is better than none, and follow-up questions are fine.
         Not sure it is a bug? Ask in [Discussions](https://github.com/Franklyn-R-Silva/tidy_imports/discussions/categories/q-a).
+        For a security problem, do not open an issue: [report it privately](https://github.com/Franklyn-R-Silva/tidy_imports/security/advisories/new).
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
-      description: The command you ran, what it did, and what you expected instead.
+      description: The command you ran, what it did, and what you expected instead. If you'd like to send the fix yourself, say so.
       placeholder: Running `dart run tidy_imports` on the file below produced ...
     validations:
       required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Optional. What to do, in order, to see it happen.
+      placeholder: |
+        1. ...
+        2. ...
+        3. See the error
+  - type: input
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Optional. A link to a repository or gist that shows the problem; a minimal one makes the fix fast.
+      placeholder: "https://github.com/<you>/<repro>"
   - type: textarea
     id: sample
     attributes:
@@ -39,3 +56,10 @@ body:
         - macOS
         - Linux
         - Other
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the [existing issues](https://github.com/Franklyn-R-Silva/tidy_imports/issues?q=is%3Aissue) and this is not one of them.
+          required: true
