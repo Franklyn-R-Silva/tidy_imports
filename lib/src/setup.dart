@@ -65,7 +65,7 @@ tidy_imports knows this Dart project's import graph. For Dart files, use its too
 - A name the analyzer says is undefined: `add_missing_imports`.
 - Before creating a Dart file: `place_file`. Before deleting one: `import_report`, and delete it only if it is listed under the files no entry point reaches.
 - In a project you do not know yet: `project_map` first.
-- After editing Dart files: `sort_imports`. Before you finish, `check_imports` must pass, and `import_report` with the same `since` lists the import cycles, forbidden imports and dead files your change added: fix them.
+- After editing Dart files: `sort_imports` with `files` set to them. Before you finish, `check_imports` must pass, and `import_report` with the same `since` lists the import cycles, forbidden imports and dead files your change added: fix them.
 ''';
 
 /// The Claude Code hook of docs/agents.md (#299): it sorts a Dart file the
