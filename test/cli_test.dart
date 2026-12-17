@@ -2255,6 +2255,22 @@ tidy_imports:
       expect(text, contains('(+2 less coupled — --format=json lists every'));
     });
 
+    test('a cut coupling list says how many it left out, and where (#404)', () {
+      at('lib/core/c.dart').writeAsStringSync('class C {}\n');
+      String coupling(int features) {
+        for (var i = 0; i < features; i++) {
+          at('lib/f$i/x.dart').writeAsStringSync("import '../core/c.dart';\n");
+        }
+        return out(['--report']).split('Strongest coupling:\n').last;
+      }
+
+      expect(coupling(5), isNot(contains('more')));
+      expect(
+          coupling(6),
+          contains('(1 import)\n'
+              '┃     (+1 more — --format=json lists them all)\n'));
+    });
+
     test('--format=mermaid prints only the diagram', () {
       writeProject();
 
@@ -6201,7 +6217,8 @@ feature_notes:
               'class LoginPage {}\n'
               'class _Hidden {}\n'
               'int counter = 0;\n');
-      // Nothing imports it: its names come after LoginPage, and the sixth goes.
+      // Nothing imports it: its names come after LoginPage, and the sixth is
+      // left out with a note that says where it is (#404).
       write('lib/features/auth/widgets.dart',
           'class E {}\nclass D {}\nclass C {}\nclass B {}\nclass A {}\n');
       write(
@@ -6215,7 +6232,9 @@ feature_notes:
           'lib/core/api.dart',
           "import 'session.dart';\n"
               'class ApiClient {}\n'
-              'typedef Json = Map<String, Object?>;\n');
+              'typedef Json = Map<String, Object?>;\n'
+              // Five names in core: all of them, and no note.
+              'class Token {}\n');
       write(
           'lib/core/session.dart',
           "import 'api.dart';\n"
@@ -6250,9 +6269,10 @@ feature_notes:
           contains('|\n'
               '\n'
               '- **lib/core**\n'
-              '  `ApiClient`, `Json`, `Session`, `SessionCodec`\n'
+              '  `ApiClient`, `Json`, `Token`, `Session`, `SessionCodec`\n'
               '- **lib/features/auth**\n'
-              '  `LoginPage`, `A`, `B`, `C`, `D`\n'
+              '  `LoginPage`, `A`, `B`, `C`, `D` (+1 more in '
+              'lib/features/auth/)\n'
               '- **lib/features/cart**: Shopping cart and checkout.\n'
               '  `CartPage`, `CartState`\n'
               '\n'
@@ -6263,12 +6283,36 @@ feature_notes:
       expect(json['map'], contains('- **lib/features/cart**: Shopping cart'));
       expect((json['features'] as List).first,
           {'name': 'lib', 'files': 1, 'names': [], 'note': null});
+      expect(
+          (json['features'] as List).firstWhere(
+              (feature) => feature['name'] == 'lib/features/auth')['names'],
+          ['LoginPage', 'A', 'B', 'C', 'D']);
       expect((json['features'] as List).last, {
         'name': 'lib/features/cart',
         'files': 1,
         'names': ['CartPage', 'CartState'],
         'note': 'Shopping cart and checkout.',
       });
+    });
+
+    test('Start here says how many files it left out, and where (#404)', () {
+      // The setUp's five imported files, and [files] more imported once.
+      String startHere(int files) {
+        write('lib/extra/hub.dart',
+            [for (var i = 0; i < files; i++) "import 'a$i.dart';\n"].join());
+        for (var i = 0; i < files; i++) {
+          write('lib/extra/a$i.dart', '\n');
+        }
+        return (run(['--map']).stdout as String)
+            .split('\n')
+            .singleWhere((line) => line.startsWith('Start here'));
+      }
+
+      expect(startHere(5), endsWith('`lib/features/cart/cart.dart` (1)'));
+      expect(
+          startHere(6),
+          endsWith('`lib/extra/a5.dart` (1) (+1 more — '
+              '`--report --format=json` lists them all)'));
     });
 
     test('a note for a feature the map does not show is a warning (#301)', () {

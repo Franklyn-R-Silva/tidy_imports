@@ -6,6 +6,15 @@
   tool instead of grep, find or mv, so an agent with the server and no
   `AGENTS.md` block knows when to reach for it (#399)
 
+### Fixes
+
+* A cut list says how many it left out and where the rest is, so an agent
+  does not take the first items for the whole answer (#404): `--report`'s
+  strongest coupling past 5 pairs (`--format=json` lists them all), `--map`'s
+  Start here past 10 files (`--report --format=json`) and a feature's main
+  names past 5 (its folder). A `--map --write` block with one of those cut
+  lists changes once: run `--map --write` again after upgrading.
+
 ## 3.1.0 (2026-12-10)
 
 3.0.0 gave people and AI coding agents the import graph by file; 3.1.0 gives
