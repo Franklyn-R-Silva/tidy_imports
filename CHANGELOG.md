@@ -1,3 +1,11 @@
+## Unreleased
+
+### Features
+
+* `--mcp` sends `instructions` in its `initialize` answer: when to call each
+  tool instead of grep, find or mv, so an agent with the server and no
+  `AGENTS.md` block knows when to reach for it (#399)
+
 ## 3.1.0 (2026-12-10)
 
 3.0.0 gave people and AI coding agents the import graph by file; 3.1.0 gives

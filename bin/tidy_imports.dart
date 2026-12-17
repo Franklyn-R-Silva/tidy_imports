@@ -5666,6 +5666,7 @@ Future<void> _mcp() async {
               'name': version.packageName,
               'version': version.packageVersion,
             },
+            'instructions': mcpInstructions,
           },
         'ping' => <String, Object>{},
         'tools/list' => {

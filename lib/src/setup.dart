@@ -50,6 +50,24 @@ const agentInstructions = '''
 - Add `--format=json` to any of these for one JSON document instead of text.
 ''';
 
+/// What `--mcp` sends in its `initialize` answer (#399): [agentInstructions]
+/// for the tools, so an agent with the server and no `AGENTS.md` block knows
+/// when to call them. A client may put it in every session's context, so it
+/// stays short. A test keeps the names in backticks the tools the server
+/// lists and their arguments.
+const mcpInstructions = '''
+tidy_imports knows this Dart project's import graph. For Dart files, use its tools instead of grep, find or mv:
+- What a file imports and what imports it: `file_deps`. Do not grep for it.
+- Where a top-level name is declared, and the import that reaches it: `find_name`, with `from` set to the file you are editing. Do not grep for it.
+- The import line for a project file: `where`, with `from`.
+- To move or rename a Dart file or folder: `move_files`, never mv or git mv. It is a dry run unless `dry_run` is false.
+- The tests a change reaches: `affected_tests` with `since` set to HEAD, or to the branch base once you have committed.
+- A name the analyzer says is undefined: `add_missing_imports`.
+- Before creating a Dart file: `place_file`. Before deleting one: `import_report`, and delete it only if it is listed under the files no entry point reaches.
+- In a project you do not know yet: `project_map` first.
+- After editing Dart files: `sort_imports`. Before you finish, `check_imports` must pass, and `import_report` with the same `since` lists the import cycles, forbidden imports and dead files your change added: fix them.
+''';
+
 /// The Claude Code hook of docs/agents.md (#299): it sorts a Dart file the
 /// agent wrote from the nearest folder above it whose `pubspec.yaml` lists
 /// tidy_imports, and passes when there is none.

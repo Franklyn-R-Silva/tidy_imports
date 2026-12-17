@@ -112,7 +112,10 @@ An agent that speaks the Model Context Protocol can call tidy_imports as
 tools instead of through a shell: `sort_imports`, `check_imports`,
 `import_report`, `file_deps`, `where`, `find_name`, `add_missing_imports`,
 `place_file`, `project_map`, `affected_tests` and `move_files`.
-In Claude Code:
+The server tells the agent when to call each one, in the `instructions` of
+its `initialize` answer. A client that passes them to the model, as Claude
+Code does, needs no block in `AGENTS.md`; the block is for agents that run
+commands, and for clients that drop the `instructions`. In Claude Code:
 
 ```sh
 claude mcp add tidy_imports -- dart run tidy_imports --mcp

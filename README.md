@@ -372,7 +372,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--affected <path>...` · `--since=<git-ref>` | The tests that reach the changed files · the files changed since a git ref (`--format=paths` for `xargs`) |
 | `--map` · `--write <file>` | A short Markdown map of the project · kept between two marker lines in a file |
 | `--setup-agent` · `--apply` | What it would write to [set up an AI agent](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md#all-of-it-in-one-command---setup-agent): the instructions in `AGENTS.md`, the sort hook, the MCP server · write it |
-| `--mcp` | An [MCP server](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#an-mcp-server---mcp), so an AI agent calls these modes as tools |
+| `--mcp` | An [MCP server](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#an-mcp-server---mcp), so an AI agent calls these modes as tools, and is told when to call each |
 | `--ignore-config` · `--strict-config` | Skip the config · fail on a config problem |
 | `-h`, `--help` · `-v`, `--version` | Show the help · the version |
 

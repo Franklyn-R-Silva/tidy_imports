@@ -313,6 +313,11 @@ Claude Code (`.mcp.json` at the project root). VS Code's `.vscode/mcp.json`
 names the key `servers` and wants `"type": "stdio"`:
 [its snippet](agents.md#as-mcp-tools) is with the agent docs.
 
+Its `initialize` answer carries `instructions`: when to call each tool
+instead of grep, find or mv, the [agent block](agents.md) written for the
+tools. Clients that read them, Claude Code among them, pass them to the
+model, so the server is enough without an `AGENTS.md` block.
+
 Each tool runs the matching mode with `--format=json` and answers with its
 JSON document, so it reads the config and the files fresh on every call:
 
