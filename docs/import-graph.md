@@ -46,6 +46,7 @@ dart run tidy_imports --report --feature-depth=2
 ┃     lib/features/home → lib/core  (2 imports)
 ┃     lib → lib/core  (1 import)
 ┃     lib → lib/features/home  (1 import)
+┃     (+3 more — --format=json lists them all)
 ┗━━ • 4 findings, 1 warning
 ```
 
@@ -260,8 +261,8 @@ Ce / (Ca + Ce):
 - `1.00` — it leans on others and nothing leans on it: a leaf, free to change.
 
 A core that depends on a feature, or two features that lean on each other, is
-the coupling worth a second look. **Strongest coupling** lists the heaviest
-pairs.
+the coupling worth a second look. **Strongest coupling** lists the five heaviest
+pairs, and says how many more `--format=json` lists.
 
 The common `lib/features/<name>/` layout wants `feature_depth: 2` — at the
 default of 1 all of it is one feature called `features`, and the report says so
@@ -744,7 +745,8 @@ Health: 0 cycles · 1 dead file · 0 forbidden imports. Run `dart run tidy_impor
   (or `--feature-depth`, as for `--report`), its file count, the features it imports (the most imports first) and its
   instability.
 - **What each feature holds**, under the table: the feature's note from
-  `feature_notes` in the config, and its main public names, at most 5.
+  `feature_notes` in the config, and its main public names, at most 5, then
+  how many more its folder declares.
   Those are the classes, mixins, enums, extensions, extension types,
   typedefs and functions its files declare at the top level, read as
   [`--find`](getting-started.md#finding-where-a-name-is-declared---find)
@@ -756,7 +758,8 @@ Health: 0 cycles · 1 dead file · 0 forbidden imports. Run `dart run tidy_impor
   `// GENERATED CODE - DO NOT MODIFY BY HAND`, as freezed's and
   riverpod_generator's do) are left out. A feature with neither a note nor
   a name has no line.
-- **Start here**: the ten most imported files.
+- **Start here**: the ten most imported files, then how many more
+  `--report --format=json` lists.
 - **Rules**: each `forbidden_imports` rule.
 - **Health**: the counts `--report` prints with no pattern: cycles, files no
   entry point reaches and imports a rule forbids.

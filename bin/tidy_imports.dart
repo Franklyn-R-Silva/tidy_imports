@@ -2623,12 +2623,17 @@ void _printMetrics(
           '— --format=json lists every feature)');
     }
 
-    final pairs = graph.coupling(depth).take(top).toList();
+    final pairs = graph.coupling(depth);
     if (pairs.isNotEmpty) {
       stdout.writeln('┃  Strongest coupling:');
-      for (final pair in pairs) {
+      for (final pair in pairs.take(top)) {
         stdout.writeln('┃     ${pair.from} → ${pair.to}  '
             '(${pair.edges} ${pair.edges == 1 ? 'import' : 'imports'})');
+      }
+      // A cut list read as the whole one hides the pairs past it (#404).
+      if (pairs.length > top) {
+        stdout.writeln('┃     (+${pairs.length - top} more — --format=json '
+            'lists them all)');
       }
     }
   }
@@ -3555,8 +3560,9 @@ int _map(
     (imports[pair.from] ??= []).add(pair.to);
   }
   final features = graph.features(featureDepth);
-  final mostImported = ranked(graph.fanIn(),
-      scope: directives.keys.where(inScope).toSet(), top: 10);
+  final imported = ranked(graph.fanIn(),
+      scope: directives.keys.where(inScope).toSet(), top: directives.length);
+  final mostImported = imported.take(10);
   String code(String text) => '`$text`';
 
   final shown = {for (final feature in features) feature.name};
@@ -3573,7 +3579,10 @@ int _map(
       if ((featureNotes[feature.name], names[feature.name])
           case (final note, final held) when note != null || held != null) ...[
         '- **${feature.name}**${note == null ? '' : ': $note'}',
-        if (held != null) '  ${held.map(code).join(', ')}',
+        if (held != null)
+          '  ${held.take(5).map(code).join(', ')}'
+              '${held.length > 5 ? ' (+${held.length - 5} more in '
+                  '${feature.name}/)' : ''}',
       ],
   ];
   _json?['features'] = [
@@ -3581,7 +3590,7 @@ int _map(
       {
         'name': feature.name,
         'files': feature.files,
-        'names': names[feature.name] ?? const <String>[],
+        'names': names[feature.name]?.take(5).toList() ?? const <String>[],
         'note': featureNotes[feature.name],
       },
   ];
@@ -3607,7 +3616,9 @@ int _map(
     if (mostImported.isNotEmpty) ...[
       '',
       'Start here (the most imported): '
-          '${mostImported.map((e) => '${code(e.key)} (${e.value})').join(', ')}',
+          '${mostImported.map((e) => '${code(e.key)} (${e.value})').join(', ')}'
+          '${imported.length > 10 ? ' (+${imported.length - 10} more — '
+              '`--report --format=json` lists them all)' : ''}',
     ],
     if (forbiddenImports.isNotEmpty) ...[
       '',
@@ -3811,7 +3822,7 @@ const _mapKinds = {
   'function',
 };
 
-/// The main public names of each feature at [depth] that has one, at most 5
+/// The public names of each feature at [depth] that has one, main first
 /// (#301): the names of [declared] files in [scope], ranked by how many files
 /// outside the feature import the file that declares them, then by how many
 /// import it at all (a barrel's files rank by their use inside), then by
@@ -3851,7 +3862,7 @@ Map<String, List<String>> _mainNames(
                   ? b.$3.compareTo(a.$3)
                   : a.$1.compareTo(b.$1)))
           name,
-      }.take(5).toList(),
+      }.toList(),
   };
 }
 
