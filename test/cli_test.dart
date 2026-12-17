@@ -11,7 +11,7 @@ import 'package:test/test.dart';
 
 // Project imports:
 import 'package:tidy_imports/src/files.dart' as files;
-import 'package:tidy_imports/src/setup.dart' show sortHook;
+import 'package:tidy_imports/src/setup.dart' show mcpInstructions, sortHook;
 import 'package:tidy_imports/tidy_imports.dart' as tidy;
 
 /// End-to-end tests for `bin/tidy_imports.dart`.
@@ -3258,6 +3258,25 @@ ignored_files:
       expect(tools.values.map((t) => t['inputSchema']['additionalProperties']),
           everyElement(false));
 
+      // The instructions name every tool in backticks, and nothing in
+      // backticks that is neither a tool nor an argument: a tool added,
+      // renamed or removed cannot leave them behind (#399). Short: a client
+      // may load them into every session.
+      expect(info['instructions'], mcpInstructions);
+      expect(mcpInstructions.length, lessThan(1500));
+      final quoted = RegExp('`([^`]+)`')
+          .allMatches(mcpInstructions)
+          .map((m) => m[1])
+          .toSet();
+      expect(quoted, containsAll(tools.keys));
+      expect(
+          quoted.difference({
+            ...tools.keys,
+            for (final tool in tools.values)
+              ...(tool['inputSchema']['properties'] as Map).keys,
+          }),
+          isEmpty);
+
       // Unsorted: the check fails, with the file and its diff. The tool did
       // not: isError is for a tool that failed.
       expect((check['result'] as Map)['isError'], false);
@@ -3373,6 +3392,13 @@ ignored_files:
         call(10, 'sort_imports', {
           'files': ['x' * 2500000]
         }),
+        // The oldest version it accepts gets the same instructions (#399).
+        {
+          'jsonrpc': '2.0',
+          'id': 15,
+          'method': 'initialize',
+          'params': {'protocolVersion': '2024-11-05'},
+        },
         {'jsonrpc': '2.0', 'id': 5, 'method': 'ping'},
       ]);
 
@@ -3380,13 +3406,13 @@ ignored_files:
         for (final a in answers) (a['error'] as Map?)?['code']
       ], [
         -32700, -32601, -32602, null, null, null, -32700, -32600, -32602, //
-        -32600, -32600, -32600, -32600, null, null, null,
+        -32600, -32600, -32600, -32600, null, null, null, null,
       ]);
       expect([
         for (final a in answers) a['id']
       ], [
         null, 1, 2, 3, 4, 14, null, null, 6, //
-        7, 8, null, null, 9, 10, 5,
+        7, 8, null, null, 9, 10, 15, 5,
       ]);
       // A bad argument is the model's to fix: a result it reads.
       expect(answers[3]['result'], {
@@ -3408,9 +3434,12 @@ ignored_files:
       });
       expect(libFile('main.dart').readAsStringSync(), unsorted);
       expect((answers[13]['result'] as Map)['protocolVersion'], '2025-11-25');
+      expect((answers[13]['result'] as Map)['instructions'], mcpInstructions);
       final failed = answers[14]['result'] as Map;
       expect(failed['isError'], true);
       expect(failed['content'][0]['text'], startsWith('could not run'));
+      expect((answers[15]['result'] as Map)['protocolVersion'], '2024-11-05');
+      expect((answers[15]['result'] as Map)['instructions'], mcpInstructions);
       expect(answers.last['result'], isEmpty);
     });
 
