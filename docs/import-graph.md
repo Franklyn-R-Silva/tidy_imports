@@ -721,7 +721,7 @@ Entry points: `lib/main.dart`, `lib/main_dev.dart`
 | lib/features/cart | 12 | lib/core, lib/features/auth | 0.71 |
 
 - **lib/core**: API client, session and theme.
-  `ApiClient`, `Session`, `AppTheme`, `Json`
+  `ApiClient`, `Session`, `AppTheme`, `Json`, `AppColors` (+9 more in lib/core/)
 - **lib/features/auth**
   `LoginPage`, `AuthRepository`, `User`
 - **lib/features/cart**: Shopping cart, checkout and coupons.

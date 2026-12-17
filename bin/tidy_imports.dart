@@ -3559,10 +3559,11 @@ int _map(
   for (final pair in graph.coupling(featureDepth)) {
     (imports[pair.from] ??= []).add(pair.to);
   }
+  const shownNames = 5, shownFiles = 10;
   final features = graph.features(featureDepth);
   final imported = ranked(graph.fanIn(),
       scope: directives.keys.where(inScope).toSet(), top: directives.length);
-  final mostImported = imported.take(10);
+  final mostImported = imported.take(shownFiles);
   String code(String text) => '`$text`';
 
   final shown = {for (final feature in features) feature.name};
@@ -3580,9 +3581,9 @@ int _map(
           case (final note, final held) when note != null || held != null) ...[
         '- **${feature.name}**${note == null ? '' : ': $note'}',
         if (held != null)
-          '  ${held.take(5).map(code).join(', ')}'
-              '${held.length > 5 ? ' (+${held.length - 5} more in '
-                  '${feature.name}/)' : ''}',
+          '  ${held.take(shownNames).map(code).join(', ')}'
+              '${held.length > shownNames ? ' (+${held.length - shownNames} '
+                  'more in ${feature.name}/)' : ''}',
       ],
   ];
   _json?['features'] = [
@@ -3590,7 +3591,8 @@ int _map(
       {
         'name': feature.name,
         'files': feature.files,
-        'names': names[feature.name]?.take(5).toList() ?? const <String>[],
+        'names':
+            names[feature.name]?.take(shownNames).toList() ?? const <String>[],
         'note': featureNotes[feature.name],
       },
   ];
@@ -3617,8 +3619,8 @@ int _map(
       '',
       'Start here (the most imported): '
           '${mostImported.map((e) => '${code(e.key)} (${e.value})').join(', ')}'
-          '${imported.length > 10 ? ' (+${imported.length - 10} more — '
-              '`--report --format=json` lists them all)' : ''}',
+          '${imported.length > shownFiles ? ' (+${imported.length - shownFiles} '
+              'more — `--report --format=json` lists them all)' : ''}',
     ],
     if (forbiddenImports.isNotEmpty) ...[
       '',
