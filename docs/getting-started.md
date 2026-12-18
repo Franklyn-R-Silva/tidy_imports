@@ -317,6 +317,19 @@ dart run tidy_imports --find UserRepository --from lib/features/home/home_page.d
 #     import '../auth/data/user_repository.dart';
 ```
 
+It reads the project first, then the SDK's `dart:` libraries and the packages
+the project depends on, so a name like `Client` or `Completer` gets its import
+too:
+
+```sh
+dart run tidy_imports --find Client --from lib/features/home/home_page.dart
+# Client  class  package:http/http.dart
+#   declared in /home/me/.pub-cache/hosted/pub.dev/http-1.2.2/lib/src/client.dart:15
+#   also through package:http/browser_client.dart
+#   import for lib/features/home/home_page.dart:
+#     import 'package:http/http.dart';
+```
+
 - It finds a public top-level `class` with any modifier (`abstract`, `base`,
   `sealed`, `final`, `interface`, `mixin class`), `mixin`, `enum`, named
   `extension`, `extension type`, `typedef`, function, getter, setter and
@@ -338,9 +351,34 @@ dart run tidy_imports --find UserRepository --from lib/features/home/home_page.d
   `--relative-imports`, `--package-imports`, the config of the package the
   `--from` file is in, or else what the project writes. A part cannot hold
   imports, so `--from` a part gives the line for its library, with a warning.
-- A name no project file declares is one `Error:` line, and exit 1. So is a
-  private name (`_Foo`): it reads public names only. Members of a class and
-  names from pub packages are not read.
+- The answers come in this order: the project's files, the `dart:` libraries,
+  the packages your `pubspec.yaml` lists (`dependencies`, `dev_dependencies`
+  and `dependency_overrides`), and then the ones it does not, which are marked
+  `not in your pubspec`: a transitive dependency is not yours to import until
+  you add it. With `--format=json`, each entry has a `source`: `project`,
+  `sdk`, `dependency` or `transitive`.
+- A dependency is read through its public libraries only: the `.dart` files
+  under its `lib/`, outside every `src/` folder, and what they `export`
+  (`show` and `hide` respected, through `src/` and other packages). The answer
+  is always a public URI, never one under `src/`, which the
+  `implementation_imports` lint forbids. When several libraries of one package
+  reach the name, the line uses the one named like the package
+  (`package:http/http.dart`), else the one with the shortest path, and the
+  others are listed as `also through` (`exportedBy` in the JSON).
+- The `dart:` libraries are the ones the SDK that runs tidy_imports lists for
+  the Dart VM, so `File` is `dart:io` and not `dart:html`. A name in
+  `dart:core` is never answered: it needs no import. `dart:ui` and the other
+  libraries of the Flutter engine are not read.
+- It reads files outside the project: the packages that
+  `.dart_tool/package_config.json` points at (the pub cache, a path
+  dependency) and the SDK, only to read, and no link in a package's `lib/` is
+  followed. Run `dart pub get` first: without that file, or with one that does
+  not parse, it warns and searches the project and the SDK. An SDK it cannot
+  read, as a program built with `dart compile exe` has, is a warning too, and
+  `dart:` is left out. It starts no process and uses no network.
+- A name nothing declares, in the project, in `dart:` or in a dependency, is
+  one `Error:` line, and exit 1. So is a private name (`_Foo`): it reads
+  public names only. Members of a class are not read.
 - It reads the files `--report` reads, workspace members included, and writes
   nothing. `--format=json` answers in
   [the JSON document](ci.md#json-for-scripts-and-agents), mode `find`.
@@ -364,10 +402,16 @@ dart run tidy_imports --add-missing lib/features/home/home_page.dart
   whole project when no pattern is given, so the project has to resolve: run
   `dart pub get` first. The analyzer decides what is undefined; tidy_imports
   never guesses from the text.
-- A name gets an import only when exactly one project file declares it at its
-  top level. A name two files declare, or none (a package's name, an
-  extension member, a typo), is listed with the reason and the candidates, and
-  nothing is written for it.
+- The first of these that has a declarer decides: the project's files, then
+  the `dart:` libraries, then the packages your `pubspec.yaml` lists. A name
+  gets an import only when exactly one of that layer declares it at its top
+  level: one project file, one `dart:` library (`import 'dart:async';`) or one
+  package (`import 'package:http/http.dart';`, the public library
+  [`--find`](#finding-where-a-name-is-declared---find) picks). A name two of
+  them declare, or none (an extension member, a typo), is listed with the
+  reason and the candidates, and nothing is written for it. A name only a
+  package that is not in your pubspec declares is listed with
+  `not in your pubspec`: add the dependency first.
 - The import is the one `--find --from` gives, in the same form:
   `--relative-imports`, `--package-imports`, the config, or else what the
   project writes. It names the declaring file, a part's library for a name in
@@ -380,8 +424,7 @@ dart run tidy_imports --add-missing lib/features/home/home_page.dart
   `--exit-if-changed` fails when an import is missing. With `--format=json`,
   [the JSON document](ci.md#json-for-scripts-and-agents) of the sort has
   `added` and `notAdded`.
-- Names from pub packages are not added: that needs an index of every
-  dependency. Neither is removing an import: that is `--remove-unused`.
+- Removing an import is not part of it: that is `--remove-unused`.
 
 ## Where a new file goes: `--place`
 

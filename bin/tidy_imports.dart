@@ -22,6 +22,7 @@ import 'package:tidy_imports/src/edit_distance.dart';
 import 'package:tidy_imports/src/files.dart' as files;
 import 'package:tidy_imports/src/graph.dart';
 import 'package:tidy_imports/src/graph_export.dart';
+import 'package:tidy_imports/src/libraries.dart';
 import 'package:tidy_imports/src/missing.dart';
 import 'package:tidy_imports/src/pubspec_sort.dart' as pubspec_sort;
 import 'package:tidy_imports/src/setup.dart';
@@ -146,34 +147,11 @@ Future<void> main(List<String> args) async {
     final name = modes.isNotEmpty
         ? mode.json
         : (exitOnChange ? 'check' : (dryRun ? 'dry-run' : 'sort'));
-    _json = {
-      // One version with --report's, whose keys go into this document.
-      'schemaVersion': reportSchemaVersion,
-      'tool': version.packageName,
-      'version': version.packageVersion,
-      'mode': name,
-      'ok': true,
-      if (name == 'doctor') 'mismatches': [],
-      if (name == 'move') 'moved': [],
-      if (name == 'deps') 'deps': [],
-      if (name == 'where') 'where': null,
-      if (name == 'find') 'find': [],
-      if (name == 'place') 'place': null,
-      if (name == 'affected') 'affected': [],
-      if (name == 'map') 'map': null,
-      if (name == 'map') 'features': [],
-      'changed': [],
-      if (modes.isEmpty) ...{
-        'unchanged': 0,
-        'skipped': [],
-        if (argResults['add-missing'] == true) ...{
-          'added': [],
-          'notAdded': [],
-        },
-      },
-      'warnings': [],
-      'errors': [],
-    };
+    _json = _newDocument(
+      name,
+      sorting: modes.isEmpty,
+      addMissing: argResults['add-missing'] == true,
+    );
   }
 
   // One mode a run, and an option or a format the mode does not take is an
@@ -250,7 +228,7 @@ Future<void> main(List<String> args) async {
   final where = argResults['where'] as String?;
   final find = argResults['find'] == true;
   if (find && argResults.rest.isEmpty) {
-    _error('--find takes the names to look up: --find UserRepository.');
+    _error(_findNeedsNames);
     exit(1);
   }
   final place = argResults['place'] as String?;
@@ -298,42 +276,15 @@ Future<void> main(List<String> args) async {
 
   final currentPath = Directory.current.path;
 
-  final pubspecYamlFile = File('$currentPath/pubspec.yaml');
-  if (!pubspecYamlFile.existsSync()) {
-    _error('pubspec.yaml not found in $currentPath');
-    stderr.writeln('Run tidy_imports from the root of your Dart project.');
-    exit(1);
-  }
-
-  final dynamic parsedPubspec;
+  final ({YamlMap yaml, String name}) pubspec;
   try {
-    parsedPubspec = loadYaml(pubspecYamlFile.readAsStringSync());
-  } on Object catch (e) {
-    // A YamlException draws the offending snippet over four more lines; the
-    // first one carries the position, which is the half worth printing.
-    _error('pubspec.yaml could not be read: '
-        '${'$e'.split('\n').first}');
+    pubspec = _readPubspec(currentPath);
+  } on _Refusal catch (refusal) {
+    _sayRefusal(refusal);
     exit(1);
   }
-  if (parsedPubspec is! YamlMap) {
-    _error('pubspec.yaml is not a map of keys.');
-    exit(1);
-  }
-  final pubspecYaml = parsedPubspec;
-
-  // The package name is what tells your own imports from everyone else's, so
-  // there is no useful run without it. It used to fail as
-  // `type 'Null' is not a subtype of type 'String' in type cast`.
-  final declaredName = pubspecYaml['name'];
-  if (declaredName is! String || declaredName.isEmpty) {
-    _error('pubspec.yaml declares no `name:`.');
-    stderr.writeln(
-      'tidy_imports needs it to tell the imports of your own package from '
-      'the ones that come from pub.',
-    );
-    exit(1);
-  }
-  final packageName = declaredName;
+  final pubspecYaml = pubspec.yaml;
+  final packageName = pubspec.name;
 
   // --setup-agent writes the files an agent reads (#300), and reads no config.
   if (argResults['setup-agent'] == true) {
@@ -361,49 +312,20 @@ Future<void> main(List<String> args) async {
     }
   }
 
-  final config = argResults['ignore-config'] == true
-      ? TidyConfig.fromYaml(null)
-      : TidyConfig.load(currentPath, pubspecYaml);
+  final strictConfig = argResults['strict-config'] == true;
+  void sayIssues(List<String> issues) =>
+      _sayIssues(issues, strict: strictConfig);
 
-  // Configuration problems are said out loud, and this is the only place that
-  // says them — `lib/` collects them as data and prints nothing.
-  //
-  // They used to be invisible. A file in the pubspec shape, or a key with a
-  // typo in it, was read, understood as nothing, and replaced by defaults: the
-  // run reported success while doing the opposite of what the file asked for,
-  // and there was no output anywhere to suggest otherwise. So a warning is the
-  // default, not an opt-in — a diagnostic nobody turns on would leave the
-  // silence exactly where it was.
-  //
-  // `--strict-config` is for CI, where "it warned" and "nobody read it" are
-  // the same thing. It exits before the first file is touched: a refusal that
-  // had already rewritten the project would be a strange kind of refusal.
-  void sayIssues(List<String> issues) {
-    if (issues.isEmpty) return;
-    final strictConfig = argResults['strict-config'] == true;
-    for (final issue in issues) {
-      (strictConfig ? _error : _warn)(issue);
-    }
-    if (strictConfig) {
-      stderr.writeln(
-        'Refusing to run under --strict-config. Fix the configuration, or '
-        'drop the flag to continue with the defaults it fell back to.',
-      );
-      exit(1);
-    }
-  }
-
-  sayIssues(config.issues);
-
-  // Compiled here as well as in _report, so a malformed one stops every mode
-  // before anything is written, not only --report (#153).
+  final TidyConfig config;
   try {
-    files.compilePatterns(config.reportRoots, 'report_roots entry');
-    for (final rule in config.forbiddenImports) {
-      rule.compile();
-    }
-  } on FormatException catch (e) {
-    _error(e.message);
+    config = _readConfig(
+      currentPath,
+      pubspecYaml,
+      ignore: argResults['ignore-config'] == true,
+      strict: strictConfig,
+    );
+  } on _Refusal catch (refusal) {
+    _sayRefusal(refusal);
     exit(1);
   }
 
@@ -656,41 +578,22 @@ Future<void> main(List<String> args) async {
     ));
   }
 
-  // The form of a directive tidy_imports writes: the typed flag, else the
-  // config [form], else (null) what the project already writes. A config with
-  // both gets neither, and two typed flags have been refused by now, so both
-  // on means one was typed.
-  bool? importForm(TidyConfig form) {
-    final relativeImports = resolve('relative-imports', form.relativeImports);
-    final packageImports = resolve('package-imports', form.packageImports);
-    return relativeImports && packageImports
-        ? argResults.wasParsed('package-imports')
-        : packageImports
-            ? true
-            : (relativeImports ? false : null);
-  }
+  bool? importForm(TidyConfig form) => _importForm(
+        resolve('relative-imports', form.relativeImports),
+        resolve('package-imports', form.packageImports),
+        packageTyped: argResults.wasParsed('package-imports'),
+      );
 
   if (where != null || find) {
-    // The directive's form is from the config of the package --from is in,
-    // as the sort reads it for that file (#63): the root's gave a line the
-    // next run rewrote (#232).
     final fromArg = argResults['from'] as String?;
-    final fromPath = fromArg == null
-        ? null
-        : files.projectRelative(currentPath, fromArg, mustExist: false);
-    final fromRoot = fromPath == null || argResults['ignore-config'] == true
-        ? currentPath
-        : _owningPackage(currentPath, '$currentPath/$fromPath', packageName, {})
-            .root;
-    final own = fromRoot == currentPath ? null : _ownConfig(fromRoot);
-    // Its problems are said as a sort says them, so --strict-config refuses
-    // (#269).
-    if (own != null) {
-      final dir =
-          files.toPosix(fromRoot.replaceFirst(currentPath, '')).substring(1);
-      sayIssues([for (final issue in own.issues) '$dir: $issue']);
-    }
-    final package = importForm(own ?? config);
+    final package = importForm(_fromConfig(
+      currentPath,
+      packageName,
+      config,
+      fromArg,
+      ignore: argResults['ignore-config'] == true,
+      strict: strictConfig,
+    ));
     exit(where != null
         ? _where(
             currentPath,
@@ -1421,6 +1324,193 @@ const _Mode _sort = (
     'diff',
   },
 );
+
+/// A reason a run cannot go on, which whoever runs it says its own way:
+/// [main] says it and exits, [_findInProcess] puts it in its document (#313).
+/// The [hint] is a second line.
+class _Refusal implements Exception {
+  _Refusal(this.message, [this.hint]);
+
+  final String message;
+  final String? hint;
+}
+
+/// Says [refusal] as every run does: the error, then the line that helps.
+void _sayRefusal(_Refusal refusal) {
+  _error(refusal.message);
+  if (refusal.hint case final hint?) stderr.writeln(hint);
+}
+
+/// What `--find` takes, said when it has none.
+const _findNeedsNames = '--find takes the names to look up: --find '
+    'UserRepository.';
+
+/// The pubspec in [currentPath] and the name it declares, or the [_Refusal]
+/// that says why there is none.
+///
+/// The package name is what tells your own imports from everyone else's, so
+/// there is no useful run without it. It used to fail as
+/// `type 'Null' is not a subtype of type 'String' in type cast`.
+({YamlMap yaml, String name}) _readPubspec(String currentPath) {
+  final file = File('$currentPath/pubspec.yaml');
+  if (!file.existsSync()) {
+    throw _Refusal(
+      'pubspec.yaml not found in $currentPath',
+      'Run tidy_imports from the root of your Dart project.',
+    );
+  }
+  final dynamic parsed;
+  try {
+    parsed = loadYaml(file.readAsStringSync());
+  } on Object catch (e) {
+    // A YamlException draws the offending snippet over four more lines; the
+    // first one carries the position, which is the half worth printing.
+    throw _Refusal('pubspec.yaml could not be read: ${'$e'.split('\n').first}');
+  }
+  if (parsed is! YamlMap) throw _Refusal('pubspec.yaml is not a map of keys.');
+  final name = parsed['name'];
+  if (name is! String || name.isEmpty) {
+    throw _Refusal(
+      'pubspec.yaml declares no `name:`.',
+      'tidy_imports needs it to tell the imports of your own package from '
+          'the ones that come from pub.',
+    );
+  }
+  return (yaml: parsed, name: name);
+}
+
+/// Configuration problems are said out loud, and this is the only place that
+/// says them — `lib/` collects them as data and prints nothing.
+///
+/// They used to be invisible. A file in the pubspec shape, or a key with a
+/// typo in it, was read, understood as nothing, and replaced by defaults: the
+/// run reported success while doing the opposite of what the file asked for,
+/// and there was no output anywhere to suggest otherwise. So a warning is the
+/// default, not an opt-in — a diagnostic nobody turns on would leave the
+/// silence exactly where it was.
+///
+/// `--strict-config` ([strict]) is for CI, where "it warned" and "nobody read
+/// it" are the same thing. It exits before the first file is touched: a
+/// refusal that had already rewritten the project would be a strange kind of
+/// refusal. Only [main] passes it: [_findInProcess] must not exit.
+void _sayIssues(List<String> issues, {required bool strict}) {
+  if (issues.isEmpty) return;
+  for (final issue in issues) {
+    (strict ? _error : _warn)(issue);
+  }
+  if (strict) {
+    stderr.writeln(
+      'Refusing to run under --strict-config. Fix the configuration, or '
+      'drop the flag to continue with the defaults it fell back to.',
+    );
+    exit(1);
+  }
+}
+
+/// The configuration of the project in [currentPath], its problems said, with
+/// the patterns it holds compiled here as well as in [_report], so a malformed
+/// one stops every mode before anything is written, not only --report (#153).
+/// [ignore] reads none (`--ignore-config`).
+TidyConfig _readConfig(
+  String currentPath,
+  YamlMap pubspec, {
+  bool ignore = false,
+  bool strict = false,
+}) {
+  final config = ignore
+      ? TidyConfig.fromYaml(null)
+      : TidyConfig.load(currentPath, pubspec);
+  _sayIssues(config.issues, strict: strict);
+  try {
+    files.compilePatterns(config.reportRoots, 'report_roots entry');
+    for (final rule in config.forbiddenImports) {
+      rule.compile();
+    }
+  } on FormatException catch (e) {
+    throw _Refusal(e.message);
+  }
+  return config;
+}
+
+/// The config a directive in the file [fromArg] gets its form from: the one of
+/// the package the file is in, as the sort reads it for that file (#63), the
+/// root's [config] for a file of the root and when there is no file. The root's
+/// gave a line the next run rewrote (#232). Its problems are said as a sort
+/// says them, so --strict-config refuses (#269).
+TidyConfig _fromConfig(
+  String currentPath,
+  String packageName,
+  TidyConfig config,
+  String? fromArg, {
+  bool ignore = false,
+  bool strict = false,
+}) {
+  final fromPath = fromArg == null
+      ? null
+      : files.projectRelative(currentPath, fromArg, mustExist: false);
+  final fromRoot = fromPath == null || ignore
+      ? currentPath
+      : _owningPackage(currentPath, '$currentPath/$fromPath', packageName, {})
+          .root;
+  final own = fromRoot == currentPath ? null : _ownConfig(fromRoot);
+  if (own == null) return config;
+  final dir =
+      files.toPosix(fromRoot.replaceFirst(currentPath, '')).substring(1);
+  _sayIssues([for (final issue in own.issues) '$dir: $issue'], strict: strict);
+  return own;
+}
+
+/// The form of a directive tidy_imports writes: the typed flag, else the
+/// config's, else (null) what the project already writes. A config with both
+/// gets neither, and two typed flags have been refused by now, so both on
+/// means one was typed: [packageTyped] says it was `--package-imports`.
+bool? _importForm(
+  bool relativeImports,
+  bool packageImports, {
+  bool packageTyped = false,
+}) =>
+    relativeImports && packageImports
+        ? packageTyped
+        : packageImports
+            ? true
+            : (relativeImports ? false : null);
+
+/// The document `--format=json` starts as for the mode [name] (#135): its
+/// keys, with nothing in them yet. [sorting] is a run with no mode, which
+/// adds the keys of the sort, and [addMissing] those of `--add-missing`.
+Map<String, Object?> _newDocument(
+  String name, {
+  bool sorting = false,
+  bool addMissing = false,
+}) =>
+    {
+      // One version with --report's, whose keys go into this document.
+      'schemaVersion': reportSchemaVersion,
+      'tool': version.packageName,
+      'version': version.packageVersion,
+      'mode': name,
+      'ok': true,
+      if (name == 'doctor') 'mismatches': [],
+      if (name == 'move') 'moved': [],
+      if (name == 'deps') 'deps': [],
+      if (name == 'where') 'where': null,
+      if (name == 'find') 'find': [],
+      if (name == 'place') 'place': null,
+      if (name == 'affected') 'affected': [],
+      if (name == 'map') 'map': null,
+      if (name == 'map') 'features': [],
+      'changed': [],
+      if (sorting) ...{
+        'unchanged': 0,
+        'skipped': [],
+        if (addMissing) ...{
+          'added': [],
+          'notAdded': [],
+        },
+      },
+      'warnings': [],
+      'errors': [],
+    };
 
 /// The document `--format=json` writes for this run, or null when it writes
 /// none (#135).
@@ -3028,6 +3118,11 @@ String? _importLine(
 /// that file needs, as `--where --from` gives it, in the form [package] asks
 /// for. Every match when there are several. Returns the exit code: 1 when a
 /// name is declared nowhere.
+///
+/// After the project's, the answers are the SDK's `dart:` libraries and then
+/// the packages the package config lists, the pubspec's first, each by the
+/// public library that reaches the name (#313). Each entry says where it
+/// comes from in `source`: `project`, `sdk`, `dependency` or `transitive`.
 int _find(
   String currentPath,
   String packageName,
@@ -3079,6 +3174,12 @@ int _find(
             other,
       ];
 
+  // The SDK and the packages are read for the first name that asks, and
+  // once, so a run that names only private names reads none.
+  final _Outside? outside = names.any((name) => !name.startsWith('_'))
+      ? _dependencyIndex(currentPath, graph.packages)
+      : null;
+
   var code = 0;
   var printed = 0;
   for (final name in {...names}) {
@@ -3088,10 +3189,12 @@ int _find(
         for (final declaration in declarations)
           if (declaration.name == name) (file, declaration),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
-    if (found.isEmpty) {
+    final hits = name.startsWith('_') ? const <_Hit>[] : outside!.lookup(name);
+    if (found.isEmpty && hits.isEmpty) {
       _error(name.startsWith('_')
           ? '$name is private, and --find reads public names only.'
-          : 'no project file declares $name at its top level.');
+          : 'no project file, dart: library or dependency declares $name at '
+              'its top level.');
       code = 1;
       continue;
     }
@@ -3119,6 +3222,7 @@ int _find(
         'member': at.dir.isEmpty ? null : at.dir,
         'exportedBy': exportedBy,
         'directive': directive,
+        'source': 'project',
       });
 
       if (printed++ > 0) stdout.writeln();
@@ -3137,6 +3241,36 @@ int _find(
         _ => '  no import in $from, under lib/, reaches it: Dart stops a '
             'relative path at lib/',
       });
+    }
+
+    // The SDK's, then the dependencies', by their public URI: the line to
+    // paste, never a file under src/.
+    for (final hit in hits) {
+      final directive = from == null ? null : "import '${hit.uri}';";
+      _add('find', {
+        'name': name,
+        'kind': hit.declaration.kind,
+        'path': hit.path,
+        'declaredIn': hit.declaredIn,
+        'line': hit.declaration.line,
+        'uri': hit.uri,
+        'package': hit.package,
+        'member': null,
+        'exportedBy': hit.exportedBy,
+        'directive': directive,
+        'source': hit.source,
+      });
+
+      if (printed++ > 0) stdout.writeln();
+      stdout.writeln('$name  ${hit.declaration.kind}  ${hit.uri}');
+      stdout.writeln('  declared in ${hit.declaredIn}:${hit.declaration.line}');
+      for (final other in hit.exportedBy) {
+        stdout.writeln('  also through $other');
+      }
+      if (hit.source == 'transitive') stdout.writeln('  not in your pubspec');
+      if (directive != null) {
+        stdout.writeln('  import for $from:\n    $directive');
+      }
     }
   }
   return code;
@@ -3169,6 +3303,11 @@ String _libraryOf(
 /// reason and the candidates: no guess is written. Under [narrowed] the
 /// analyzer reads only [runFiles], else the whole project. Null once an error
 /// says why the analyzer gave no answer.
+///
+/// A name no project file declares is looked for where `--find` looks (#313):
+/// exactly one `dart:` library, or else exactly one package the pubspec
+/// lists, gives its public import. One only a transitive package declares is
+/// not added.
 Map<String, List<String>>? _missingImports(
   String currentPath,
   String packageName,
@@ -3242,12 +3381,19 @@ Map<String, List<String>>? _missingImports(
   final (:graph, :directives, mains: _, packages: _) = read;
   final importers = graph.importers;
 
+  // What the SDK and the packages declare, read once and only for a name the
+  // project does not declare (#313).
+  _Outside? outside;
+
   final imports = <String, List<String>>{};
   var added = 0;
   var notAdded = 0;
   for (final (:file, :name, :line) in undefined) {
     final key = keyOf(file)!;
     final path = _relative(currentPath, key);
+    final source = _lines(currentPath, path) ?? const [];
+    final isPart = declared[path]?.isPart ?? false;
+    final generated = sort.isGenerated(source);
     final declaring = {
       for (final MapEntry(key: other, value: (:declarations, isPart: _))
           in declared.entries)
@@ -3255,39 +3401,77 @@ Map<String, List<String>>? _missingImports(
           _libraryOf(other, declared, importers),
     }.toList()
       ..sort();
+    // The first layer with a declarer decides: the project's files, then the
+    // `dart:` libraries, then the packages the pubspec lists. A name only a
+    // transitive package declares is never added, since the pubspec would not
+    // say where it comes from.
+    final hits =
+        declaring.isNotEmpty || isPart || generated || name.startsWith('_')
+            ? const <_Hit>[]
+            : (outside ??= _dependencyIndex(currentPath, graph.packages))
+                .lookup(name);
+    List<_Hit> by(String origin) => [
+          for (final hit in hits)
+            if (hit.source == origin) hit
+        ];
+    final decided = by('sdk').isNotEmpty ? by('sdk') : by('dependency');
+    final transitive = by('transitive');
+
     // An export puts no name in scope: only an import counts (#388).
-    final uris = sort.importUris(_lines(currentPath, path) ?? const []);
-    final imported = declaring.where((d) => uris.any((uri) =>
-        resolveUri(uri,
-            from: path, packageName: packageName, packages: graph.packages) ==
-        d));
-    final target = declaring.length == 1 ? declaring.single : null;
+    final uris = sort.importUris(source);
+    final imported = decided.isNotEmpty
+        ? [
+            for (final hit in decided)
+              for (final uri in [hit.uri, ...hit.exportedBy])
+                if (uris.contains(uri)) uri,
+          ]
+        : declaring.where((d) => uris.any((uri) =>
+            resolveUri(uri,
+                from: path,
+                packageName: packageName,
+                packages: graph.packages) ==
+            d));
+    // What the layer that decides names: a file, a `dart:` library or a package
+    // library, written as the pubspec reaches it.
+    final candidates =
+        decided.isNotEmpty ? [for (final hit in decided) hit.uri] : declaring;
+    final target = candidates.length == 1 ? candidates.single : null;
     final directive = target == null || target == path
         ? null
-        : _importLine(path, target,
-            directives: directives,
-            graph: graph,
-            packageName: packageName,
-            package: package);
-    final reason = switch (declaring.length) {
-      _ when declared[path]?.isPart ?? false =>
+        : decided.isNotEmpty
+            ? "import '$target';"
+            : _importLine(path, target,
+                directives: directives,
+                graph: graph,
+                packageName: packageName,
+                package: package);
+    final noun = decided.isEmpty
+        ? 'project files'
+        : (decided.first.source == 'sdk' ? 'dart: libraries' : 'packages');
+    final reason = switch (candidates.length) {
+      _ when isPart =>
         'it is a part, which cannot hold imports: add it to its library',
-      _ when sort.isGenerated(_lines(currentPath, path) ?? const []) =>
-        'it is generated: its generator writes its imports',
+      _ when generated => 'it is generated: its generator writes its imports',
       _ when declaring.contains(path) =>
         'it declares $name itself, so no import is missing',
       _ when imported.isNotEmpty =>
         'it imports ${imported.first} already: a show, a hide or a prefix '
             'keeps $name out',
-      0 => 'no project file declares $name at its top level: it may be a '
-          "package's, an extension member or a typo",
+      0 when transitive.isNotEmpty =>
+        '$name is in ${transitive.map((hit) => hit.package).join(', ')}, '
+            'which ${transitive.length == 1 ? 'is' : 'are'} not in your '
+            'pubspec: add ${transitive.length == 1 ? 'it' : 'one'} to the '
+            'dependencies to import it',
+      0 => 'no project file, dart: library or dependency declares $name at '
+          'its top level: it may be an extension member or a typo',
+      1 when decided.isNotEmpty => null,
       1 when declared[target]?.isPart ?? false =>
         'no import reaches $target: it is a part that no library parts',
       1 when directive == null =>
         'no import under lib/ reaches $target: Dart stops a relative path at '
             'lib/',
       1 => null,
-      final n => '$n project files declare $name: import the one you mean',
+      final n => '$n $noun declare $name: import the one you mean',
     };
     if (reason == null) {
       added++;
@@ -3309,7 +3493,9 @@ Map<String, List<String>>? _missingImports(
         'line': line,
         'name': name,
         'reason': reason,
-        'candidates': declaring,
+        'candidates': decided.isEmpty && declaring.isEmpty
+            ? [for (final hit in transitive) hit.package]
+            : candidates,
       });
     }
   }
@@ -5184,34 +5370,284 @@ File? _findUp(String start, String relative) {
 /// Every resolved package, as name -> the directory its `package:` URIs start
 /// in, read from the nearest `.dart_tool/package_config.json`. Empty when
 /// there is none — `dart pub get` has not run — or it does not parse.
-Map<String, String> _packageDirs(String currentPath) {
-  final configFile = _findUp(currentPath, '.dart_tool/package_config.json');
-  if (configFile == null) return const {};
-  try {
-    final json = jsonDecode(configFile.readAsStringSync());
-    final packages = json is Map ? json['packages'] : null;
-    if (packages is! List) return const {};
+Map<String, String> _packageDirs(String currentPath) => {
+      for (final MapEntry(:key, :value)
+          in (_packageRoots(currentPath).roots ?? const {}).entries)
+        key: value.lib,
+    };
 
-    final base =
-        Uri.directory(configFile.parent.path, windows: Platform.isWindows);
-    final dirs = <String, String>{};
-    for (final package in packages) {
-      if (package is! Map) continue;
-      final name = package['name'];
-      final root = package['rootUri'];
-      final lib = package['packageUri'];
-      if (name is! String || root is! String) continue;
-      final uri = base
-          .resolve(root.endsWith('/') ? root : '$root/')
-          .resolve(lib is String ? lib : '');
-      dirs[name] = files
-          .toPosix(uri.toFilePath(windows: Platform.isWindows))
-          .replaceFirst(RegExp(r'/$'), '');
-    }
-    return dirs;
-  } on Object {
-    return const {};
+/// The packages of the nearest `.dart_tool/package_config.json`, and whether
+/// there is one: no roots with a file means one that does not parse (#313).
+({bool exists, Map<String, PackageRoot>? roots}) _packageRoots(
+    String currentPath) {
+  final configFile = _findUp(currentPath, '.dart_tool/package_config.json');
+  if (configFile == null) return (exists: false, roots: null);
+  try {
+    return (
+      exists: true,
+      roots: packageRoots(
+        configFile.readAsStringSync(),
+        Uri.directory(configFile.parent.path, windows: Platform.isWindows),
+        windows: Platform.isWindows,
+      ),
+    );
+  } on FileSystemException {
+    return (exists: true, roots: null);
+  } on FormatException {
+    // Not UTF-8.
+    return (exists: true, roots: null);
   }
+}
+
+/// The names the Dart SDK and the packages declare, for `--find` and
+/// `--add-missing` (#313). Each [libraries] entry is one file a name can be
+/// asked of, in the order the answers come in: the SDK's, then the direct
+/// dependencies' and then the transitive ones'. [resolve] reads a URI in one
+/// of them, and only ever to a file under a folder the package config or
+/// the SDK points at.
+class _Outside {
+  _Outside(this.libraries, this.resolve);
+
+  final List<_Library> libraries;
+  final String? Function(String from, String uri) resolve;
+
+  /// What each library or package declares [name] through, one [_Hit] each.
+  /// The libraries that reach the name from one package are one hit, the
+  /// library [pickLibrary] names its URI, and the others its `exportedBy`.
+  List<_Hit> lookup(String name) {
+    final groups = <String, List<(_Library, String, Declaration)>>{};
+    for (final library in libraries) {
+      final found = _libraryReader.reach(library.path, name, resolve);
+      if (found != null) {
+        (groups[library.package ?? library.uri] ??= [])
+            .add((library, found.file, found.declaration));
+      }
+    }
+    _sayUnreadable();
+    return [
+      for (final group in groups.values)
+        () {
+          final package = group.first.$1.package;
+          final uri = package == null
+              ? group.first.$1.uri
+              : pickLibrary(package, [for (final (l, _, _) in group) l.uri]);
+          final (library, file, declaration) =
+              group.firstWhere((hit) => hit.$1.uri == uri);
+          return (
+            source: library.source,
+            package: package,
+            uri: uri,
+            path: library.path,
+            declaredIn: file,
+            declaration: declaration,
+            exportedBy: [
+              for (final (l, _, _) in group)
+                if (l.uri != uri) l.uri,
+            ],
+          );
+        }(),
+    ];
+  }
+}
+
+/// A file [_Outside] asks for names: a public library of the SDK or of a
+/// package, with its `dart:` or `package:` [uri], where it is, the package
+/// it is of (none for the SDK) and where that comes from: `sdk`,
+/// `dependency` (one the pubspec lists) or `transitive`.
+typedef _Library = ({String uri, String path, String? package, String source});
+
+/// A name one library or package declares, as [_Outside.lookup] gives it.
+typedef _Hit = ({
+  String source,
+  String? package,
+  String uri,
+  String path,
+  String declaredIn,
+  Declaration declaration,
+  List<String> exportedBy,
+});
+
+/// The lines of the Dart file [path], decoded as [_readGraph] decodes them,
+/// or null when it cannot be read.
+List<String>? _readLibrary(String path) {
+  try {
+    return const LineSplitter().convert(
+        utf8.decode(File(path).readAsBytesSync(), allowMalformed: true));
+  } on FileSystemException {
+    return null;
+  }
+}
+
+/// What says [path] is the same file as last time: when it was modified and
+/// its size. Null when it is not there.
+Object? _stampOf(String path) {
+  final stat = FileStat.statSync(path);
+  return stat.type == FileSystemEntityType.notFound
+      ? null
+      : (stat.modified.millisecondsSinceEpoch, stat.size);
+}
+
+/// The reader of the SDK's and the packages' files, one for the whole run: a
+/// server asks of it call after call, and a file it read stays read until it
+/// changes (#313).
+final _libraryReader = LibraryReader(read: _readLibrary, stamp: _stampOf);
+
+/// Says each file [_libraryReader] could not read, once, and forgets it.
+void _sayUnreadable() {
+  for (final path in _libraryReader.unreadable) {
+    _warn('could not read $path, so it was left out of the search.');
+  }
+  _libraryReader.unreadable.clear();
+}
+
+/// The `.dart` files under [lib] a package lets others import: those outside
+/// every `src/` folder, listed without following a link, sorted (#313).
+List<String> _publicLibraries(String lib) {
+  final found = <String>[];
+  void walk(String dir) {
+    final List<FileSystemEntity> entries;
+    try {
+      entries = Directory(dir).listSync(followLinks: false);
+    } on FileSystemException catch (e) {
+      // A package nobody downloaded is no failure; one it may not list is.
+      if (Directory(dir).existsSync()) {
+        _warn('could not read $dir: ${e.osError?.message ?? e.message}');
+      }
+      return;
+    }
+    for (final entry in entries) {
+      final path = files.toPosix(entry.path);
+      final name = path.substring(path.lastIndexOf('/') + 1);
+      if (entry is Directory) {
+        if (name != 'src') walk(entry.path);
+      } else if (entry is File && name.endsWith('.dart')) {
+        found.add(path);
+      }
+    }
+  }
+
+  walk(lib);
+  return found..sort();
+}
+
+/// The names in the `dependencies`, `dev_dependencies` and
+/// `dependency_overrides` of the pubspec in [dir].
+Set<String> _declaredDependencies(String dir) {
+  try {
+    final pubspec = loadYaml(File('$dir/pubspec.yaml').readAsStringSync());
+    return {
+      if (pubspec is YamlMap)
+        for (final section in const [
+          'dependencies',
+          'dev_dependencies',
+          'dependency_overrides',
+        ])
+          if (pubspec[section] case final YamlMap map)
+            ...map.keys.whereType<String>(),
+    };
+  } on Object {
+    return {};
+  }
+}
+
+/// What the SDK and the dependencies of the project declare, for [_Outside].
+/// [projectPackages] is the project's packages by directory, as the graph has
+/// them: those and the root's are the project, and every other package of the
+/// package config is a dependency. Each is read from where the package config
+/// and the SDK's `libraries.json` say, and nothing else (#313).
+///
+/// What cannot be read is said as a warning, and the search goes on without
+/// it: no package config (`dart pub get` has not run), or none that parses,
+/// leaves the packages out; an SDK with no `lib/libraries.json`, as a program
+/// compiled with `dart compile exe` has beside it, leaves `dart:` out.
+_Outside _dependencyIndex(
+  String currentPath,
+  Map<String, String> projectPackages,
+) {
+  final libraries = <_Library>[];
+  final folders = <String>[];
+  final sdkPaths = <String, String>{};
+  final packageLibs = <String, String>{};
+
+  // The SDK: the one this runs on, or the folder a test names.
+  final sdk = files.toPosix(Platform.environment['TIDY_IMPORTS_DART_SDK'] ??
+      File(Platform.resolvedExecutable).parent.parent.path);
+  ({Map<String, String> paths, List<String> answers})? sdkLibs;
+  try {
+    sdkLibs = sdkLibraries(File('$sdk/lib/libraries.json').readAsStringSync());
+  } on FileSystemException {
+    // Said below.
+  }
+  if (sdkLibs == null) {
+    _warn('the Dart SDK at $sdk has no readable lib/libraries.json, so no '
+        'dart: library was searched.');
+  } else {
+    folders.add('$sdk/lib');
+    for (final MapEntry(:key, :value) in sdkLibs.paths.entries) {
+      sdkPaths[key] = '$sdk/lib/$value';
+    }
+    for (final uri in sdkLibs.answers) {
+      libraries.add((
+        uri: uri,
+        path: sdkPaths[uri]!,
+        package: null,
+        source: 'sdk',
+      ));
+    }
+  }
+
+  // The packages: every one but the project's own.
+  final config = _packageRoots(currentPath);
+  final roots = config.roots;
+  if (roots == null) {
+    final what = config.exists
+        ? 'the .dart_tool/package_config.json could not be read'
+        : 'there is no .dart_tool/package_config.json';
+    _warn('$what, so no dependency was searched: run `dart pub get` and try '
+        'again.');
+  } else {
+    final project = projectPackages.values.toSet();
+    final direct = {
+      for (final dir in projectPackages.keys)
+        ..._declaredDependencies(
+            dir.isEmpty ? currentPath : '$currentPath/$dir'),
+    };
+    final names = [
+      for (final name in roots.keys)
+        if (!project.contains(name)) name,
+    ]..sort();
+    for (final name in names) {
+      packageLibs[name] = roots[name]!.lib;
+      folders.add(roots[name]!.lib);
+    }
+    for (final isDirect in [true, false]) {
+      for (final name in names.where((n) => direct.contains(n) == isDirect)) {
+        for (final path in _publicLibraries(roots[name]!.lib)) {
+          libraries.add((
+            uri: 'package:$name/${path.substring(roots[name]!.lib.length + 1)}',
+            path: path,
+            package: name,
+            source: isDirect ? 'dependency' : 'transitive',
+          ));
+        }
+      }
+    }
+  }
+  _sayUnreadable();
+
+  return _Outside(libraries, (from, uri) {
+    final path = resolveLibrary(
+      uri,
+      from: from,
+      packages: packageLibs,
+      sdk: sdkPaths,
+    );
+    // A package may export a file of its own or another's, never one outside
+    // the folders the package config and the SDK name (#313).
+    return path != null && folders.any((folder) => path.startsWith('$folder/'))
+        ? path
+        : null;
+  });
 }
 
 /// A tool `--mcp` serves: what it does, its arguments as JSON Schema
@@ -5228,7 +5664,9 @@ typedef _Tool = ({
 /// The tools of `--mcp` (#142), one per mode: each runs this program again
 /// with `--format=json`, so its result is the document that mode prints, from
 /// a fresh read of the config and the files. Positional arguments follow
-/// `--`, so a path an agent passes is never read as a flag.
+/// `--`, so a path an agent passes is never read as a flag. `find_name` runs
+/// in the server's own process instead (#313), with the same fresh read of
+/// the config and the project.
 final _tools = <String, _Tool>{
   'sort_imports': (
     description: 'Sort the imports of the given Dart files, or of the whole '
@@ -5344,14 +5782,20 @@ final _tools = <String, _Tool>{
         ],
   ),
   'find_name': (
-    description: 'Find the project files that declare a public top-level '
-        'name: a class, mixin, enum, extension, extension type, typedef, '
-        'function, getter or variable. Each match has its kind, file, line '
-        'and package: URI, the project files that export it, and given '
-        '"from", the import line "from" needs to use it, relative or '
-        'package: as the project writes them. Use it instead of grep before '
-        'you import a name. A part\'s names are its library\'s. A name '
-        'declared nowhere is an error. Writes nothing.',
+    description: 'Find where a public top-level name is declared: a class, '
+        'mixin, enum, extension, extension type, typedef, function, getter '
+        'or variable. It looks in the project files, then in the dart: '
+        'libraries of the SDK, then in the packages the project depends on '
+        '(read from .dart_tool/package_config.json, so run dart pub get '
+        'first). Each match has its kind, file, line and the URI to import: '
+        'for a project file the package: URI and the project files that '
+        'export it, for a dependency or dart: library its public one, never '
+        'a file under src/, with "source" saying where it comes from '
+        '(project, sdk, dependency, or transitive for a package that is not '
+        'in the pubspec). Given "from", the import line "from" needs to use '
+        'it, relative or package: as the project writes them. Use it '
+        'instead of grep before you import a name. A part\'s names are its '
+        'library\'s. A name declared nowhere is an error. Writes nothing.',
     properties: {
       'names': {
         'type': 'array',
@@ -5727,9 +6171,58 @@ Future<void> _mcp() async {
   }
 }
 
+/// The document `--format=json --find [names]` prints, with `--from=[from]`
+/// when given, made in this process (#313): the same preparation as [main]'s
+/// ([_readPubspec], [_readConfig], [_fromConfig]) and the same [_find]. What
+/// would end a run is in the document's `errors`, and the run's own state, the
+/// document it was writing, is put back as it was.
+Future<Map<String, Object?>> _findInProcess(
+  List<String> names,
+  String? from,
+) async {
+  final saved = _json;
+  final document = _json = _newDocument('find');
+  try {
+    if (names.isEmpty) throw _Refusal(_findNeedsNames);
+    final currentPath = Directory.current.path;
+    final (yaml: pubspec, :name) = _readPubspec(currentPath);
+    final config = _readConfig(currentPath, pubspec);
+    // What main checks before a mode that reads the project's graph.
+    final List<String> members;
+    try {
+      members = _workspaceMembers(currentPath, pubspec['workspace']);
+      files.compilePatterns(config.includeFiles, 'include_files entry');
+      files.filePatterns(currentPath, const []);
+      files.compilePatterns(config.ignoredFiles, 'ignored_files entry');
+    } on FormatException catch (e) {
+      throw _Refusal(e.message);
+    } on FileSystemException catch (e) {
+      throw _Refusal(_unlistable(currentPath, e));
+    }
+    final form = _fromConfig(currentPath, name, config, from);
+    document['ok'] = _find(
+          currentPath,
+          name,
+          names,
+          from,
+          includeFiles: config.includeFiles,
+          members: members,
+          package: _importForm(form.relativeImports, form.packageImports),
+        ) ==
+        0;
+  } on _Refusal catch (refusal) {
+    _sayRefusal(refusal);
+    document['ok'] = false;
+  } finally {
+    _json = saved;
+  }
+  return document;
+}
+
 /// Runs the tool [params] names with its arguments: this program again, in
-/// the folder the server started in, with `--format=json`. The result is the
-/// document it printed, and `isError` says its `errors` are not empty.
+/// the folder the server started in, with `--format=json`, except
+/// `find_name`, which [_findInProcess] runs. The result is the document it
+/// printed, and `isError` says its `errors` are not empty.
 Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
   final name = params['name'];
   final tool = _tools[name];
@@ -5770,6 +6263,23 @@ Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
   } on FileSystemException catch (e) {
     return answer('could not write the moves for --moves: ${e.message}',
         isError: true);
+  }
+
+  // find_name runs in this process, so what it read of the packages and the
+  // SDK is still read when the next call comes (#313). The document is the
+  // one the program prints under --format=json, as it is the same run.
+  if (name == 'find_name') {
+    try {
+      final document = await _findInProcess(
+          _strings(arguments, 'names'), _string(arguments, 'from'));
+      final errors = document['errors'];
+      return answer(const JsonEncoder.withIndent('  ').convert(document).trim(),
+          isError: errors is List && errors.isNotEmpty);
+    } on Object catch (e, stack) {
+      // Whatever it is, it is this call's: the server goes on.
+      stderr.writeln('$e\n$stack');
+      return answer('could not run find_name: $e', isError: true);
+    }
   }
 
   // On the VM the script runs again under it; a compiled binary is the

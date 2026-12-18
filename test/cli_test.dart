@@ -2,6 +2,7 @@
 library;
 
 // Dart imports:
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -41,6 +42,37 @@ void main() {
       );
 
   File libFile(String name) => File('${temp.path}/lib/$name');
+
+  /// A project with two packages out of its folder, as `pub get` leaves them
+  /// (#313): `http`, which its pubspec lists, and `collection_x`, which only
+  /// `http` would (a transitive one). They sit in a hidden folder, which the
+  /// walk of the project skips, and `.dart_tool/package_config.json` points at
+  /// them. `Client` is in the project and in both packages; `Lazy` is only in
+  /// `collection_x`. In `http`, `http.dart` shows `Client` only, and
+  /// `browser.dart` exports everything of the file that declares it and
+  /// `Hidden`.
+  void fakeDependencies() {
+    void write(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+    write('pubspec.yaml', 'name: demo\ndependencies:\n  http: any\n');
+    write('.dart_tool/package_config.json', '''
+{"configVersion": 2, "packages": [
+  {"name": "demo", "rootUri": "../", "packageUri": "lib/"},
+  {"name": "http", "rootUri": "../.deps/http/", "packageUri": "lib/"},
+  {"name": "collection_x", "rootUri": "../.deps/collection_x/",
+   "packageUri": "lib/"}
+]}
+''');
+    write(
+        '.deps/http/lib/http.dart', "export 'src/client.dart' show Client;\n");
+    write('.deps/http/lib/browser.dart', "export 'src/client.dart';\n");
+    write(
+        '.deps/http/lib/src/client.dart', 'class Client {}\nclass Hidden {}\n');
+    write('.deps/collection_x/lib/collection_x.dart',
+        'class Client {}\nclass Lazy {}\n');
+    write('lib/client.dart', 'class Client {}\n');
+  }
 
   void setReadOnly(File file, bool readOnly) {
     final result = Platform.isWindows
@@ -3501,10 +3533,126 @@ ignored_files:
         'member': null,
         'exportedBy': [],
         'directive': "import 'package:demo/main.dart';",
+        'source': 'project',
       });
       expect((nowhere['result'] as Map)['isError'], true);
-      expect(document(nowhere)['errors'],
-          ['no project file declares Nowhere at its top level.']);
+      expect(document(nowhere)['errors'], [
+        'no project file, dart: library or dependency declares Nowhere at '
+            'its top level.'
+      ]);
+    });
+
+    group('find_name in process (#313)', () {
+      setUp(fakeDependencies);
+
+      /// The document `--format=json --find` prints for [args].
+      Map<String, Object?> printed(List<String> args) {
+        final result = run(['--find', ...args, '--format=json']);
+        return jsonDecode(result.stdout as String) as Map<String, Object?>;
+      }
+
+      test('answers with the document --find --format=json prints', () async {
+        final [named, nowhere] = await session([
+          call(1, 'find_name', {
+            'names': ['Client', 'Completer'],
+            'from': 'lib/a.dart',
+          }),
+          call(2, 'find_name', {
+            'names': ['Client', 'Nowhere'],
+          }),
+        ]);
+
+        expect((named['result'] as Map)['isError'], false);
+        expect(document(named),
+            printed(['Client', 'Completer', '--from', 'lib/a.dart']));
+        expect((document(named)['find'] as List).map((e) => e['source']),
+            ['project', 'dependency', 'transitive', 'sdk']);
+        // An error is the tool's, as before: isError follows `errors`.
+        expect((nowhere['result'] as Map)['isError'], true);
+        expect(document(nowhere), printed(['Client', 'Nowhere']));
+      });
+
+      test('each call has a document of its own', () async {
+        File('${temp.path}/.dart_tool/package_config.json').deleteSync();
+
+        final [first, second] = await session([
+          call(1, 'find_name', {
+            'names': ['Client'],
+          }),
+          call(2, 'find_name', {
+            'names': ['Client'],
+          }),
+        ]);
+
+        // The same one warning, not two in the second, and no leftover.
+        expect(document(first)['warnings'], hasLength(1));
+        expect(document(second), document(first));
+      });
+
+      test(
+          'what ends a run is an error in the document, and the server goes '
+          'on', () async {
+        File('${temp.path}/pubspec.yaml').deleteSync();
+
+        final [first, second] = await session([
+          call(1, 'find_name', {
+            'names': ['Client'],
+          }),
+          call(2, 'find_name', {
+            'names': ['Client'],
+          }),
+        ]);
+
+        expect((first['result'] as Map)['isError'], true);
+        expect(document(first)['ok'], false);
+        expect((document(first)['errors'] as List).single,
+            startsWith('pubspec.yaml not found in'));
+        expect(document(second), document(first));
+      });
+
+      test('a change in a package is seen by the next call', () async {
+        final process = await Process.start(
+          Platform.resolvedExecutable,
+          ['run', cli, '--mcp'],
+          workingDirectory: temp.path,
+        );
+        final answers = StreamIterator(process.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter()));
+        final stderr = process.stderr.drain<void>();
+        Future<Map<String, Object?>> ask(int id, String name) async {
+          process.stdin.writeln(jsonEncode(call(id, 'find_name', {
+            'names': [name],
+          })));
+          expect(await answers.moveNext(), isTrue);
+          return document(jsonDecode(answers.current) as Map<String, Object?>);
+        }
+
+        final before = await ask(1, 'Lazy');
+        File('${temp.path}/.deps/collection_x/lib/collection_x.dart')
+            .writeAsStringSync('class Client {}\nclass Renamed {}\n');
+        final lazy = await ask(2, 'Lazy');
+        final renamed = await ask(3, 'Renamed');
+        await process.stdin.close();
+        await answers.cancel();
+        expect(await process.exitCode, 0);
+        await stderr;
+
+        expect(before['find'], hasLength(1));
+        expect(lazy['find'], isEmpty);
+        expect(renamed['find'], hasLength(1));
+      });
+
+      test('tools/list says it looks in dart: and the dependencies', () async {
+        final [list] = await session([
+          {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'},
+        ]);
+
+        final tool = ((list['result'] as Map)['tools'] as List)
+            .firstWhere((tool) => tool['name'] == 'find_name');
+        expect(tool['description'],
+            allOf(contains('dart:'), contains('dependency'), contains('src/')));
+      });
     });
 
     test('add_missing_imports answers with --add-missing\'s document (#297)',
@@ -4639,8 +4787,11 @@ tidy_imports:
       ..writeAsStringSync(content);
 
     // A workspace member, a part, a barrel that shows one name, and a name
-    // declared twice, in comments and strings too.
+    // declared twice, in comments and strings too. `pub get` ran, and the
+    // project has no dependency: no warning says otherwise (#313).
     setUp(() {
+      write('.dart_tool/package_config.json',
+          '{"configVersion": 2, "packages": []}');
       File('${temp.path}/pubspec.yaml')
           .writeAsStringSync('name: demo\nworkspace:\n  - packages/core\n');
       write('packages/core/pubspec.yaml', 'name: shop_core\n');
@@ -4787,6 +4938,7 @@ User  typedef  lib/legacy/user.dart:1
           'member': 'packages/core',
           'exportedBy': [],
           'directive': "import 'package:shop_core/src/cart.dart';",
+          'source': 'project',
         },
         {
           'name': 'UserDto',
@@ -4799,6 +4951,7 @@ User  typedef  lib/legacy/user.dart:1
           'member': null,
           'exportedBy': [],
           'directive': "import '../features/auth/data/user_repository.dart';",
+          'source': 'project',
         },
       ]);
     });
@@ -4808,8 +4961,10 @@ User  typedef  lib/legacy/user.dart:1
 
       expect(result.exitCode, 1);
       expect(result.stdout, startsWith('User  class  lib/core/user.dart:1\n'));
-      expect(result.stderr,
-          'Error: no project file declares Nowhere at its top level.\n');
+      expect(
+          result.stderr,
+          'Error: no project file, dart: library or dependency declares '
+          'Nowhere at its top level.\n');
 
       final private = run(['--find', '_User', '--format=json']);
       expect(private.exitCode, 1);
@@ -4838,6 +4993,164 @@ User  typedef  lib/legacy/user.dart:1
         expect(result.stderr, startsWith(error));
       });
     }
+  });
+
+  group('--find in dependencies (#313)', () {
+    setUp(fakeDependencies);
+
+    List<Map<String, Object?>> found(ProcessResult result) => [
+          for (final entry
+              in (jsonDecode(result.stdout as String) as Map)['find'] as List)
+            entry as Map<String, Object?>,
+        ];
+
+    test('lists the project, then a dependency, then a transitive one', () {
+      final text = run(['--find', 'Client', '--from', 'lib/a.dart']);
+
+      expect(text.exitCode, 0, reason: '${text.stderr}');
+      final out = text.stdout as String;
+      expect(
+          out,
+          allOf(
+            contains("Client  class  lib/client.dart:1\n"
+                '  package:demo/client.dart\n'),
+            contains('\nClient  class  package:http/http.dart\n'),
+            contains('  also through package:http/browser.dart\n'),
+            contains("  import for lib/a.dart:\n    import 'client.dart';\n"),
+            contains("    import 'package:http/http.dart';\n"),
+            contains(
+                '\nClient  class  package:collection_x/collection_x.dart\n'),
+            contains("    import 'package:collection_x/collection_x.dart';\n"),
+          ));
+      // In the order of the answers, and only the transitive one is marked.
+      expect(out.indexOf('lib/client.dart'),
+          lessThan(out.indexOf('package:http/http.dart')));
+      expect(out.indexOf('package:http/http.dart'),
+          lessThan(out.indexOf('package:collection_x/collection_x.dart')));
+      expect('not in your pubspec'.allMatches(out), hasLength(1));
+      expect(out.indexOf('not in your pubspec'),
+          greaterThan(out.indexOf('package:collection_x')));
+
+      final json = run(['--find', 'Client', '--format=json']);
+      expect(found(json).map((e) => (e['source'], e['uri'], e['package'])), [
+        ('project', 'package:demo/client.dart', 'demo'),
+        ('dependency', 'package:http/http.dart', 'http'),
+        (
+          'transitive',
+          'package:collection_x/collection_x.dart',
+          'collection_x'
+        ),
+      ]);
+      final http = found(json)[1];
+      expect(http['exportedBy'], ['package:http/browser.dart']);
+      expect(http['member'], isNull);
+      expect(http['directive'], isNull);
+      expect(http['declaredIn'], endsWith('.deps/http/lib/src/client.dart'));
+      expect(http['line'], 1);
+      // The public URI, never a file under src/.
+      for (final entry in found(json)) {
+        expect(entry['uri'], isNot(contains('/src/')));
+      }
+    });
+
+    test('a library that shows another name does not reach this one', () {
+      final result = run(['--find', 'Hidden', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      // http.dart shows Client only, so browser.dart is the one that reaches
+      // Hidden, though the package's own library is the first choice.
+      final entry = found(result).single;
+      expect(entry['uri'], 'package:http/browser.dart');
+      expect(entry['exportedBy'], isEmpty);
+    });
+
+    test('with no package_config.json, it says to run pub get and goes on', () {
+      File('${temp.path}/.dart_tool/package_config.json').deleteSync();
+
+      final result = run(['--find', 'Client', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(found(result).single['source'], 'project');
+      final warnings = (jsonDecode(result.stdout as String) as Map)['warnings'];
+      expect(warnings, hasLength(1));
+      expect(warnings.single, contains('dart pub get'));
+    });
+
+    test('with a package_config.json that does not parse, the same', () {
+      File('${temp.path}/.dart_tool/package_config.json')
+          .writeAsStringSync('{ not json');
+
+      final result = run(['--find', 'Client', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(found(result).single['source'], 'project');
+      expect((jsonDecode(result.stdout as String) as Map)['warnings'].single,
+          allOf(contains('could not be read'), contains('dart pub get')));
+    });
+
+    test('reads the SDK: a name in dart:async and dart:io, none in dart:core',
+        () {
+      final result =
+          run(['--find', 'Completer', 'File', 'String', '--format=json']);
+
+      expect(result.exitCode, 1);
+      final document = jsonDecode(result.stdout as String) as Map;
+      final entries = found(result);
+      expect(entries.map((e) => (e['name'], e['uri'], e['source'])), [
+        ('Completer', 'dart:async', 'sdk'),
+        ('File', 'dart:io', 'sdk'),
+      ]);
+      expect(entries.first['package'], isNull);
+      expect(document['errors'], [
+        'no project file, dart: library or dependency declares String at its '
+            'top level.',
+      ]);
+    });
+
+    test('with no SDK to read, it says so and searches the rest', () {
+      final result = Process.runSync(
+        Platform.resolvedExecutable,
+        ['run', cli, '--find', 'Client', 'Completer', '--format=json'],
+        workingDirectory: temp.path,
+        environment: {'TIDY_IMPORTS_DART_SDK': '${temp.path}/.no_sdk'},
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      );
+
+      expect(result.exitCode, 1);
+      final document = jsonDecode(result.stdout as String) as Map;
+      expect(document['warnings'], [
+        allOf(contains('lib/libraries.json'), contains('no dart: library')),
+      ]);
+      expect(found(result).map((e) => e['source']),
+          ['project', 'dependency', 'transitive']);
+    });
+
+    test('a link in a package\'s lib/ is not followed (#313)', () {
+      File('${temp.path}/.hidden/target.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('class Linked {}\n');
+      Link('${temp.path}/.deps/http/lib/linked.dart')
+          .createSync('${temp.path}/.hidden/target.dart');
+
+      final result = run(['--find', 'Linked', '--format=json']);
+
+      expect(result.exitCode, 1);
+      expect(found(result), isEmpty);
+    }, skip: Platform.isWindows ? 'links need a privilege on Windows' : null);
+
+    test('an export that leaves the folders the config names is not read', () {
+      File('${temp.path}/.hidden/outside.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('class Outside {}\n');
+      File('${temp.path}/.deps/http/lib/escape.dart')
+          .writeAsStringSync("export '../../../.hidden/outside.dart';\n");
+
+      final result = run(['--find', 'Outside', '--format=json']);
+
+      expect(result.exitCode, 1);
+      expect(found(result), isEmpty);
+    });
   });
 
   group('--place (#302)', () {
@@ -7043,8 +7356,8 @@ void run() => print([Foo(), stdin]);
           'path': 'lib/b.dart',
           'line': 1,
           'name': 'Bar',
-          'reason': 'no project file declares Bar at its top level: it may '
-              "be a package's, an extension member or a typo",
+          'reason': 'no project file, dart: library or dependency declares '
+              'Bar at its top level: it may be an extension member or a typo',
           'candidates': [],
         },
       ]);
@@ -7115,6 +7428,151 @@ void run() => print([Foo(), stdin]);
       expect(result.exitCode, 1);
       expect(result.stderr, contains('`dart analyze` gave no report'));
       expect(file.readAsStringSync(), uses);
+    });
+  });
+
+  group('--add-missing from dependencies (#313)', () {
+    late File analyzed;
+    setUp(() {
+      fakeDependencies();
+      // The project does not declare Client here: the packages do.
+      File('${temp.path}/lib/client.dart').deleteSync();
+      analyzed = File('${temp.path}/analyze.json');
+    });
+
+    /// Records that the analyzer reports [name] as undefined in lib/b.dart.
+    void analyzerSays(String name) {
+      final lines = libFile('b.dart').readAsLinesSync();
+      final line = lines.indexWhere((line) => line.contains(name));
+      analyzed.writeAsStringSync(jsonEncode({
+        'version': 1,
+        'diagnostics': [
+          {
+            'code': 'undefined_identifier',
+            'location': {
+              'file': 'lib/b.dart',
+              'range': {
+                'start': {
+                  'offset': 0,
+                  'line': line + 1,
+                  'column': lines[line].indexOf(name) + 1,
+                },
+                'end': {'offset': name.length},
+              },
+            },
+          },
+        ],
+      }));
+    }
+
+    ProcessResult addMissing() => Process.runSync(
+          Platform.resolvedExecutable,
+          ['run', cli, '--add-missing', '--format=json'],
+          workingDirectory: temp.path,
+          environment: {'TIDY_IMPORTS_ANALYZE_REPORT': analyzed.path},
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+
+    Map<String, Object?> document(ProcessResult result) {
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      return jsonDecode(result.stdout as String) as Map<String, Object?>;
+    }
+
+    test('imports the one dart: library that declares a name, filed right', () {
+      final file = libFile('b.dart')
+        ..writeAsStringSync('void run() => Completer<int>();\n');
+      analyzerSays('Completer');
+
+      final added = document(addMissing())['added'] as List;
+
+      expect((added.single as Map)['directive'], "import 'dart:async';");
+      expect(file.readAsStringSync(), '''
+// Dart imports:
+import 'dart:async';
+
+void run() => Completer<int>();
+''');
+      // The sort that follows has nothing to change.
+      expect(run(['--exit-if-changed']).exitCode, 0);
+    });
+
+    test('imports the one package the pubspec lists, by its public library',
+        () {
+      final file = libFile('b.dart')..writeAsStringSync('var c = Hidden();\n');
+      analyzerSays('Hidden');
+
+      final added = document(addMissing())['added'] as List;
+
+      expect((added.single as Map)['target'], 'package:http/browser.dart');
+      expect(file.readAsStringSync(), '''
+// Package imports:
+import 'package:http/browser.dart';
+
+var c = Hidden();
+''');
+    });
+
+    test('a name two packages declare is listed, and nothing is added', () {
+      // Both are in the pubspec now.
+      File('${temp.path}/pubspec.yaml').writeAsStringSync(
+          'name: demo\ndependencies:\n  http: any\n  collection_x: any\n');
+      final file = libFile('b.dart')..writeAsStringSync('var c = Client();\n');
+      analyzerSays('Client');
+
+      final result = document(addMissing());
+
+      expect(result['added'], isEmpty);
+      expect((result['notAdded'] as List).single, {
+        'path': 'lib/b.dart',
+        'line': 1,
+        'name': 'Client',
+        'reason': '2 packages declare Client: import the one you mean',
+        'candidates': [
+          'package:collection_x/collection_x.dart',
+          'package:http/http.dart',
+        ],
+      });
+      expect(file.readAsStringSync(), 'var c = Client();\n');
+    });
+
+    test('a name only a transitive package declares is never added', () {
+      final file = libFile('b.dart')..writeAsStringSync('var l = Lazy();\n');
+      analyzerSays('Lazy');
+
+      final result = document(addMissing());
+
+      expect(result['added'], isEmpty);
+      final reason = (result['notAdded'] as List).single as Map;
+      expect(reason['reason'], contains('not in your pubspec'));
+      expect(reason['candidates'], ['collection_x']);
+      expect(file.readAsStringSync(), 'var l = Lazy();\n');
+    });
+
+    test('the project\'s own file wins over a package\'s', () {
+      File('${temp.path}/lib/client.dart')
+          .writeAsStringSync('class Client {}\n');
+      final file = libFile('b.dart')..writeAsStringSync('var c = Client();\n');
+      analyzerSays('Client');
+
+      final added = document(addMissing())['added'] as List;
+
+      expect((added.single as Map)['target'], 'lib/client.dart');
+      expect(file.readAsStringSync(), contains("import 'client.dart';\n"));
+    });
+
+    test('a name imported already, by its package, says so', () {
+      final file = libFile('b.dart')
+        ..writeAsStringSync("import 'package:http/browser.dart' hide Hidden;\n"
+            '\nvar c = Hidden();\n');
+      analyzerSays('Hidden');
+
+      final result = document(addMissing());
+
+      expect(result['added'], isEmpty);
+      expect(((result['notAdded'] as List).single as Map)['reason'],
+          startsWith('it imports package:http/browser.dart already'));
+      expect(file.readAsStringSync(), contains('hide Hidden'));
     });
   });
 

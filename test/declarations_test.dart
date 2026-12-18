@@ -307,6 +307,31 @@ extension type on String {}
     expect(declared('void f('), isEmpty);
   });
 
+  group('directiveHead', () {
+    test('stops at the last directive, and tells a part from a library', () {
+      final lines = [
+        '// Copyright',
+        "import 'a.dart';",
+        "export 'b.dart'",
+        '    show B;',
+        "part 'c.dart';",
+        '',
+        'class A {}',
+        "export 'late.dart';",
+      ];
+
+      final head = directiveHead(lines);
+      expect(head.lines, lines.sublist(0, 5));
+      expect(head.isPart, isFalse);
+      expect(partUris(head.lines), partUris(lines));
+      expect(exportUris(head.lines, 'B'), exportUris(lines, 'B'));
+
+      expect(directiveHead(["part of 'a.dart';", 'class A {}']).isPart, isTrue);
+      expect(directiveHead(['part of lib.a;']).isPart, isTrue);
+      expect(directiveHead(['class A {}']).lines, isEmpty);
+    });
+  });
+
   group('exportUris', () {
     test('the exports that pass a name on', () {
       final lines = [
