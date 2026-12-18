@@ -1200,6 +1200,35 @@ tidy_imports:
     expect(libFile('a.dart').readAsStringSync(), unsorted);
   });
 
+  test('--suggest-rules writes the rules the project keeps with --apply', () {
+    for (final layer in ['data', 'domain']) {
+      for (var i = 0; i < 3; i++) {
+        libFile('$layer/f$i.dart')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(layer == 'data'
+              ? "import 'package:demo/domain/f$i.dart';\n"
+              : 'class F$i {}\n');
+      }
+    }
+
+    final shown = run(['--suggest-rules']);
+    expect(shown.exitCode, 0, reason: '${shown.stderr}');
+    expect(shown.stdout,
+        contains('0 imports from 3 files in /domain/ to 3 files in /data/'));
+    expect(
+        File('${temp.path}/pubspec.yaml').readAsStringSync(), 'name: demo\n');
+
+    expect(run(['--suggest-rules', '--apply']).exitCode, 0);
+    expect(
+      File('${temp.path}/pubspec.yaml').readAsStringSync(),
+      "name: demo\n\ntidy_imports:\n  forbidden_imports:\n"
+      "    - from: '/domain/'\n      to: '/data/'\n",
+    );
+    expect(run(['--suggest-rules']).stdout, contains('No rule to suggest'));
+    expect(run(['--report']).stdout,
+        contains('No import breaks a forbidden_imports rule'));
+  });
+
   group('--doctor', () {
     void lints(List<String> rules) =>
         File('${temp.path}/analysis_options.yaml').writeAsStringSync(

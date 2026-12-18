@@ -5,6 +5,14 @@
 * `--mcp` sends `instructions` in its `initialize` answer: when to call each
   tool instead of grep, find or mv, so an agent with the server and no
   `AGENTS.md` block knows when to reach for it (#399)
+* `--suggest-rules` proposes the `forbidden_imports` rules the project
+  already keeps (#310): each pair of layers (folders named `data`, `domain`,
+  `presentation`, `application`, `infrastructure`, `ui` or `bloc`) with 3
+  files under `lib/` or more each and no import from one to the other, tests
+  included, with the count it rests on, and the YAML that adds them.
+  `--features` adds pairs of features at `--feature-depth`, `--apply` writes
+  them into the config's list as `--doctor --apply` writes its keys, and
+  `--format=json` lists them in `rules`
 
 ### Fixes
 

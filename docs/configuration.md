@@ -60,10 +60,10 @@ you type still win over both.
 | — | `include_files` | `[]` | Regexes on the project-relative path: Dart files outside the [directories scanned](getting-started.md#directories-scanned) to sort and report too |
 | — | `ignored_files` | `[]` | Regexes on the project-relative path: files never sorted nor reported |
 | — | `report_roots` | `[]` | [Extra entry points](import-graph.md#what-counts-as-an-entry-point) for `--report` |
-| `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report`, `--map` and `--place` |
+| `--feature-depth=<n>` | `feature_depth` | `1` | [Folders that make a feature](import-graph.md#coupling-between-features) in `--report`, `--map`, `--place` and `--suggest-rules` |
 | — | `shared_folder` | none | Where `--report` suggests moving [a file several features import](import-graph.md#files-in-another-features-folder), such as `lib/core`: a folder inside a `lib/`, from the project root. `\` reads as `/`, and `.` and empty segments are dropped, so `./lib/core/` is `lib/core` |
 | — | `feature_notes` | `{}` | [One line `--map` prints under a feature](import-graph.md#a-map-of-the-project---map), by the feature's path from the project root as the map names it (`lib/features/cart`), read as `shared_folder` is. A line break in a note is a space. A note with no text, or for a feature the map does not show, is a warning, or an error under `--strict-config` |
-| — | `forbidden_imports` | `[]` | [Imports `--report` treats as findings](import-graph.md#imports-a-rule-forbids): `from` and `to` regexes on the project-relative path |
+| — | `forbidden_imports` | `[]` | [Imports `--report` treats as findings](import-graph.md#imports-a-rule-forbids): `from` and `to` regexes on the project-relative path. [`--suggest-rules`](import-graph.md#the-rules-a-project-already-keeps---suggest-rules) proposes them |
 | — | `ignored_dependencies` | `[]` | [Dependencies `--report` never flags](import-graph.md#checking-imports-against-pubspecyaml) |
 
 Run modes — these describe one invocation and have no config key. A run
@@ -72,11 +72,11 @@ with one `Error:` line, so nothing is ignored in silence:
 
 | Flag | What it does |
 |---|---|
-| `--dry-run` | Say what would change; write nothing. With `--doctor`, only beside `--apply`; with `--setup-agent`, a run without `--apply` writes nothing anyway. `--report`, `--deps`, `--where`, `--find`, `--place`, `--affected` and `--map` write nothing anyway, and refuse it |
+| `--dry-run` | Say what would change; write nothing. With `--doctor` or `--suggest-rules`, only beside `--apply`; with `--setup-agent`, a run without `--apply` writes nothing anyway. `--report`, `--deps`, `--where`, `--find`, `--place`, `--affected` and `--map` write nothing anyway, and refuse it |
 | `--exit-if-changed` | Exit 1 if anything is unsorted — or, with `--report`, on any finding; with `--doctor`, on a conflict, a fight or an `analysis_options.yaml` it cannot read; with `--setup-agent`, when the block of instructions is out of date. Writes nothing |
 | `--diff` | With `--dry-run` or `--exit-if-changed`: print a unified diff of each file that would change, `pubspec.yaml` included under `--sort-pubspec` |
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
-| `--apply` | With `--doctor`: write the keys it suggests. With `--setup-agent`: write its files. With `--dry-run` too, say what it would write |
+| `--apply` | With `--doctor`: write the keys it suggests. With `--suggest-rules`: add the rules to `forbidden_imports`. With `--setup-agent`: write its files. With `--dry-run` too, say what it would write |
 | `--report` | [Read the import graph](import-graph.md). Writes nothing |
 | `--format=<text\|mermaid\|dot\|json\|sarif\|github\|paths>` | With `--report`: the output format, `github` and `paths` aside. With `--exit-if-changed` or `--dry-run`: `github` [marks each unsorted file in the pull request](ci.md#unsorted-files-marked-in-the-pull-request). With `--affected`: `paths` prints one test per line. With any other run but `--stdin`: `json` prints [one JSON document](ci.md#json-for-scripts-and-agents) instead of the text, and `text` is the default |
 | `--stdin=<path>` | Read the file at `<path>` from stdin, write it sorted to stdout, write nothing to disk — [for format on save](editors.md#format-on-save) |
@@ -86,6 +86,8 @@ with one `Error:` line, so nothing is ignored in silence:
 | `--add-missing` | With a sort: [import the project file that declares each name `dart analyze` reports as undefined](getting-started.md#adding-the-imports-the-analyzer-finds-missing---add-missing), when exactly one does, then sort. Lists every other name with the reason. Runs `dart analyze` on the run's files, so the project has to resolve |
 | `--place <file-name>` | [The folder for a new file](getting-started.md#where-a-new-file-goes---place), from where the project keeps the files with its suffix (`_repository`, `_page`), with each feature written `*`, and how many of them it holds. Exit 1 when no folder holds 3 of them or more and two in every three. Writes nothing |
 | `--feature <folder>` | With `--place`: the full path in that feature, such as `lib/features/cart` |
+| `--suggest-rules` | [The `forbidden_imports` rules the project already keeps](import-graph.md#the-rules-a-project-already-keeps---suggest-rules): each pair of layers with no import from one to the other, with the count it rests on, and the YAML that adds them. Writes nothing without `--apply` |
+| `--features` | With `--suggest-rules`: pairs of features at `--feature-depth` too |
 | `--move <from> <to>` | [Move a Dart file or a folder](getting-started.md#moving-a-file) and rewrite every import, export and part that points at it, then sort the files it touched. With `--dry-run` (and `--diff`), write nothing |
 | `--moves <file>` | [Several moves in one run](getting-started.md#several-moves-at-once---moves), all or nothing: one `<from> <to>` pair a line (or a `--move` line `--report` prints), `#` for a comment, `-` for stdin |
 | `--deps <path>...` | [One file's neighbourhood](import-graph.md#one-file---deps): the project files and packages it imports, the files that import it, the tests that reach it and its cycle. Writes nothing |

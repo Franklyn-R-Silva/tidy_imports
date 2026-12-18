@@ -314,6 +314,9 @@ tidy_imports:
       to: /data/
 ```
 
+`--suggest-rules` writes down the ones the project already keeps: each pair of
+layers (`data`, `domain`, `presentation`, …) with no import between them, and
+`--apply` adds them to the config.
 `--report --exit-if-changed` fails CI on any finding; add
 `--since=origin/main` to fail only on the findings a pull request adds.
 → [The import graph](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md)
@@ -359,6 +362,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `-e`, `--emojis` · `--no-comments` · `--no-blank-lines` | Shape the labels and spacing |
 | `--no-separate-relative-imports` | Drop the blank line `dart format` 3.13+ writes (on by default) |
 | `--doctor` · `--apply` | Check the config against your lints · write the fixes |
+| `--suggest-rules` · `--features` · `--apply` | The `forbidden_imports` rules the project already keeps, between layers · and features · written into the config |
 | `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT, JSON or SARIF · feature size |
 | `--report --since=<git-ref>` | Only what changed since a git ref: the findings added, which alone fail `--exit-if-changed`, and those fixed |
 | `--dry-run` · `--exit-if-changed` · `--diff` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) · show the change as a diff |
@@ -410,7 +414,7 @@ Every check reads the whole project and names **every** problem before exiting
 never a stack trace. Add `--format=github` to the sort check and GitHub marks
 each unsorted file in the pull request; `--report --format=sarif` sends the
 findings to code scanning. A script or an AI agent adds `--format=json` to a
-sort, a check, `--move`, `--doctor`, `--deps`, `--where`, `--find`, `--place`, `--affected`, `--map` or `--setup-agent`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
+sort, a check, `--move`, `--doctor`, `--deps`, `--where`, `--find`, `--place`, `--affected`, `--map`, `--setup-agent` or `--suggest-rules`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
 instead of the text.
 
 ```yaml
