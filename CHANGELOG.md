@@ -15,6 +15,11 @@
   names past 5 (its folder). A `--map --write` block with one of those cut
   lists changes once: run `--map --write` again after upgrading.
 
+### Docs
+
+* The README shows its `--format=mermaid` example as an image, because pub.dev
+  does not render Mermaid and showed the diagram's source (#409)
+
 ## 3.1.0 (2026-12-10)
 
 3.0.0 gave people and AI coding agents the import graph by file; 3.1.0 gives

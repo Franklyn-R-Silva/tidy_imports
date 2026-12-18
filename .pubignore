@@ -13,8 +13,9 @@ tool/
 # The reference lives on GitHub, where the README links to it and Mermaid
 # renders. screenshots/ must stay in: pub.dev reads the images from the package.
 docs/
-# The README header loads from GitHub, and screenshots: does not list it.
+# The README header and graph load from GitHub, and screenshots: lists neither.
 screenshots/banner.png
+screenshots/import_graph.png
 # An index of those GitHub pages for AI assistants; the package already ships
 # the README, which links to the same pages.
 llms.txt
