@@ -900,6 +900,20 @@ List<String> partUris(List<String> lines) => [
           ..._directiveTargets(body),
     ];
 
+/// What [lines] says before its first declaration (#313): the lines up to the
+/// end of its last directive, which [partUris] and [exportUris] read as the
+/// whole file would, and whether it is a `part of` another file. Cheap, where
+/// reading the declarations of a file is not: it stops at the first one.
+({List<String> lines, bool isPart}) directiveHead(List<String> lines) {
+  var end = 0;
+  var isPart = false;
+  for (final (start, body) in _fileDirectives(lines)) {
+    end = start + body.length;
+    if (_isPartOf(body)) isPart = true;
+  }
+  return (lines: lines.sublist(0, end), isPart: isPart);
+}
+
 /// The URIs of the `import` directives in [lines]: the files whose names the
 /// file can use, which an `export` does not give it (#388).
 List<String> importUris(List<String> lines) => [
