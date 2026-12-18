@@ -92,6 +92,8 @@ Run modes
                                  each other. Sorts nothing.
       --apply                    With --doctor: write the keys it suggests
                                  into tidy_imports.yaml or the pubspec block.
+                                 With --suggest-rules: add the rules to its
+                                 forbidden_imports list there.
                                  With --setup-agent: write its files.
                                  With --dry-run too, say what it would write.
       --report                   Read the project's own import graph and say
@@ -126,7 +128,8 @@ Run modes
                                  instead of the text — what changed or would
                                  change, the warnings and the errors — and
                                  nothing else on stdout.
-      --feature-depth=<n>        With --report, --map or --place: how many
+      --feature-depth=<n>        With --report, --map, --place or
+                                 --suggest-rules: how many
                                  folders under lib/ make a feature (lib/src/
                                  is looked through). Default 1;
                                  lib/features/<name>/ wants 2.
@@ -161,6 +164,16 @@ Run modes
                                  every three. Writes nothing.
       --feature <folder>         With --place: the full path in that feature
                                  (lib/features/cart).
+      --suggest-rules            The forbidden_imports rules the project
+                                 already keeps: each pair of layers (folders
+                                 named data, domain, presentation,
+                                 application, infrastructure, ui or bloc)
+                                 with 3 files under lib/ or more each and no
+                                 import from one to the other, tests
+                                 included, with that count, and the YAML that
+                                 adds them. Writes nothing without --apply.
+      --features                 With --suggest-rules: pairs of features at
+                                 --feature-depth too.
       --move <from> <to>         Move the Dart file or the folder <from> to
                                  <to>, both paths from the project root, and
                                  rewrite every import, export and part that
@@ -231,7 +244,8 @@ Run modes
                                  Each tool answers with its mode's
                                  --format=json document.
       --dry-run                  Report what would change; write nothing.
-                                 With --doctor, only beside --apply.
+                                 With --doctor or --suggest-rules, only
+                                 beside --apply.
       --stdin=<path>             Read the file at <path> from stdin and write
                                  it to stdout sorted, for an editor's format
                                  on save. The path, saved or not, picks the

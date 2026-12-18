@@ -108,6 +108,58 @@ JSON Schema rejects it. A malformed pattern stops the run with an error, and an
 entry without both keys is skipped with a warning. So is one with an empty
 `from` or `to`: as a regex it matches every file.
 
+### The rules a project already keeps: `--suggest-rules`
+
+Most boundaries are kept by habit before anyone writes them down, and a habit
+breaks the first time someone in a hurry, or an agent, crosses it.
+`--suggest-rules` reads the graph and proposes the rules the project already
+keeps:
+
+```
+$ dart run tidy_imports --suggest-rules
+┏━━ Reading the import graph for the boundaries it keeps
+┃  /domain/ → /data/
+┃     0 imports from 14 files in /domain/ to 9 files in /data/
+┃  /domain/ → /presentation/
+┃     0 imports from 14 files in /domain/ to 11 files in /presentation/
+┗━━ • 2 rules the project already keeps
+
+Add to the tidy_imports: block of pubspec.yaml — or run again with --apply:
+
+tidy_imports:
+  forbidden_imports:
+    - from: '/domain/'
+      to: '/data/'
+    - from: '/domain/'
+      to: '/presentation/'
+```
+
+A layer is a folder named `data`, `domain`, `presentation`, `application`,
+`infrastructure`, `ui` or `bloc`, wherever it sits: `/domain/` is
+`lib/domain/` and every `lib/features/<name>/domain/` alike. A pair is
+suggested when no import goes from the first to the second today, and:
+
+- each holds 3 files under `lib/` or more: two small folders that never
+  import each other may only not have needed to yet;
+- they share no file, so `presentation/` and a `bloc/` inside it are no pair;
+- the config has no rule with that `from` and `to` already.
+
+The imports counted are those the rule would check, tests and tools included,
+so no suggestion is broken the day it is written: a test that imports across
+two layers keeps that pair out. `--features` adds pairs of features at
+`--feature-depth`, `^/lib/features/auth/` → `^/lib/features/cart/`, leaving
+out a folder that holds other features (the `lib/` of `main.dart`), whose
+pattern would match them all. n features make up to n² rules, so it is off by
+default.
+
+Nothing is written without `--apply`, which adds the rules at the end of the
+`forbidden_imports` list, or opens one, in `tidy_imports.yaml` or the pubspec
+block, keeping comments and line endings, as [`--doctor
+--apply`](lint-agreement.md#--doctor) does. A list in flow style
+(`forbidden_imports: []`) is not edited: the run prints the YAML to paste
+instead. `--apply --dry-run` says what it would write, and `--format=json`
+lists the rules in `rules`.
+
 ### Files in another feature's folder
 
 A widget written in `lib/features/cart/` because cart needed it first, that

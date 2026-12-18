@@ -421,6 +421,76 @@ linter:
     });
   });
 
+  group('addForbiddenImports', () {
+    const rules = [ForbiddenImport('/domain/', '/data/')];
+    const entry = "- from: '/domain/'\n";
+
+    test('opens a block with the list in a pubspec that has none', () {
+      expect(
+        addForbiddenImports('name: demo\n', rules, standalone: false),
+        "name: demo\n\ntidy_imports:\n  forbidden_imports:\n    $entry"
+        "      to: '/data/'\n",
+      );
+    });
+
+    test('opens the list after the last option, keeping its comment', () {
+      expect(
+        addForbiddenImports(
+          'tidy_imports:\n    flat: true # keep\nflutter:\n  x: 1\n',
+          rules,
+          standalone: false,
+        ),
+        'tidy_imports:\n    flat: true # keep\n    forbidden_imports:\n'
+        "      $entry        to: '/data/'\nflutter:\n  x: 1\n",
+      );
+    });
+
+    test('adds after the last entry, at the entries own indentation', () {
+      for (final item in ['  ', '    ']) {
+        final source = 'tidy_imports:\n  forbidden_imports:\n'
+            '$item- from: a\n$item  to: b\n'
+            '  # a note\n  flat: true\n';
+        expect(
+          addForbiddenImports(source, rules, standalone: false),
+          source.replaceFirst(
+            '  # a note',
+            "$item$entry$item  to: '/data/'\n  # a note",
+          ),
+          reason: 'entries indented ${item.length}',
+        );
+      }
+    });
+
+    test('keeps CRLF line endings and edits a standalone file', () {
+      expect(
+        addForbiddenImports('flat: true\r\n', rules, standalone: true),
+        "flat: true\r\nforbidden_imports:\r\n  - from: '/domain/'\r\n"
+        "    to: '/data/'\r\n",
+      );
+    });
+
+    test('will not guess at a flow list or a key with no entry', () {
+      for (final source in [
+        'tidy_imports:\n  forbidden_imports: []\n',
+        'tidy_imports:\n  forbidden_imports:\n  flat: true\n',
+        'tidy_imports: {flat: true}\n',
+      ]) {
+        expect(addForbiddenImports(source, rules, standalone: false), isNull,
+            reason: source);
+      }
+    });
+
+    test('quotes a pattern so YAML reads it back as written', () {
+      const tricky = ForbiddenImport("^/lib/it's/", r'/a\.b/');
+      final edited =
+          addForbiddenImports('name: demo\n', [tricky], standalone: false)!;
+      final rule = (loadYaml(edited) as YamlMap)['tidy_imports']
+          ['forbidden_imports'][0] as YamlMap;
+
+      expect((rule['from'], rule['to']), (tricky.from, tricky.to));
+    });
+  });
+
   group('setConfigKeys', () {
     test('opens a block at the end of a pubspec that has none', () {
       expect(

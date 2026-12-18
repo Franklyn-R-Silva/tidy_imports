@@ -25,6 +25,7 @@ import 'package:tidy_imports/src/graph_export.dart';
 import 'package:tidy_imports/src/missing.dart';
 import 'package:tidy_imports/src/pubspec_sort.dart' as pubspec_sort;
 import 'package:tidy_imports/src/setup.dart';
+import 'package:tidy_imports/src/suggest_rules.dart';
 import 'package:tidy_imports/src/sort.dart' as sort;
 import 'package:tidy_imports/src/version.dart' as version;
 
@@ -93,6 +94,8 @@ Future<void> main(List<String> args) async {
     ..addFlag('map', negatable: false)
     ..addOption('write', valueHelp: 'file')
     ..addFlag('setup-agent', negatable: false)
+    ..addFlag('suggest-rules', negatable: false)
+    ..addFlag('features', negatable: false)
     ..addFlag('mcp', negatable: false);
 
   // A typo in a flag is the same kind of mistake as a typo in a file pattern,
@@ -162,6 +165,7 @@ Future<void> main(List<String> args) async {
       if (name == 'affected') 'affected': [],
       if (name == 'map') 'map': null,
       if (name == 'map') 'features': [],
+      if (name == 'suggest-rules') 'rules': [],
       'changed': [],
       if (modes.isEmpty) ...{
         'unchanged': 0,
@@ -221,12 +225,13 @@ Future<void> main(List<String> args) async {
         'works with --exit-if-changed or --dry-run.');
     exit(1);
   }
-  // --doctor writes nothing without --apply, so a dry run of it alone did
-  // nothing and said nothing.
+  // --doctor and --suggest-rules write nothing without --apply, so a dry run
+  // of one alone did nothing and said nothing.
   final doctor = argResults['doctor'] == true;
-  if (doctor && dryRun && argResults['apply'] != true) {
-    _error('--dry-run shows what --doctor --apply would write, so with '
-        '--doctor it only works with --apply.');
+  final suggest = argResults['suggest-rules'] == true;
+  if ((doctor || suggest) && dryRun && argResults['apply'] != true) {
+    _error('--dry-run shows what --${mode.flag} --apply would write, so with '
+        '--${mode.flag} it only works with --apply.');
     exit(1);
   }
   final report = argResults['report'] == true;
@@ -521,7 +526,8 @@ Future<void> main(List<String> args) async {
         find ||
         place != null ||
         affected ||
-        map) {
+        map ||
+        suggest) {
       // A graph mode reads the project its own way (_importers), and threw
       // the sorter's walk away. A bad pattern still stops it here.
       files.compilePatterns(config.includeFiles, 'include_files entry');
@@ -623,6 +629,20 @@ Future<void> main(List<String> args) async {
       featureDepth: featureDepth,
       sharedFolder: config.sharedFolder,
       since: since,
+    ));
+  }
+
+  if (suggest) {
+    exit(_suggestRules(
+      currentPath,
+      packageName,
+      includeFiles: config.includeFiles,
+      members: members,
+      existing: config.forbiddenImports,
+      depth: featureDepth,
+      features: argResults['features'] == true,
+      apply: argResults['apply'] == true,
+      readOnly: readOnly,
     ));
   }
 
@@ -1399,6 +1419,20 @@ const _modes = <_Mode>[
     files: false,
     formats: {'text', 'json'},
     takes: {'apply', 'dry-run', 'exit-if-changed', 'write'},
+  ),
+  (
+    flag: 'suggest-rules',
+    does: 'suggests forbidden_imports rules',
+    json: 'suggest-rules',
+    files: false,
+    formats: {'text', 'json'},
+    takes: {
+      ..._configOptions,
+      'feature-depth',
+      'features',
+      'apply',
+      'dry-run',
+    },
   ),
 ];
 
@@ -3331,6 +3365,101 @@ List<String>? _lines(String currentPath, String path) {
   }
 }
 
+/// `--suggest-rules` (#310): the `forbidden_imports` rules the import graph
+/// already keeps, each with what it rests on, and the YAML that adds them;
+/// with [apply], written into the config as --doctor --apply writes its keys.
+/// Suggests between the layers of [layerNames], and with [features] between
+/// the features at [depth] too.
+int _suggestRules(
+  String currentPath,
+  String packageName, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required List<ForbiddenImport> existing,
+  required int depth,
+  required bool features,
+  required bool apply,
+  required bool readOnly,
+}) {
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  final read = _readGraph(currentPath, packageName, scanned, members);
+  if (read == null) return 1;
+  final suggested = suggestRules(read.graph,
+      existing: existing, depth: depth, features: features);
+
+  _json?['rules'] = [
+    for (final s in suggested)
+      {
+        'from': s.rule.from,
+        'to': s.rule.to,
+        'kind': s.kind,
+        'fromFiles': s.fromFiles,
+        'toFiles': s.toFiles,
+      },
+  ];
+  stdout.writeln('┏━━ Reading the import graph for the boundaries it keeps');
+  for (final s in suggested) {
+    stdout
+      ..writeln('┃  ${s.rule.from} → ${s.rule.to}')
+      ..writeln('┃     0 imports from ${_plural(s.fromFiles, 'file')} in '
+          '${s.rule.from} to ${_plural(s.toFiles, 'file')} in ${s.rule.to}');
+  }
+  if (suggested.isEmpty) {
+    stdout.writeln('┗━━ ${'✔'.green()} No rule to suggest: no two '
+        '${features ? 'layers or features' : 'layers'} with $minRuleFiles '
+        'files under lib/ each and no import from one to the other, that the '
+        'config does not forbid already. Layers are the folders named '
+        '${layerNames.join(', ')}.');
+    return 0;
+  }
+  stdout.writeln('┗━━ • ${_plural(suggested.length, 'rule')} the project '
+      'already keeps');
+
+  final rules = [for (final s in suggested) s.rule];
+  final (:target, :name, :standalone) = _configFile(currentPath);
+  // The entries alone, as the editor writes them into an empty config.
+  final snippet = addForbiddenImports('', rules, standalone: standalone)!;
+  if (!apply) {
+    final where = standalone ? name : 'the tidy_imports: block of $name';
+    stdout.writeln('\nAdd to $where — or run again with --apply:\n');
+    stdout.writeln(snippet);
+    return 0;
+  }
+  _editConfig(
+    target,
+    name,
+    what: _plural(rules.length, 'forbidden_imports rule'),
+    snippet: snippet,
+    edit: (text) => addForbiddenImports(text, rules, standalone: standalone),
+    // The options as they were, with the rules at the end of the list.
+    says: (original, edited) {
+      final before = _options(original, standalone: standalone);
+      final list = before?['forbidden_imports'];
+      final expected = {
+        ...?before,
+        'forbidden_imports': [
+          if (list is List) ...list,
+          for (final rule in rules) {'from': rule.from, 'to': rule.to},
+        ],
+      };
+      try {
+        return jsonEncode(expected) ==
+            jsonEncode(_options(edited, standalone: standalone));
+      } on JsonUnsupportedObjectError {
+        return false; // A key that is not a string: paste, never guess.
+      }
+    },
+    readOnly: readOnly,
+  );
+  return 0;
+}
+
 /// `--place` (#302): the folder for a new file named [nameArg], from where
 /// the project keeps the files that share its suffix, the last `_word` of the
 /// name. Their folders are grouped with each one's feature at [depth] written
@@ -5030,12 +5159,7 @@ int _doctor(
   final fixes = fixesOf(findings);
   var fixed = false;
   if (fixes.isNotEmpty) {
-    final standaloneFile = File('$currentPath/tidy_imports.yaml');
-    final standalone = standaloneFile.existsSync();
-    final target =
-        standalone ? standaloneFile : File('$currentPath/pubspec.yaml');
-    final name = standalone ? 'tidy_imports.yaml' : 'pubspec.yaml';
-
+    final (:target, :name, :standalone) = _configFile(currentPath);
     if (apply) {
       fixed = _applyFixes(target, name, fixes,
           standalone: standalone, readOnly: readOnly);
@@ -5056,17 +5180,55 @@ int _doctor(
   return 0;
 }
 
+/// The file --apply writes the options into: tidy_imports.yaml when there
+/// is one, else pubspec.yaml.
+({File target, String name, bool standalone}) _configFile(String currentPath) {
+  final standaloneFile = File('$currentPath/tidy_imports.yaml');
+  final standalone = standaloneFile.existsSync();
+  return (
+    target: standalone ? standaloneFile : File('$currentPath/pubspec.yaml'),
+    name: standalone ? 'tidy_imports.yaml' : 'pubspec.yaml',
+    standalone: standalone,
+  );
+}
+
 /// Writes [fixes] into [target], or says why it did not. Returns whether the
 /// file now says what [fixes] says.
-///
-/// The edit is checked before it is written: the new text is parsed back and
-/// every key must read as the value that was meant. A line editor that
-/// guessed wrong on a hand-written file must cost a snippet, never a pubspec.
 bool _applyFixes(
   File target,
   String name,
   Map<String, Object> fixes, {
   required bool standalone,
+  required bool readOnly,
+}) =>
+    _editConfig(
+      target,
+      name,
+      what: _describe(fixes),
+      snippet: _snippet(fixes, wrapped: !standalone),
+      edit: (text) => setConfigKeys(text, fixes, standalone: standalone),
+      says: (_, edited) {
+        final options = _options(edited, standalone: standalone);
+        return options != null &&
+            fixes.entries.every((entry) => options[entry.key] == entry.value);
+      },
+      readOnly: readOnly,
+    );
+
+/// Writes the [edit] of [target] — [what], for the messages — or says why it
+/// did not, and returns whether it did.
+///
+/// The edit is checked before it is written: [says] reads the original text
+/// and the new one, parsed back, and must find what was meant. A line editor
+/// that guessed wrong on a hand-written file must cost a [snippet] to paste,
+/// never a pubspec.
+bool _editConfig(
+  File target,
+  String name, {
+  required String what,
+  required String snippet,
+  required String? Function(String text) edit,
+  required bool Function(String original, String edited) says,
   required bool readOnly,
 }) {
   final String original;
@@ -5078,20 +5240,20 @@ bool _applyFixes(
     exit(1);
   }
 
-  final edited = setConfigKeys(original, fixes, standalone: standalone);
-  if (edited == null || !_says(edited, fixes, standalone: standalone)) {
+  final edited = edit(original);
+  if (edited == null || !says(original, edited)) {
     stdout.writeln('\n${'!'.yellow()} $name is laid out in a way --apply '
         'will not edit by guesswork. Add this by hand:\n');
-    stdout.writeln(_snippet(fixes, wrapped: !standalone));
+    stdout.writeln(snippet);
     _add(
         'warnings',
         '$name is laid out in a way --apply will not edit by '
-            'guesswork. Add ${_describe(fixes)} by hand.');
+            'guesswork. Add $what by hand.');
     return false;
   }
 
   if (readOnly) {
-    stdout.writeln('\n• Would write ${_describe(fixes)} to $name '
+    stdout.writeln('\n• Would write $what to $name '
         '(read-only run — nothing written)');
     _add('changed', {'path': name});
     return false;
@@ -5103,25 +5265,24 @@ bool _applyFixes(
         '${e.osError?.message ?? e.message}');
     exit(1);
   }
-  stdout.writeln('\n${'✔'.green()} Wrote ${_describe(fixes)} to $name');
+  stdout.writeln('\n${'✔'.green()} Wrote $what to $name');
   _add('changed', {'path': name});
   return true;
 }
 
-/// Whether [text] parses and its tidy_imports options include every entry of
-/// [fixes].
-bool _says(String text, Map<String, Object> fixes, {required bool standalone}) {
+/// The tidy_imports options [text] holds, or null when it does not parse or
+/// holds none.
+YamlMap? _options(String text, {required bool standalone}) {
   try {
     final document = loadYaml(text);
-    if (document is! YamlMap) return false;
+    if (document is! YamlMap) return null;
     final wrapped = document['tidy_imports'];
     final block = standalone && !(document.length == 1 && wrapped is YamlMap)
         ? document
         : wrapped;
-    return block is YamlMap &&
-        fixes.entries.every((entry) => block[entry.key] == entry.value);
+    return block is YamlMap ? block : null;
   } on Object {
-    return false;
+    return null;
   }
 }
 
