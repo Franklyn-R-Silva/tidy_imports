@@ -139,19 +139,23 @@ Run modes
                                  --relative-imports, --package-imports or else
                                  the project's own imports decide. With
                                  --find: the import <file> needs to use it.
-      --find <name>...           The project files that declare each public
-                                 top-level name (class, mixin, enum,
-                                 extension, typedef, function, variable),
-                                 with the line, the package: URI and the
-                                 files that export it; a part's under its
-                                 library. Exit 1 when one is declared
-                                 nowhere. Writes nothing.
+      --find <name>...           Where each public top-level name (class,
+                                 mixin, enum, extension, typedef, function,
+                                 variable) is declared: in the project files,
+                                 then the dart: libraries and the packages
+                                 of .dart_tool/package_config.json (dart pub
+                                 get), by the public URI to import. With the
+                                 line, the package: URI and the files that
+                                 export it; a part's under its library. Exit
+                                 1 when one is declared nowhere. Writes
+                                 nothing.
       --add-missing              With a sort: run `dart analyze` on the
-                                 files, and import the project file that
-                                 declares each undefined name, when exactly
-                                 one does; list the other names with the
-                                 reason. Needs a project that resolves
-                                 (dart pub get).
+                                 files, and import the file that declares
+                                 each undefined name, when exactly one does:
+                                 a project file, else a dart: library, else
+                                 a package of your pubspec. List the other
+                                 names with the reason. Needs a project that
+                                 resolves (dart pub get).
       --place <file-name>        The folder for a new file, from where the
                                  project keeps the files with its suffix, the
                                  last _word of the name: each feature's own

@@ -29,14 +29,15 @@ const agentInstructions = '''
 - To write an import of a project file, run
   `dart run tidy_imports --where <file> --from <the file you are editing>` and
   use the line it prints.
-- To find where a class, function or other top-level name is declared, and
-  the import that reaches it, run
+- To find where a class, function or other top-level name is declared, in the
+  project, in `dart:` or in a dependency (run `dart pub get` first), and the
+  import that reaches it, run
   `dart run tidy_imports --find <Name> --from <the file you are editing>`.
-  Do not grep for it.
+  Do not grep for it, or guess the `package:` URI.
 - When the analyzer says a name is undefined, run
   `dart run tidy_imports --add-missing <the files you changed>`. It imports
-  each name that one project file declares, and lists the rest with the
-  reason: fix those by hand.
+  each name that one project file, `dart:` library or dependency declares, and
+  lists the rest with the reason: fix those by hand.
 - Before creating a Dart file, run
   `dart run tidy_imports --place <file name> --feature <its feature folder>`
   and put it where it says. If it exits 1, the layout has no clear answer:
@@ -58,7 +59,7 @@ const agentInstructions = '''
 const mcpInstructions = '''
 tidy_imports knows this Dart project's import graph. For Dart files, use its tools instead of grep, find or mv:
 - What a file imports and what imports it: `file_deps`. Do not grep for it.
-- Where a top-level name is declared, and the import that reaches it: `find_name`, with `from` set to the file you are editing. Do not grep for it.
+- Where a top-level name is declared, in the project, dart: or a dependency, and the import that reaches it: `find_name`, with `from` set to the file you are editing. Do not grep for it, or guess a package: URI.
 - The import line for a project file: `where`, with `from`.
 - To move or rename a Dart file or folder: `move_files`, never mv or git mv. It is a dry run unless `dry_run` is false.
 - The tests a change reaches: `affected_tests` with `since` set to HEAD, or to the branch base once you have committed.
