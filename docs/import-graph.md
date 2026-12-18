@@ -299,6 +299,8 @@ Paste the output into a ` ```mermaid ` block and GitHub renders it. Edges inside
 an import cycle or [forbidden by a rule](#imports-a-rule-forbids) are red,
 unreachable files are dashed:
 
+<!-- The README shows this diagram as screenshots/import_graph.png (pub.dev does not
+     render Mermaid): re-render it with tool/import_graph.html when this block changes. -->
 ```mermaid
 flowchart LR
   subgraph f0["lib"]
