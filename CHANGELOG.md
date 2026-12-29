@@ -92,6 +92,22 @@
   new order, and each `deps` entry has a new key, `distance`, from path to
   number of steps. Which files are listed does not change, and the MCP tools
   `file_deps` and `affected_tests` follow
+* `--context <file> [--budget=<bytes>]` lists the files worth reading before
+  editing one, in order, each with its size and the reason (#311): what it
+  imports, what imports it (its own feature first), the tests that reach it,
+  and the imports and importers two steps away, generated files left out. A
+  file that does not fit in the budget left is marked `cut`, and a smaller one
+  after it can still fit. In JSON under `context`, and as the MCP tool
+  `context`
+* `--context` ends with the files that changed with it in git history (#401),
+  which imports do not show: `.arb` files, goldens, `pubspec.yaml`. A file is
+  listed when it changed in 2 of the last 200 commits of the file or more, and
+  in 30% of them, commits of more than 50 files left out and counted. A
+  binary file is marked and not counted in the budget. Outside a repository
+  or in a shallow clone (`fetch-depth: 1`) that tier is empty and one line
+  says why
+* The block `--setup-agent` writes in `AGENTS.md` names `--context`: run
+  `--setup-agent --apply` again after upgrading
 
 ### Fixes
 

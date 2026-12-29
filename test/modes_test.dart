@@ -116,6 +116,16 @@ void main() {
       ['--deps', 'lib/a.dart'],
       {...config, '--depth=2', '--format=text', '--format=json', 'lib/b.dart'},
     ),
+    'context': (
+      ['--context', 'lib/a.dart'],
+      {
+        ...config,
+        '--budget=9000',
+        '--feature-depth=2',
+        '--format=text',
+        '--format=json',
+      },
+    ),
     'where': (
       ['--where', 'lib/a.dart'],
       {

@@ -132,7 +132,7 @@ Run modes
                                  instead of the text — what changed or would
                                  change, the warnings and the errors — and
                                  nothing else on stdout.
-      --feature-depth=<n>        With --report, --map, --place or
+      --feature-depth=<n>        With --report, --map, --place, --context or
                                  --suggest-rules: how many
                                  folders under lib/ make a feature (lib/src/
                                  is looked through). Default 1;
@@ -235,6 +235,19 @@ Run modes
                                  line and the directive of each step. Paths
                                  from the project root, or package: URIs. No
                                  chain is exit 0. Writes nothing.
+      --context <file>           The files worth reading before editing <file>,
+                                 in order, each with its size and the reason:
+                                 what it imports, what imports it (its own
+                                 feature first), the tests that reach it, the
+                                 imports and importers two steps away, then
+                                 the files git history shows changing with
+                                 it, such as .arb files, goldens or
+                                 pubspec.yaml. Without generated files.
+                                 Writes nothing.
+      --budget=<bytes>           With --context: how many bytes to read at
+                                 most. A file that does not fit in what is
+                                 left is marked cut, and a smaller one after
+                                 it can still fit. Default: no limit.
       --affected <path>...       The tests that reach the changed files, paths
                                  from the project root or package: URIs,
                                  through the import graph, each with the
@@ -277,7 +290,7 @@ Run modes
                                  --exit-if-changed, exit 1 when the block is
                                  out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
-                                 --why, --where, --find, --uses,
+                                 --why, --context, --where, --find, --uses,
                                  --add-missing, --place, --map, --affected,
                                  --extract and --move as MCP tools on stdin
                                  and stdout, for an AI agent.
@@ -339,6 +352,7 @@ Examples
   dart run tidy_imports --move lib/features/auth lib/features/account
   dart run tidy_imports --moves moves.txt --dry-run --diff
   dart run tidy_imports --extract CartItem lib/features/cart/cart_item.dart
+  dart run tidy_imports --context lib/main.dart --budget=60000  # what to read
   dart run tidy_imports --affected --since=origin/main  # tests to run
   dart run tidy_imports --why lib/domain/user.dart lib/data/
   dart run tidy_imports --find UserRepository --from lib/main.dart

@@ -105,6 +105,7 @@ lib/
     doctor.dart           # --doctor: the config against analysis_options.yaml
     declarations.dart     # What a file declares at its top level, read from the text
     extract.dart          # Taking one declaration out of its file, for --extract
+    context.dart          # Which files --context lists, and in what order
     edit_distance.dart    # The closest name, for a misspelled key or path
     version.dart          # Version constant (bumped by hand, checked by CI)
 test/                     # See "Tests" below
@@ -130,6 +131,7 @@ Where a test goes depends on what you touched:
 - `test/features_test.dart` — custom tiers, config loading, pubspec sorting
 - `test/graph_test.dart` — the import graph and its exports
 - `test/extract_test.dart` — taking a declaration out of a file, for `--extract`
+- `test/context_test.dart` — the order of `--context`, and what changed with a file
 - `test/dependencies_test.dart` — the dependency audit
 - `test/doctor_test.dart` — `--doctor` and `--apply`
 - `test/diff_test.dart` — the unified diff behind `--diff`

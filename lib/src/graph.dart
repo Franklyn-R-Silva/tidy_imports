@@ -474,6 +474,44 @@ String? libraryRoot(String file, Map<String, String> packages) {
   return best;
 }
 
+/// Every file up to [steps] edges of [graph] from [start] along [next] (null:
+/// to the end), [start] left out, with its distance and the file one step
+/// nearer, the first by path when several are. The nearest first, then those
+/// in [start]'s feature at [featureDepth], when given, then by path (#402).
+Map<String, ({int distance, String via})> nearestFirst(
+  ImportGraph graph,
+  String start,
+  Iterable<String>? Function(String file) next, {
+  int? steps,
+  int? featureDepth,
+}) {
+  final feature =
+      featureDepth == null ? null : graph.featureOf(start, featureDepth);
+  bool near(String file) =>
+      feature != null && graph.featureOf(file, featureDepth!) == feature;
+  final found = <String, ({int distance, String via})>{};
+  var frontier = [start];
+  for (var step = 1;
+      frontier.isNotEmpty && (steps == null || step <= steps);
+      step++) {
+    final via = <String, String>{};
+    for (final file in frontier) {
+      for (final other in next(file) ?? const <String>[]) {
+        if (other == start || found.containsKey(other)) continue;
+        via.putIfAbsent(other, () => file);
+      }
+    }
+    frontier = via.keys.toList()..sort();
+    for (final file in [
+      ...frontier.where(near),
+      ...frontier.where((file) => !near(file)),
+    ]) {
+      found[file] = (distance: step, via: via[file]!);
+    }
+  }
+  return found;
+}
+
 /// A compiled `forbidden_imports` rule, as `ForbiddenImport.compile` returns
 /// it: the importer's pattern and the target's.
 extension ForbiddenRule on (RegExp, RegExp) {
