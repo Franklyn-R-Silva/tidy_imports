@@ -1518,6 +1518,9 @@ tidy_imports:
     File at(String relative) =>
         File('${temp.path}/$relative')..parent.createSync(recursive: true);
 
+    Object? unreachable() =>
+        (jsonDecode(out(['--report', '--format=json'])) as Map)['unreachable'];
+
     void writeProject() {
       libFile('main.dart')
           .writeAsStringSync("import 'a.dart';\nvoid main() {}\n");
@@ -1631,10 +1634,7 @@ tidy_imports:
       libFile('main_dev.dart').writeAsStringSync('void main() {}\n');
       libFile('main_production.dart').writeAsStringSync('void main() {}\n');
 
-      final text = out(['--report']);
-
-      expect(text, contains('0 findings'));
-      expect(text, isNot(contains('main_dev')));
+      expect(unreachable(), isEmpty);
     });
 
     test('spares any lib/ file that declares main()', () {
@@ -1643,10 +1643,7 @@ tidy_imports:
           .writeAsStringSync('Future<void> main() async {}\n');
       libFile('note.dart').writeAsStringSync('// void main() {}\nclass N {}\n');
 
-      final text = out(['--report']);
-
-      expect(text, isNot(contains('lib/migrate.dart')));
-      expect(text, contains('lib/note.dart'),
+      expect(unreachable(), ['lib/note.dart'],
           reason: 'a main() in a comment is not an entry point');
     });
 
@@ -1667,10 +1664,7 @@ tidy_imports:
       at('lib/src/impl.dart').writeAsStringSync('class Impl {}\n');
       at('lib/src/old.dart').writeAsStringSync('class Old {}\n');
 
-      final text = out(['--report']);
-
-      expect(text, isNot(contains('lib/testing.dart')));
-      expect(text, contains('lib/src/old.dart'));
+      expect(unreachable(), ['lib/src/old.dart']);
     });
 
     test('an app (publish_to: none) reports a dead top-level file', () {
@@ -2281,6 +2275,122 @@ tidy_imports:
         expect(result.exitCode, 1);
         expect(result.stderr, contains('invalid forbidden_imports pattern'));
         expect(result.stderr, isNot(contains('#0 ')), reason: 'no stack trace');
+      });
+    });
+
+    group('files no test reaches (#306)', () {
+      test('are listed and counted per feature, and never fail the run', () {
+        at('lib/main.dart').writeAsStringSync(
+            "import 'auth/login.dart';\nimport 'cart/cart.dart';\n"
+            'void main() {}\n');
+        at('lib/auth/login.dart')
+            .writeAsStringSync("import '../core/api.dart';\n");
+        at('lib/core/api.dart').writeAsStringSync("part 'api_part.dart';\n");
+        at('lib/core/api_part.dart').writeAsStringSync("part of 'api.dart';\n");
+        at('lib/cart/cart.dart').writeAsStringSync("part 'cart.g.dart';\n");
+        at('lib/cart/cart.g.dart').writeAsStringSync(
+            "// GENERATED CODE - DO NOT MODIFY BY HAND\npart of 'cart.dart';\n");
+        // Through a helper, and through the part of what it reaches.
+        at('test/login_test.dart')
+            .writeAsStringSync("import 'helper.dart';\nvoid main() {}\n");
+        at('test/helper.dart')
+            .writeAsStringSync("import 'package:demo/auth/login.dart';\n");
+        // A tool is not a test.
+        at('tool/x.dart').writeAsStringSync(
+            "import 'package:demo/cart/cart.dart';\nvoid main() {}\n");
+
+        final result = run(['--report', '--exit-if-changed']);
+        final text = result.stdout as String;
+
+        expect(result.exitCode, 0, reason: text);
+        expect(
+            text,
+            contains('┃  2 files no test reaches:\n'
+                '┃     lib/cart/cart.dart\n'
+                '┃     lib/main.dart\n'
+                '┃     (a file a test reaches may still be untested'));
+        expect(text, matches(RegExp(r'lib/cart .*untested   1\n')));
+        expect(text, matches(RegExp(r'lib/core .*untested   0\n')));
+        expect(out(['--map']), contains(' · 2 files no test reaches. Run'));
+
+        final cart = out(['--report', 'lib/cart/']);
+        expect(cart, contains('1 file no test reaches:'));
+        expect(out(['--report', 'lib/core/']),
+            contains('0 files no test reaches'));
+
+        File('${temp.path}/tidy_imports.yaml')
+            .writeAsStringSync('ignored_files:\n  - /lib/cart/\n');
+        final json = jsonDecode(out(['--report', '--format=json'])) as Map;
+        expect(json['untested'], ['lib/main.dart']);
+        expect(out(['--map']), contains(' · 1 file no test reaches. Run'));
+      });
+
+      test('integration_test/ and a sub-package\'s tests count', () {
+        libFile('main.dart').writeAsStringSync('void main() {}\n');
+        at('integration_test/app_test.dart').writeAsStringSync(
+            "import 'package:demo/main.dart' as app;\nvoid main() {}\n");
+        at('packages/core/pubspec.yaml').writeAsStringSync('name: core\n');
+        at('packages/core/lib/a.dart').writeAsStringSync('class A {}\n');
+        at('packages/core/lib/b.dart').writeAsStringSync('class B {}\n');
+        at('packages/core/test/a_test.dart').writeAsStringSync(
+            "import 'package:core/a.dart';\nvoid main() {}\n");
+
+        final json = jsonDecode(out(['--report', '--format=json'])) as Map;
+
+        expect(json['untested'], ['packages/core/lib/b.dart']);
+      });
+
+      test('what flutter gen-l10n writes is generated, in a sub-package too',
+          () {
+        libFile('main.dart').writeAsStringSync('void main() {}\n');
+        at('packages/core/pubspec.yaml').writeAsStringSync('name: core\n');
+        for (final package in ['', 'packages/core/']) {
+          at('${package}l10n.yaml').writeAsStringSync('');
+          for (final name in [
+            'app_localizations',
+            'app_localizations_en',
+            'helpers',
+          ]) {
+            at('${package}lib/l10n/$name.dart').writeAsStringSync('\n');
+          }
+        }
+
+        final json = jsonDecode(out(['--report', '--format=json'])) as Map;
+
+        expect(json['untested'], [
+          'lib/l10n/helpers.dart',
+          'lib/main.dart',
+          'packages/core/lib/l10n/helpers.dart',
+        ]);
+        expect(out(['--map']), contains(' · 3 files no test reaches. Run'));
+      });
+
+      test('a plugin is reached through the tests of its example/ app', () {
+        libFile('plugin.dart').writeAsStringSync('class P {}\n');
+        libFile('other.dart').writeAsStringSync('class O {}\n');
+        at('example/pubspec.yaml').writeAsStringSync('name: demo_example\n');
+        at('example/lib/main.dart').writeAsStringSync(
+            "import 'package:demo/plugin.dart';\nvoid main() {}\n");
+        at('example/lib/unused.dart').writeAsStringSync('\n');
+        at('example/integration_test/app_test.dart').writeAsStringSync(
+            "import 'package:demo_example/main.dart';\nvoid main() {}\n");
+
+        final json = jsonDecode(out(['--report', '--format=json'])) as Map;
+
+        expect(json['untested'], ['lib/other.dart']);
+      });
+
+      test('past ten, the text says how many it left out, and where', () {
+        for (var i = 10; i < 22; i++) {
+          libFile('f$i.dart').writeAsStringSync('\n');
+        }
+
+        final text = out(['--report']);
+
+        expect(text, contains('12 files no test reaches:'));
+        expect(text, contains('┃     lib/f19.dart\n'));
+        expect(text, isNot(contains('┃     lib/f20.dart\n')));
+        expect(text, contains('(+2 more — --format=json lists them all)'));
       });
     });
 
@@ -5570,6 +5680,10 @@ lib/features/wish/data/wish_repository.dart
   "unreachable": [],
   "forbidden": [],
   "misplaced": [],
+  "untested": [
+    "lib/a.dart",
+    "lib/main.dart"
+  ],
   "metrics": {
     "mostImported": [
       {
@@ -5589,7 +5703,8 @@ lib/features/wish/data/wish_repository.dart
         "files": 2,
         "afferent": 0,
         "efferent": 0,
-        "instability": null
+        "instability": null,
+        "untested": 2
       }
     ],
     "coupling": []
@@ -6482,7 +6597,7 @@ Start here (the most imported): `lib/core/api.dart` (4), `lib/features/auth/logi
 Rules (forbidden_imports, regular expressions on the path):
 - files matching `/domain/` may not import files matching `/data/`
 
-Health: 1 cycle · 2 dead files · 1 forbidden import. Run `dart run tidy_imports --report` for the details.
+Health: 1 cycle · 2 dead files · 1 forbidden import · 5 files no test reaches. Run `dart run tidy_imports --report` for the details.
 <!-- /tidy_imports:map -->
 ''';
 

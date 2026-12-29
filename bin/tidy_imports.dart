@@ -1937,7 +1937,9 @@ Future<int> _report(
     Map<String, File> scanned,
     List<String> members,
   ) {
-    final read = _readGraph(root, packageName, scanned, members);
+    final generated = <String>{};
+    final read =
+        _readGraph(root, packageName, scanned, members, generated: generated);
     if (read == null) return null;
     final (:graph, :directives, :mains, :packages) = read;
 
@@ -1965,6 +1967,10 @@ Future<int> _report(
       directives: directives,
       scope: directives.keys.where(inScope).toList(),
       cycles: cycles,
+      untested: _untested(graph, directives, packageName,
+          packages: _subPackages(root, scanned.keys, members, apps: true),
+          generated: generated,
+          ignoreMatchers: ignoreMatchers),
       found: (
         cycles: cycles.where((g) => g.any(inScope)).toList(),
         // Narrowed by the importer: the import is written in that file.
@@ -1999,7 +2005,7 @@ Future<int> _report(
 
   final now = find(currentPath, packageName, pubspec, scanned, members);
   if (now == null) return 1;
-  final (:graph, :directives, :scope, :cycles, found: report) = now;
+  final (:graph, :directives, :scope, :cycles, :untested, found: report) = now;
   final (
     cycles: groups,
     :forbidden,
@@ -2063,6 +2069,7 @@ Future<int> _report(
         dependencies: dependencies.toJson(),
         forbidden: forbidden,
         misplaced: [for (final file in misplaced) _misplacedJson(file)],
+        untested: untested,
       ));
       // A key of its own, so every other key keeps its meaning.
       if (change != null) {
@@ -2131,6 +2138,7 @@ Future<int> _report(
         dead: dead,
         dependencies: dependencies,
         misplaced: misplaced,
+        untested: untested,
         scope: scope,
         featureDepth: featureDepth,
         findings: findings,
@@ -2173,12 +2181,14 @@ typedef _Findings = ({
 });
 
 /// A project as `--report` reads it: its graph, each file's URIs, the files
-/// in scope, every cycle, and what it finds.
+/// in scope, every cycle, the library files no test reaches, in scope or not,
+/// and what it finds.
 typedef _Read = ({
   ImportGraph graph,
   Map<String, List<String>> directives,
   List<String> scope,
   List<List<String>> cycles,
+  List<String> untested,
   _Findings found,
 });
 
@@ -2399,6 +2409,39 @@ Set<String> _roots(
   return roots;
 }
 
+/// The files under a `lib/` of [graph] that no file under a `test/` or an
+/// `integration_test/` reaches, at any depth (#306), by path: the reverse of
+/// `--affected`. Reached is not tested, so the list is a lower bound.
+///
+/// [packages] is every sub-package, an `example/` app's included: a plugin's
+/// integration tests live there and reach the plugin through the app, which
+/// [graph] cannot resolve. Left out: [generated] files, the registrant, whose
+/// header is its own, and what [ignoreMatchers] match.
+List<String> _untested(
+  ImportGraph graph,
+  Map<String, List<String>> directives,
+  String packageName, {
+  required Map<String, String> packages,
+  required Set<String> generated,
+  required List<RegExp> ignoreMatchers,
+}) {
+  final whole = packages.keys.every(graph.packages.containsKey)
+      ? graph
+      : ImportGraph.build(directives, packageName, packages: packages);
+  final testFolders = _testFolders(whole.packages.keys);
+  final reached = whole.reachable(
+      directives.keys.where((path) => testFolders.any(path.startsWith)));
+  return [
+    for (final path in directives.keys.toList()..sort())
+      if (graph.isLibraryFile(path) &&
+          !reached.contains(path) &&
+          !generated.contains(path) &&
+          '/$path' != _registrant &&
+          !ignoreMatchers.any((m) => m.hasMatch('/$path')))
+        path,
+  ];
+}
+
 /// A file `--report` finds in another feature's folder (#139): [rule] is
 /// `elsewhere` or `shared`, [features] the last folder of each feature whose
 /// files import it, those that compose other features aside, and
@@ -2580,6 +2623,7 @@ void _printReport(
   required List<String> dead,
   required DependencyAudit dependencies,
   required List<_Misplaced> misplaced,
+  required List<String> untested,
   required List<String> scope,
   required int featureDepth,
   required int findings,
@@ -2683,7 +2727,7 @@ void _printReport(
     }
   }
 
-  _printMetrics(graph, scope: scope, depth: featureDepth);
+  _printMetrics(graph, scope: scope, untested: untested, depth: featureDepth);
 
   // An unused or a test-only dependency is said, but it is a warning: it
   // never fails --exit-if-changed — a font or a plugin is used without an
@@ -2700,9 +2744,10 @@ void _printReport(
 void _printMetrics(
   ImportGraph graph, {
   required List<String> scope,
+  required List<String> untested,
   required int depth,
 }) {
-  const top = 5;
+  const top = 5, shownUntested = 10;
   final inScope = scope.toSet();
 
   void list(String title, Map<String, int> counts) {
@@ -2718,6 +2763,22 @@ void _printMetrics(
   list('Most imported:', graph.fanIn());
   list('Imports the most:', graph.fanOut());
 
+  final missed = untested.where(inScope.contains).toList();
+  if (missed.isEmpty) {
+    stdout.writeln('┃  ${'✔'.green()} 0 files no test reaches');
+  } else {
+    stdout.writeln('┃  ${_plural(missed.length, 'file')} no test reaches:');
+    for (final path in missed.take(shownUntested)) {
+      stdout.writeln('┃     $path');
+    }
+    if (missed.length > shownUntested) {
+      stdout.writeln('┃     (+${missed.length - shownUntested} more — '
+          '--format=json lists them all)');
+    }
+    stdout.writeln('┃     (a file a test reaches may still be untested — '
+        'dart test --coverage measures coverage)');
+  }
+
   final features = graph.features(depth);
   if (features.length > 1) {
     // A large app has dozens of features; the ones that matter here are the
@@ -2732,15 +2793,18 @@ void _printMetrics(
             .toList()
           ..sort((a, b) => a.name.compareTo(b.name)));
     final width = shown.map((f) => f.name.length).reduce(max);
+    final untestedIn = countByFeature(graph, untested, depth);
     stdout.writeln('┃  Features at feature_depth $depth — files, imports in '
-        'and out, instability:');
+        'and out, instability, files no test reaches:');
     for (final feature in shown) {
       final instability = feature.instability?.toStringAsFixed(2) ?? '—';
       stdout.writeln('┃     ${feature.name.padRight(width)}  '
           '${'${feature.files}'.padLeft(4)} '
           '${feature.files == 1 ? 'file ' : 'files'}  '
           'in ${'${feature.afferent}'.padLeft(3)}  '
-          'out ${'${feature.efferent}'.padLeft(3)}  I $instability');
+          'out ${'${feature.efferent}'.padLeft(3)}  '
+          'I ${instability.padRight(4)}  '
+          'untested ${'${untestedIn[feature.name] ?? 0}'.padLeft(3)}');
     }
     if (shown.length < features.length) {
       stdout.writeln('┃     (+${features.length - shown.length} less coupled '
@@ -2785,7 +2849,8 @@ void _printMetrics(
 /// [apps] is what [_subPackages] takes. [declarations], when given, gets what
 /// each file declares at its top level, read in the same pass (#296); with
 /// [libOnly], only the files under a `lib/` that no generator wrote, the ones
-/// `--map` names (#303, #392).
+/// `--map` names (#303, #392). [generated], when given, gets the files a
+/// generator wrote, `flutter gen-l10n` included.
 ({
   ImportGraph graph,
   Map<String, List<String>> directives,
@@ -2799,10 +2864,13 @@ void _printMetrics(
   bool apps = false,
   Map<String, ({List<Declaration> declarations, bool isPart})>? declarations,
   bool libOnly = false,
+  Set<String>? generated,
 }) {
   final directives = <String, List<String>>{};
   final mains = <String>{};
   final unreadable = <String>[];
+  final packageNames = <String, String?>{};
+  final l10nFiles = <String, String?>{};
   for (final entry in scanned.entries) {
     final path = _relative(currentPath, entry.key);
     final List<String> lines;
@@ -2818,11 +2886,19 @@ void _printMetrics(
     }
     directives[path] = sort.directiveUris(lines);
     if (sort.declaresMain(lines)) mains.add(path);
+    final isGenerated = sort.isGenerated(lines);
+    if (generated != null) {
+      final file = '$currentPath/$path';
+      final owner =
+          _owningPackage(currentPath, file, packageName, packageNames);
+      if (isGenerated || _fromGenL10n(owner.root, file, l10nFiles)) {
+        generated.add(path);
+      }
+    }
     // A generated file's public names are the generator's plumbing, such as
     // freezed's `XPatterns` (#392).
     if (!libOnly ||
-        (path.startsWith('lib/') || path.contains('/lib/')) &&
-            !sort.isGenerated(lines)) {
+        (path.startsWith('lib/') || path.contains('/lib/')) && !isGenerated) {
       declarations?[path] = topLevelDeclarations(lines);
     }
   }
@@ -3828,8 +3904,9 @@ int _map(
     return 1;
   }
   final declared = <String, ({List<Declaration> declarations, bool isPart})>{};
+  final generated = <String>{};
   final read = _readGraph(currentPath, packageName, scanned, members,
-      declarations: declared, libOnly: true);
+      declarations: declared, libOnly: true, generated: generated);
   if (read == null) return 1;
   final (:graph, :directives, :mains, :packages) = read;
 
@@ -3851,6 +3928,9 @@ int _map(
     '': packageName,
     ..._subPackages(currentPath, scanned.keys, members, apps: true),
   };
+  final untested = _untested(graph, directives, packageName,
+          packages: named, generated: generated, ignoreMatchers: ignoreMatchers)
+      .length;
   final fixtures = _testFolders(named.keys);
   final ownPackages = named.entries
       .where((package) => !fixtures.any('${package.key}/'.startsWith))
@@ -3946,7 +4026,8 @@ int _map(
     ],
     '',
     'Health: ${_plural(cycles, 'cycle')} · ${_plural(dead, 'dead file')} · '
-        '${_plural(forbidden, 'forbidden import')}. Run '
+        '${_plural(forbidden, 'forbidden import')} · '
+        '${_plural(untested, 'file')} no test reaches. Run '
         '`dart run tidy_imports --report` for the details.',
     _mapEnd,
   ].join('\n');
@@ -5861,7 +5942,8 @@ final _tools = <String, _Tool>{
     description: 'Read the project\'s import graph: import cycles, imports a '
         'forbidden_imports rule forbids, files no entry point reaches, '
         'dependencies nothing imports or only tests import, the most imported '
-        'files and how the features couple. Writes nothing. Returns the JSON '
+        'files, how the features couple, and under "untested" the files in '
+        'lib/ no test reaches. Writes nothing. Returns the JSON '
         'document of --report. Given "since", its "since" key holds what a '
         'change did: the findings "new" since that git ref, and "fixed".',
     properties: {
@@ -6031,8 +6113,9 @@ final _tools = <String, _Tool>{
         'points, features with what each imports, its main public names and '
         'its note from the config, the most imported files, '
         'the forbidden_imports rules and the count of import cycles, dead '
-        'files and forbidden imports. Read it before working on an unfamiliar '
-        'project. Writes nothing. Returns the JSON document of --map, the '
+        'files, forbidden imports and files no test reaches. Read it before '
+        'working on an unfamiliar project. Writes nothing. Returns the JSON '
+        'document of --map, the '
         'Markdown under "map" and each feature\'s names and note under '
         '"features".',
     properties: {'feature_depth': _featureDepthSchema},

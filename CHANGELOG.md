@@ -28,6 +28,14 @@
   `--features` adds pairs of features at `--feature-depth`, `--apply` writes
   them into the config's list as `--doctor --apply` writes its keys, and
   `--format=json` lists them in `rules`
+* `--report` lists the files under `lib/` that no file under a `test/` or
+  `integration_test/` reaches, at any depth, and counts them per feature
+  (#306). It is information and never fails `--exit-if-changed`: a file a test
+  reaches may still be untested, so use `dart test --coverage` for coverage.
+  Generated files and `ignored_files` are not listed. The JSON gains
+  `untested`, a list, and an `untested` count in each of `metrics.features`.
+  `--map`'s Health line gains the count, so a `--map --write` block changes
+  once: run `--map --write` again after upgrading
 
 ### Fixes
 

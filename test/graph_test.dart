@@ -316,6 +316,19 @@ void main() {
     });
   });
 
+  test('reachable walks to any depth, and holds where it started', () {
+    final graph = ImportGraph.build({
+      'test/a_test.dart': ['package:app/a.dart'],
+      'lib/a.dart': ['b.dart'],
+      'lib/b.dart': ['a.dart'],
+      'lib/c.dart': ['a.dart'],
+    }, 'app');
+
+    expect(graph.reachable(['test/a_test.dart']),
+        {'test/a_test.dart', 'lib/a.dart', 'lib/b.dart'});
+    expect(graph.reachable(const []), isEmpty);
+  });
+
   group('a graph built by hand', () {
     test('treats a target that is not a node as a leaf', () {
       const graph = ImportGraph({
@@ -1235,10 +1248,16 @@ void main() {
         files: ['lib/b/z.dart'],
         cycles: const [],
         unreachable: ['lib/dead.dart'],
+        untested: ['lib/b/z.dart', 'lib/b/y.dart'],
       );
 
       expect(report['files'] as List, hasLength(1));
       expect(report['unreachable'], isEmpty);
+      expect(report['untested'], ['lib/b/z.dart']);
+      // A feature's count is of the whole feature, as its other numbers are.
+      final features = (report['metrics'] as Map)['features'] as List;
+      expect({for (final f in features) f['name']: f['untested']},
+          {'lib': 0, 'lib/a': 0, 'lib/b': 2});
     });
 
     test('SARIF carries a result per finding, each on a rule (#78)', () {

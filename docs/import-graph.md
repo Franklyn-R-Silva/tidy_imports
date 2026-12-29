@@ -26,20 +26,24 @@ dart run tidy_imports --report --feature-depth=2
 ┃     4  lib/core/theme.dart
 ┃     3  lib/core/api_client.dart
 ┃     2  lib/core/session.dart
+┃     2  lib/features/cart/cart_page.dart
 ┃     2  lib/features/home/home_page.dart
-┃     1  lib/features/auth/login_page.dart
 ┃  Imports the most:
 ┃     3  lib/features/cart/cart_page.dart
 ┃     3  lib/features/home/home_page.dart
 ┃     2  lib/features/auth/login_page.dart
 ┃     2  lib/main.dart
 ┃     1  lib/core/api_client.dart
-┃  Features at feature_depth 2 — files, imports in and out, instability:
-┃     lib                   1 file   in   0  out   2  I 1.00
-┃     lib/core              3 files  in   7  out   0  I 0.00
-┃     lib/features/auth     1 file   in   1  out   2  I 0.67
-┃     lib/features/cart     1 file   in   1  out   3  I 0.75
-┃     lib/features/home     2 files  in   2  out   4  I 0.67
+┃  2 files no test reaches:
+┃     lib/features/home/legacy_banner.dart
+┃     lib/main.dart
+┃     (a file a test reaches may still be untested — dart test --coverage measures coverage)
+┃  Features at feature_depth 2 — files, imports in and out, instability, files no test reaches:
+┃     lib                   1 file   in   0  out   2  I 1.00  untested   1
+┃     lib/core              3 files  in   7  out   0  I 0.00  untested   0
+┃     lib/features/auth     1 file   in   1  out   2  I 0.67  untested   0
+┃     lib/features/cart     1 file   in   1  out   3  I 0.75  untested   0
+┃     lib/features/home     2 files  in   2  out   4  I 0.67  untested   1
 ┃  Strongest coupling:
 ┃     lib/features/auth → lib/core  (2 imports)
 ┃     lib/features/cart → lib/core  (2 imports)
@@ -300,6 +304,29 @@ it is only ever listed alongside a dead owner.
 project files depend on a file, and how many it depends on. The first list is
 where a change ripples furthest; the second is where a file knows too much.
 
+### Files no test reaches
+
+A file under `lib/` that no file under a `test/` or `integration_test/` gets to,
+through any chain of `import`, `export` or `part`. A change to it passes CI
+without a test running, so it is where to add one first. It is
+[`--affected`](#the-tests-a-change-reaches---affected) read the other way, and
+the test folders of every package count, an `example/` app's included. The
+text lists the first ten; `--format=json` lists them all under `untested`.
+
+It is information, never a finding: many projects rightly leave some files
+untested, so it does not fail `--exit-if-changed`, and `--since` does not
+compare it.
+
+- **Reached is not tested.** The list is a lower bound on what lacks tests, not
+  coverage: a test that imports a file may check nothing in it. For coverage,
+  use `dart test --coverage`.
+- **A file reached only through `main.dart` counts as reached.** One
+  integration test that starts the app reaches almost everything, and leaves
+  the list almost empty.
+- Generated files, those that open with the header a generator writes or that
+  `flutter gen-l10n` writes for an `l10n.yaml`, and `ignored_files` are not
+  listed.
+
 ### Coupling between features
 
 A **feature** is a folder under `lib/`, cut to `feature_depth` folders —
@@ -313,7 +340,8 @@ Ce / (Ca + Ce):
 - `1.00` — it leans on others and nothing leans on it: a leaf, free to change.
 
 A core that depends on a feature, or two features that lean on each other, is
-the coupling worth a second look. **Strongest coupling** lists the five heaviest
+the coupling worth a second look. **Untested** counts the feature's
+[files no test reaches](#files-no-test-reaches). **Strongest coupling** lists the five heaviest
 pairs, and says how many more `--format=json` lists.
 
 The common `lib/features/<name>/` layout wants `feature_depth: 2` — at the
@@ -443,10 +471,11 @@ dart run tidy_imports --report --format=json > imports.json
     "suggestedPath": "lib/features/checkout/promo_banner.dart",  // null: shared with no shared_folder, the path is taken, or outside its lib/
     "importers": ["lib/features/checkout/checkout_page.dart"]
   }],
+  "untested": ["lib/features/home/legacy_banner.dart", "lib/main.dart"],  // files no test reaches
   "metrics": {
     "mostImported":  [{ "path": "lib/core/theme.dart", "count": 4 }],
     "mostImporting": [{ "path": "lib/features/home/home_page.dart", "count": 3 }],
-    "features": [{ "name": "lib/core", "files": 3, "afferent": 7, "efferent": 0, "instability": 0.0 }],
+    "features": [{ "name": "lib/core", "files": 3, "afferent": 7, "efferent": 0, "instability": 0.0, "untested": 0 }],
     "coupling": [{ "from": "lib/features/auth", "to": "lib/core", "edges": 2 }]
   },
   "dependencies": {
@@ -506,8 +535,8 @@ What a pattern narrows, precisely:
 
 | Narrowed to the files in scope | Always the whole package |
 |---|---|
-| Dead files, dev-only imports, forbidden imports (by the importing file), most imported / imports the most, the drawn nodes, JSON `files` | Each cycle that touches the scope, listed whole — a cycle cut down to the files in scope is not a cycle any more |
-| | Feature metrics and coupling — a feature's coupling is to everything outside it |
+| Dead files, dev-only imports, forbidden imports (by the importing file), most imported / imports the most, files no test reaches, the drawn nodes, JSON `files` | Each cycle that touches the scope, listed whole — a cycle cut down to the files in scope is not a cycle any more |
+| | Feature metrics (the untested count too) and coupling — a feature's coupling is to everything outside it |
 | | Unused and test-only dependencies — they belong to the package, not to a file |
 
 ## In CI
@@ -786,7 +815,7 @@ Start here (the most imported): `lib/core/api_client.dart` (31), `lib/core/theme
 Rules (forbidden_imports, regular expressions on the path):
 - files matching `/domain/` may not import files matching `/data/`
 
-Health: 0 cycles · 1 dead file · 0 forbidden imports. Run `dart run tidy_imports --report` for the details.
+Health: 0 cycles · 1 dead file · 0 forbidden imports · 6 files no test reaches. Run `dart run tidy_imports --report` for the details.
 <!-- /tidy_imports:map -->
 ```
 
@@ -816,7 +845,8 @@ Health: 0 cycles · 1 dead file · 0 forbidden imports. Run `dart run tidy_impor
   `--report --format=json` lists.
 - **Rules**: each `forbidden_imports` rule.
 - **Health**: the counts `--report` prints with no pattern: cycles, files no
-  entry point reaches and imports a rule forbids.
+  entry point reaches, imports a rule forbids and
+  [files no test reaches](#files-no-test-reaches).
 
 Keep it in the file an agent reads first, such as `AGENTS.md` or `CLAUDE.md`:
 

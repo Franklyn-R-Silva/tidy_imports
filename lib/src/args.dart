@@ -105,9 +105,9 @@ Run modes
                                  dependencies only tests and tools import,
                                  files that live in another feature's
                                  folder (with the --move that fixes each),
-                                 the most imported files and how the
-                                 features couple. Sorts nothing, writes
-                                 nothing.
+                                 the most imported files, the files under
+                                 lib/ no test reaches and how the features
+                                 couple. Sorts nothing, writes nothing.
                                  Patterns and ignored_files narrow what is
                                  printed, never what is read.
       --format=<text|mermaid|dot|json|sarif|github|paths>
@@ -221,9 +221,9 @@ Run modes
                                  main public names and their feature_notes
                                  line from the config, the most imported
                                  files, forbidden_imports rules and how many
-                                 cycles, dead files and forbidden imports
-                                 --report finds. For people and AI agents
-                                 new to the code.
+                                 cycles, dead files, forbidden imports and
+                                 files no test reaches --report finds. For
+                                 people and AI agents new to the code.
       --write <file>             With --map: put the map between its marker
                                  lines in <file>, or at its end; - prints it.
                                  With --exit-if-changed, exit 1 instead when
