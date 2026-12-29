@@ -169,6 +169,18 @@ void main() {
         '--format=json',
       },
     ),
+    'suggest-rules': (
+      ['--suggest-rules'],
+      {
+        ...config,
+        '--feature-depth=2',
+        '--features',
+        '--apply',
+        '--dry-run',
+        '--format=text',
+        '--format=json',
+      },
+    ),
   };
   final options = {for (final (_, takes) in modes.values) ...takes};
   // A refusal of the line itself, not of what an option needs beside it.
@@ -255,6 +267,8 @@ void main() {
       '--diff': '--diff shows what --dry-run or --exit-if-changed would change',
       '--format=github': '--format=github marks the files that need sorting',
       '--doctor --dry-run': '--dry-run shows what --doctor --apply would write',
+      '--suggest-rules --dry-run':
+          '--dry-run shows what --suggest-rules --apply would write',
       '--setup-agent --write -': '--setup-agent --write names the instructions',
     };
     final results =
