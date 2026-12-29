@@ -21,9 +21,21 @@ import 'package:tidy_imports/tidy_imports.dart' as tidy;
 /// what only the binary does: writing files, honoring read-only modes, exit
 /// codes, line-ending preservation, and config discovery.
 void main() {
-  final cli = '${Directory.current.path}/bin/tidy_imports.dart';
-
+  late Directory build;
+  late String cli;
   late Directory temp;
+
+  // Compiled once: `dart run` on the source costs over a second a call, and
+  // this file makes hundreds of them.
+  setUpAll(() {
+    build = Directory.systemTemp.createTempSync('tidy_imports_cli_build_');
+    cli = '${build.path}/tidy_imports.dill';
+    final compiled = Process.runSync(Platform.resolvedExecutable,
+        ['compile', 'kernel', 'bin/tidy_imports.dart', '-o', cli]);
+    expect(compiled.exitCode, 0, reason: '${compiled.stderr}');
+  });
+
+  tearDownAll(() => build.deleteSync(recursive: true));
 
   setUp(() {
     temp = Directory.systemTemp.createTempSync('tidy_imports_cli_');
@@ -35,7 +47,7 @@ void main() {
 
   ProcessResult run([List<String> args = const []]) => Process.runSync(
         Platform.resolvedExecutable,
-        ['run', cli, ...args],
+        [cli, ...args],
         workingDirectory: temp.path,
         stdoutEncoding: utf8,
         stderrEncoding: utf8,
@@ -822,7 +834,7 @@ tidy_imports:
       for (final dir in ['packages/core', 'apps/mobile']) {
         final inside = Process.runSync(
           Platform.resolvedExecutable,
-          ['run', cli, '--dry-run'],
+          [cli, '--dry-run'],
           workingDirectory: '${temp.path}/$dir',
           stdoutEncoding: utf8,
           stderrEncoding: utf8,
@@ -2905,7 +2917,7 @@ import 'package:core/b.dart';
     // the two runs never undo each other.
     final inside = Process.runSync(
       Platform.resolvedExecutable,
-      ['run', cli, '--exit-if-changed'],
+      [cli, '--exit-if-changed'],
       workingDirectory: '${temp.path}/packages/core',
       stdoutEncoding: utf8,
       stderrEncoding: utf8,
@@ -2968,7 +2980,7 @@ void main() {}
       // Run inside the package, the way melos runs it: nothing to undo.
       final inside = Process.runSync(
         Platform.resolvedExecutable,
-        ['run', cli, '--exit-if-changed'],
+        [cli, '--exit-if-changed'],
         workingDirectory: '${temp.path}/packages/core',
         stdoutEncoding: utf8,
         stderrEncoding: utf8,
@@ -3333,7 +3345,7 @@ ignored_files:
         {Map<String, String>? environment}) async {
       final process = await Process.start(
         Platform.resolvedExecutable,
-        ['run', cli, '--mcp'],
+        [cli, '--mcp'],
         workingDirectory: temp.path,
         environment: environment,
       );
@@ -3790,7 +3802,7 @@ ignored_files:
       test('a change in a package is seen by the next call', () async {
         final process = await Process.start(
           Platform.resolvedExecutable,
-          ['run', cli, '--mcp'],
+          [cli, '--mcp'],
           workingDirectory: temp.path,
         );
         final answers = StreamIterator(process.stdout
@@ -3996,7 +4008,7 @@ ignored_files:
     ]) async {
       final process = await Process.start(
         Platform.resolvedExecutable,
-        ['run', cli, '--stdin=$path', ...args],
+        [cli, '--stdin=$path', ...args],
         workingDirectory: temp.path,
       );
       final stdout = process.stdout.expand((chunk) => chunk).toList();
@@ -5371,7 +5383,7 @@ User  typedef  lib/legacy/user.dart:1
     test('with no SDK to read, it says so and searches the rest', () {
       final result = Process.runSync(
         Platform.resolvedExecutable,
-        ['run', cli, '--find', 'Client', 'Completer', '--format=json'],
+        [cli, '--find', 'Client', 'Completer', '--format=json'],
         workingDirectory: temp.path,
         environment: {'TIDY_IMPORTS_DART_SDK': '${temp.path}/.no_sdk'},
         stdoutEncoding: utf8,
@@ -5654,7 +5666,7 @@ lib/features/wish/data/wish_repository.dart
 
       final process = await Process.start(
         Platform.resolvedExecutable,
-        ['run', cli, '--moves', '-', '--format=json'],
+        [cli, '--moves', '-', '--format=json'],
         workingDirectory: temp.path,
       );
       final stdout = process.stdout.transform(utf8.decoder).join();
@@ -5678,7 +5690,7 @@ lib/features/wish/data/wish_repository.dart
         () async {
       final process = await Process.start(
         Platform.resolvedExecutable,
-        ['run', cli, '--moves', '-'],
+        [cli, '--moves', '-'],
         workingDirectory: temp.path,
       );
       final stderr = process.stderr.transform(utf8.decoder).join();
@@ -7534,7 +7546,7 @@ $deps''');
 
     ProcessResult addMissing([List<String> args = const []]) => Process.runSync(
           Platform.resolvedExecutable,
-          ['run', cli, '--add-missing', ...args],
+          [cli, '--add-missing', ...args],
           workingDirectory: temp.path,
           environment: {'TIDY_IMPORTS_ANALYZE_REPORT': analyzed.path},
           stdoutEncoding: utf8,
@@ -7733,7 +7745,7 @@ void run() => print([Foo(), stdin]);
 
     ProcessResult addMissing() => Process.runSync(
           Platform.resolvedExecutable,
-          ['run', cli, '--add-missing', '--format=json'],
+          [cli, '--add-missing', '--format=json'],
           workingDirectory: temp.path,
           environment: {'TIDY_IMPORTS_ANALYZE_REPORT': analyzed.path},
           stdoutEncoding: utf8,
