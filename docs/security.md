@@ -12,7 +12,12 @@ vulnerability; please report it.
 1. **It stays inside the project.** It reads and writes only files under the
    directory it runs in, besides the temporary copy `--report --since` makes
    of the tree at the ref. A path argument that resolves outside it is
-   refused, and file discovery does not follow links out of it.
+   refused, and file discovery does not follow links out of it. The one
+   exception reads and never writes: `--find` and `--add-missing` read Dart
+   files of the packages `.dart_tool/package_config.json` points at (the pub
+   cache, a package by path) and of the Dart SDK, to say what they declare.
+   They list a package's `lib/` without following links, and follow an
+   `export` only to a file under one of those folders.
 2. **It writes only what it says.** Sorted Dart files, with the imports
    `--add-missing` adds; `pubspec.yaml` with `--sort-pubspec`; the
    configuration with `--doctor --apply`; files moved and the imports pointing
@@ -73,14 +78,14 @@ Who might attack, and how:
 
 | # | Boundary | What crosses it |
 |---|---|---|
-| 1 | Project files → tool | Dart sources, file and directory names, links, `pubspec.yaml`, `pubspec.lock`, `tidy_imports.yaml`, `analysis_options.yaml`, stdin. All untrusted. |
+| 1 | Project files → tool | Dart sources, file and directory names, links, `pubspec.yaml`, `pubspec.lock`, `tidy_imports.yaml`, `analysis_options.yaml`, stdin. All untrusted. For `--find` and `--add-missing`, the Dart sources of the packages in `.dart_tool/package_config.json` and of the SDK too, read as text and never run: a package's `export` is followed only to a file under the folders those two name, and a link in a package's `lib/` is not. |
 | 2 | Command line → tool | Flags and path arguments. Trusted as the user's intent, but paths are still checked against the project root. |
 | 3 | Tool → file system | Writes and renames, confined to the project, and `--report --since`'s copy of the tree at the ref, in a new temporary folder it deletes before it prints (a killed run can leave it). |
-| 4 | Tool → subprocesses | `dart fix`, only with `--remove-unused`. `dart analyze --format=json`, only with `--add-missing`, on the run's files. The tool itself, once for each `--mcp` call (boundary 8). `git`, only with `--affected --since` and `--report --since`; a ref that starts with `-` is refused. `--report --since` reads the tree at the ref with `git ls-tree` and `git cat-file --batch` and writes nothing into the repository, its index or its worktrees; of the tree it copies only regular `.dart` files and pubspecs, never a link, and skips a path with `\` or `:`, or with a folder that is empty or starts with `.` (`..` among them), so nothing is written outside its folder; a test builds such a commit with `git mktree`. Arguments are passed as a list, never through a shell. |
+| 4 | Tool → subprocesses | `dart fix`, only with `--remove-unused`. `dart analyze --format=json`, only with `--add-missing`, on the run's files. The tool itself, once for each `--mcp` call but `find_name`, which runs in the server's own process (boundary 8). `git`, only with `--affected --since` and `--report --since`; a ref that starts with `-` is refused. `--report --since` reads the tree at the ref with `git ls-tree` and `git cat-file --batch` and writes nothing into the repository, its index or its worktrees; of the tree it copies only regular `.dart` files and pubspecs, never a link, and skips a path with `\` or `:`, or with a folder that is empty or starts with `.` (`..` among them), so nothing is written outside its folder; a test builds such a commit with `git mktree`. Arguments are passed as a list, never through a shell. |
 | 5 | Tool → CI log | `--format=github` annotations and `--report --format=sarif`, read by GitHub. |
 | 6 | Repository → pub.dev | `publish.yml` on a `v*` tag of a commit on `main` whose tests pass, through an OIDC token. |
 | 7 | Third-party code → package and pipeline | Three runtime dependencies (`args`, `tint`, `yaml`), dev dependencies, GitHub Actions. |
-| 8 | MCP client → tool | `--mcp` reads JSON-RPC on stdin from an AI agent. Each call runs the tool again as a child process. Paths and patterns go after `--` or are bound with `=` (`--where=<query>`), so they are never read as flags. A string with a NUL, an argument the tool does not take, and a `dry_run` that is not a boolean are refused. `move_files` writes only when `dry_run` is `false`, and the tools that write say so with `destructiveHint`. The checks of boundaries 2 and 3 apply to every call. |
+| 8 | MCP client → tool | `--mcp` reads JSON-RPC on stdin from an AI agent. Each call runs the tool again as a child process, but `find_name`'s, which runs in the server's own process and so starts none. Paths and patterns go after `--` or are bound with `=` (`--where=<query>`), so they are never read as flags. A string with a NUL, an argument the tool does not take, and a `dry_run` that is not a boolean are refused. `move_files` writes only when `dry_run` is `false`, and the tools that write say so with `destructiveHint`. The checks of boundaries 2 and 3 apply to every call. |
 
 ### Secure design principles
 

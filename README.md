@@ -262,45 +262,12 @@ $ dart run tidy_imports --report --feature-depth=2
 ```
 
 `--format=mermaid` turns the same graph into a diagram GitHub draws in a README
-or a pull request — features boxed, cycles in red, dead files dashed:
+or a pull request — features boxed, cycles in red, dead files dashed
+([its text](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#mermaid)):
 
-```mermaid
-flowchart LR
-  subgraph f0["lib"]
-    n7["main.dart"]
-  end
-  subgraph f1["lib/core"]
-    n0["api_client.dart"]
-    n1["session.dart"]
-    n2["theme.dart"]
-  end
-  subgraph f2["lib/features/auth"]
-    n3["login_page.dart"]
-  end
-  subgraph f3["lib/features/cart"]
-    n4["cart_page.dart"]
-  end
-  subgraph f4["lib/features/home"]
-    n5["home_page.dart"]
-    n6["legacy_banner.dart"]
-  end
-  n0 --> n1
-  n1 --> n0
-  n3 --> n0
-  n3 --> n2
-  n4 --> n0
-  n4 --> n1
-  n4 --> n5
-  n5 --> n2
-  n5 --> n3
-  n5 --> n4
-  n6 --> n2
-  n7 --> n2
-  n7 --> n5
-  linkStyle 0,1,6,9 stroke:#d33,stroke-width:2px
-  classDef dead stroke-dasharray:4 4,color:#888
-  class n6 dead
-```
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/screenshots/import_graph.png" alt="The --format=mermaid diagram of the small app: features boxed, the two import cycles in red, legacy_banner.dart dashed as unreachable" width="860">
+</p>
 
 `--format=dot` feeds Graphviz, `--format=json` your own tooling, and
 `--format=sarif` GitHub code scanning.

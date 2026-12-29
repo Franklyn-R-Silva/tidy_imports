@@ -2,6 +2,21 @@
 
 ### Features
 
+* `--find` and `--add-missing` look in the `dart:` libraries and in the
+  packages of `.dart_tool/package_config.json` too, and answer with the public
+  URI to import, never a file under `src/` (#313). `--find Client --from
+  lib/a.dart` gives `import 'package:http/http.dart';`, the project's
+  answers first, then `dart:`, the packages your pubspec lists, and the
+  transitive ones, marked `not in your pubspec`. `--add-missing` adds a name
+  only one `dart:` library or one package of your pubspec declares, after the
+  project's own files. It reads files outside the project, only to read, and
+  starts no process and uses no network: run `dart pub get` first, or it
+  warns and searches the project and the SDK. The MCP tool `find_name` now
+  runs in the server's own process and keeps what it read until a file
+  changes. In the JSON document, each `find` entry has a new key, `source`
+  (`project`, `sdk`, `dependency` or `transitive`), and the error for a name
+  declared nowhere says that no project file, `dart:` library or dependency
+  declares it, as does the reason `--add-missing` gives for such a name
 * `--mcp` sends `instructions` in its `initialize` answer: when to call each
   tool instead of grep, find or mv, so an agent with the server and no
   `AGENTS.md` block knows when to reach for it (#399)
@@ -22,6 +37,11 @@
   Start here past 10 files (`--report --format=json`) and a feature's main
   names past 5 (its folder). A `--map --write` block with one of those cut
   lists changes once: run `--map --write` again after upgrading.
+
+### Docs
+
+* The README shows its `--format=mermaid` example as an image, because pub.dev
+  does not render Mermaid and showed the diagram's source (#409)
 
 ## 3.1.0 (2026-12-10)
 

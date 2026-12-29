@@ -76,14 +76,15 @@ Paste it into the instructions file, under its own heading, or let
 - To write an import of a project file, run
   `dart run tidy_imports --where <file> --from <the file you are editing>` and
   use the line it prints.
-- To find where a class, function or other top-level name is declared, and
-  the import that reaches it, run
+- To find where a class, function or other top-level name is declared, in the
+  project, in `dart:` or in a dependency (run `dart pub get` first), and the
+  import that reaches it, run
   `dart run tidy_imports --find <Name> --from <the file you are editing>`.
-  Do not grep for it.
+  Do not grep for it, or guess the `package:` URI.
 - When the analyzer says a name is undefined, run
   `dart run tidy_imports --add-missing <the files you changed>`. It imports
-  each name that one project file declares, and lists the rest with the
-  reason: fix those by hand.
+  each name that one project file, `dart:` library or dependency declares, and
+  lists the rest with the reason: fix those by hand.
 - Before creating a Dart file, run
   `dart run tidy_imports --place <file name> --feature <its feature folder>`
   and put it where it says. If it exits 1, the layout has no clear answer:
@@ -187,8 +188,8 @@ files a person writes: see [format on save](editors.md#format-on-save).
 | [`--deps <file>`](import-graph.md#one-file---deps) | What the file imports, what imports it, the tests that reach it, its cycle. `--depth=all` goes to the end | It reads the resolved graph, so relative imports, workspace members and `part`s count. It cannot see a file loaded by reflection or by code generation |
 | [`--affected <path>...`](import-graph.md#the-tests-a-change-reaches---affected) | The tests that reach the changed files, each with the reason. `--since=<git-ref>` reads the changed files from git, `--format=paths` prints one test a line | It walks the same graph as `--deps`. A file that is not Dart, such as `pubspec.yaml`, selects every test of its package. It cannot see a test that reaches a file by reflection or by code generation |
 | [`--where <uri-or-path>`](getting-started.md#finding-a-file-and-the-import-that-reaches-it) | The file a `package:` URI names, or a path's `package:` URI. With `--from <file>`, the import line that file needs, in the form the project writes | Always. It resolves URIs the way `--move` rewrites them, workspace members included |
-| [`--find <name>...`](getting-started.md#finding-where-a-name-is-declared---find) | The file that declares each public top-level name, with its kind and line, the files that export it, and with `--from <file>` the import line that file needs | It reads the text, not the types: it finds where `User` is declared, never which `User` a line of code means, and all of them when several files declare one. A part's names are its library's. It does not read members of a class or names from pub packages |
-| [`--add-missing [<files>]`](getting-started.md#adding-the-imports-the-analyzer-finds-missing---add-missing) | Runs `dart analyze`, imports the project file that declares each undefined name, and sorts. Lists each name it did not add, with the reason and the candidates | The analyzer says what is missing, so it never adds an import to a file that compiles. It adds one only when exactly one project file declares the name; a name several files declare, a package's name or an extension member is left to the agent. The project has to resolve (`dart pub get`) |
+| [`--find <name>...`](getting-started.md#finding-where-a-name-is-declared---find) | Where each public top-level name is declared, in the project, `dart:` or a dependency, with its kind and line, the public URI to import, and with `--from <file>` the import line that file needs | It reads the text, not the types: it finds where `User` is declared, never which `User` a line of code means, and all of them when several files declare one. A part's names are its library's. It does not read members of a class. Dependencies need `dart pub get`, and only their public libraries are read, never `src/` |
+| [`--add-missing [<files>]`](getting-started.md#adding-the-imports-the-analyzer-finds-missing---add-missing) | Runs `dart analyze`, imports the file that declares each undefined name, and sorts. Lists each name it did not add, with the reason and the candidates | The analyzer says what is missing, so it never adds an import to a file that compiles. It adds one only when exactly one project file declares the name, else exactly one `dart:` library, else exactly one package of your pubspec; a name several declare, one only a transitive package declares or an extension member is left to the agent. The project has to resolve (`dart pub get`) |
 | [`--place <file-name>`](getting-started.md#where-a-new-file-goes---place) | The folder for a new file, from where the project keeps the files with its suffix (`_repository`, `_page`), and how many of them are there. `--feature <folder>` gives the full path | Only as far as its count: it is the project's habit, not a rule. It answers only when one folder holds 3 of those files or more and two in every three, and exits 1 otherwise. `lib/features/<name>/` needs `feature_depth: 2` |
 | [`--report`](import-graph.md) | Import cycles, imports a `forbidden_imports` rule forbids, files no entry point reaches, dependencies nothing imports. [`--since=<git-ref>`](import-graph.md#what-a-change-adds---since) says only what a change added and fixed | Cycles and forbidden imports: always. Files no entry point reaches: read them before deleting, since build_runner, reflection and dynamic loading are invisible to it, see [what counts as an entry point](import-graph.md#what-counts-as-an-entry-point). A dependency nothing imports may be a font, a code generator or a plugin used without an import |
 | [`--map`](import-graph.md#a-map-of-the-project---map) | A short Markdown map of the project, with the main public names of each feature and the line `feature_notes` in the config gives it. `--write AGENTS.md` keeps it between two marker lines in that file | Always. Its Health line counts cycles, dead files and forbidden imports; `--report` has the details |
