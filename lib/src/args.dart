@@ -246,7 +246,8 @@ Run modes
                                  --map, --affected and --move as MCP
                                  tools on stdin and stdout, for an AI agent.
                                  Each tool answers with its mode's
-                                 --format=json document.
+                                 --format=json document. The --map Markdown
+                                 is a resource too, tidy-imports://map.
       --dry-run                  Report what would change; write nothing.
                                  With --doctor or --suggest-rules, only
                                  beside --apply.

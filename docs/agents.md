@@ -142,6 +142,22 @@ The `mcpServers` form, and what each tool runs, are in
 Claude Code's `.mcp.json`; Cursor's `.cursor/mcp.json` and VS Code's file are
 yours to add.
 
+### Attach the project map
+
+The server also offers the [project map](import-graph.md#a-map-of-the-project---map)
+as an MCP resource, `tidy-imports://map`, which you attach without waiting for
+the agent to call `project_map`:
+
+- **Claude Code**: type `@` and pick it from the list, or write
+  `@tidy_imports:tidy-imports://map` in the prompt. The part before the first
+  `:` is the server's name in your config. With `claude -p` the mention stays
+  plain text.
+- **VS Code**: **Add Context** > **MCP Resources** in the chat, or
+  **MCP: Browse Resources** in the Command Palette to open it.
+
+Another client attaches it its own way, if it supports resources. The map is
+made again on each read, so attach it again after a large change.
+
 ## Sort every file the agent writes
 
 A hook runs a command after each tool call, so the agent never has to

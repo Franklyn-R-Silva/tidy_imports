@@ -358,6 +358,16 @@ that asks for 2025-03-26, which requires JSON-RPC batches, is answered with
 is an `Invalid request` error. Protocol messages are the whole
 of stdout; what the modes say on stderr goes to stderr.
 
+The server also lists one MCP resource, `tidy-imports://map`: the Markdown
+`--map` prints, as `text/markdown`. A resource is a document the client
+attaches to the conversation, so the agent gets the map without calling
+`project_map`. Each read runs `--map` again, so the map is never stale. An
+unknown URI is a JSON-RPC error (`-32002`), and so is a map that cannot be
+made (`-32603`, with the reason). A configuration warning goes to stderr only;
+`project_map` also has it under `warnings`. The server takes no subscription and sends
+no `listChanged`. [Attach the map](agents.md#attach-the-project-map) says how
+in Claude Code and VS Code.
+
 A tool call costs what its command costs, because it runs that command.
 Nothing is kept between calls, so a repeated call takes as long as the first,
 and every read-only tool reads every Dart file again: its time grows with the

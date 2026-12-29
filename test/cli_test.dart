@@ -3417,7 +3417,7 @@ ignored_files:
 
       final info = init['result'] as Map;
       expect(info['protocolVersion'], '2025-06-18');
-      expect(info['capabilities'], {'tools': {}});
+      expect(info['capabilities'], {'tools': {}, 'resources': {}});
       expect((info['serverInfo'] as Map)['name'], 'tidy_imports');
 
       final tools = {
@@ -3537,7 +3537,7 @@ ignored_files:
       final deep = '${'[' * 200000}${']' * 200000}';
       final answers = await session([
         'not json',
-        {'jsonrpc': '2.0', 'id': 1, 'method': 'resources/list'},
+        {'jsonrpc': '2.0', 'id': 1, 'method': 'prompts/list'},
         call(2, 'no_such_tool', {}),
         call(3, 'file_deps', {'paths': 'lib/z.dart'}),
         // After `--`: a pattern that matches nothing, never the flag.
@@ -3882,6 +3882,63 @@ ignored_files:
       expect((wrong['result'] as Map)['isError'], true);
       expect(((wrong['result'] as Map)['content'] as List).single['text'],
           '"feature_depth" must be a whole number.');
+    });
+
+    group('the map as a resource (#308)', () {
+      Map<String, Object?> read(int id, Object? uri) => {
+            'jsonrpc': '2.0',
+            'id': id,
+            'method': 'resources/read',
+            'params': {'uri': uri},
+          };
+
+      test('is listed, and read as the Markdown --map prints', () async {
+        final [list, map, templates] = await session([
+          {'jsonrpc': '2.0', 'id': 1, 'method': 'resources/list'},
+          read(2, 'tidy-imports://map'),
+          {'jsonrpc': '2.0', 'id': 3, 'method': 'resources/templates/list'},
+        ]);
+
+        final resource = ((list['result'] as Map)['resources'] as List).single;
+        expect(resource['uri'], 'tidy-imports://map');
+        // A client that checks the URI drops one that does not parse.
+        expect(Uri.parse(resource['uri'] as String).scheme, 'tidy-imports');
+        expect(resource['name'], 'map');
+        expect(resource['mimeType'], 'text/markdown');
+        final contents = ((map['result'] as Map)['contents'] as List).single;
+        expect(contents, {
+          'uri': 'tidy-imports://map',
+          'mimeType': 'text/markdown',
+          'text': (run(['--map']).stdout as String).trim(),
+        });
+        expect(contents['text'], contains('Packages: `demo` at `.`'));
+        expect(templates['result'], {'resourceTemplates': isEmpty});
+      });
+
+      test('an unknown URI is an error, and the server goes on', () async {
+        final answers = await session([
+          read(1, 'tidy-imports://nope'),
+          read(2, 7),
+          {'jsonrpc': '2.0', 'id': 3, 'method': 'ping'},
+        ]);
+
+        expect(answers[0]['error'], {
+          'code': -32002,
+          'message': 'Unknown resource: tidy-imports://nope.',
+        });
+        expect((answers[1]['error'] as Map)['code'], -32602);
+        expect(answers[2]['result'], isEmpty);
+      });
+
+      test('a map that cannot be made is an error with the reason', () async {
+        File('${temp.path}/pubspec.yaml').deleteSync();
+
+        final [map] = await session([read(1, 'tidy-imports://map')]);
+
+        final error = map['error'] as Map;
+        expect(error['code'], -32603);
+        expect(error['message'], startsWith('pubspec.yaml not found in'));
+      });
     });
 
     test('--mcp takes no other option', () {

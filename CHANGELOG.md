@@ -20,6 +20,9 @@
 * `--mcp` sends `instructions` in its `initialize` answer: when to call each
   tool instead of grep, find or mv, so an agent with the server and no
   `AGENTS.md` block knows when to reach for it (#399)
+* `--mcp` serves the project map as an MCP resource, `tidy-imports://map`: the
+  Markdown `--map` prints, made fresh on each read, so a client can attach it
+  without the model calling `project_map` (#308)
 * `--suggest-rules` proposes the `forbidden_imports` rules the project
   already keeps (#310): each pair of layers (folders named `data`, `domain`,
   `presentation`, `application`, `infrastructure`, `ui` or `bloc`) with 3

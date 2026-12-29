@@ -6302,9 +6302,10 @@ String _noNul(String key, String value) => value.contains('\u0000')
     : value;
 
 /// `--mcp`: an MCP server on stdin and stdout, JSON-RPC 2.0 with one message
-/// per line (#142). It answers `initialize`, `ping`, `tools/list` and
-/// `tools/call`, ignores notifications, and answers any other method with an
-/// error. Only protocol messages go to stdout; the modes' stderr goes to
+/// per line (#142). It answers `initialize`, `ping`, `tools/list`,
+/// `tools/call`, `resources/list`, `resources/templates/list` (none) and
+/// `resources/read`, ignores notifications, and answers any other method with
+/// an error. Only protocol messages go to stdout; the modes' stderr goes to
 /// stderr. Returns when stdin closes.
 Future<void> _mcp() async {
   // Bytes, so the protocol is UTF-8 whatever the console's code page is.
@@ -6362,7 +6363,10 @@ Future<void> _mcp() async {
             ].contains(params['protocolVersion'])
                 ? params['protocolVersion']
                 : '2025-11-25',
-            'capabilities': {'tools': <String, Object>{}},
+            'capabilities': {
+              'tools': <String, Object>{},
+              'resources': <String, Object>{},
+            },
             'serverInfo': {
               'name': version.packageName,
               'version': version.packageVersion,
@@ -6398,10 +6402,19 @@ Future<void> _mcp() async {
             }
             _scratch = null;
           }),
+        'resources/list' => {
+            'resources': [_mapResource],
+          },
+        // Part of the capability: a client may list both.
+        'resources/templates/list' => {'resourceTemplates': <Object>[]},
+        'resources/read' => await _readResource(params),
         _ => null,
       };
     } on FormatException catch (e) {
       send(id, 'error', {'code': -32602, 'message': e.message});
+      continue;
+    } on _ResourceError catch (e) {
+      send(id, 'error', {'code': e.code, 'message': e.message});
       continue;
     }
     if (result == null) {
@@ -6413,6 +6426,62 @@ Future<void> _mcp() async {
       send(id, 'result', result);
     }
   }
+}
+
+/// The one resource of `--mcp` (#308): the Markdown of `--map`, for a client
+/// to attach without the model calling `project_map`.
+/// A URI scheme cannot hold the package name's `_`.
+const _mapResource = {
+  'uri': 'tidy-imports://map',
+  'name': 'map',
+  'title': 'Project map',
+  'description': 'A short Markdown map of the project: its packages, entry '
+      'points, features, most imported files, import rules and health.',
+  'mimeType': 'text/markdown',
+};
+
+/// Why `resources/read` has no contents to give, with its JSON-RPC [code].
+class _ResourceError implements Exception {
+  _ResourceError(this.code, this.message);
+
+  final int code;
+  final String message;
+}
+
+/// The contents of the resource [params] names, from a fresh `project_map`
+/// call. A resource has no `isError`, so a map that failed is an error.
+Future<Map<String, Object>> _readResource(Map<Object?, Object?> params) async {
+  final uri = params['uri'];
+  // Only a string is written back, as in [_callTool].
+  if (uri is! String) {
+    throw const FormatException('"uri" must be the URI of a resource.');
+  }
+  if (uri != _mapResource['uri']) {
+    // The code MCP gives a resource that is not found.
+    throw _ResourceError(-32002, 'Unknown resource: $uri.');
+  }
+  final result = await _callTool({'name': 'project_map'});
+  final text = (result['content'] as List<Map<String, String>>).single['text']!;
+  Object? document;
+  try {
+    document = jsonDecode(text);
+  } on FormatException {
+    // Not a document: [text] says why the program did not run.
+  }
+  if (document case {'map': final String map} when result['isError'] == false) {
+    return {
+      'contents': [
+        {'uri': uri, 'mimeType': _mapResource['mimeType'], 'text': map},
+      ],
+    };
+  }
+  throw _ResourceError(
+      -32603,
+      switch (document) {
+        {'errors': final List<Object?> errors} when errors.isNotEmpty =>
+          errors.join('\n'),
+        _ => text,
+      });
 }
 
 /// The document `--format=json --find [names]` prints, with `--from=[from]`
