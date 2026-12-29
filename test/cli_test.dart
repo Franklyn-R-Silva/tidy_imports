@@ -74,6 +74,44 @@ void main() {
     write('lib/client.dart', 'class Client {}\n');
   }
 
+  /// Adds Flutter to [fakeDependencies]: a library that exports `dart:ui`,
+  /// which is in the engine's package, sky_engine.
+  void fakeFlutter() {
+    void write(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+    write('pubspec.yaml',
+        'name: demo\ndependencies:\n  flutter:\n    sdk: flutter\n');
+    write('.dart_tool/package_config.json', '''
+{"configVersion": 2, "packages": [
+  {"name": "demo", "rootUri": "../", "packageUri": "lib/"},
+  {"name": "flutter", "rootUri": "../.deps/flutter/", "packageUri": "lib/"},
+  {"name": "sky_engine", "rootUri": "../.deps/sky_engine/",
+   "packageUri": "lib/"}
+]}
+''');
+    write('.deps/flutter/lib/painting.dart',
+        "export 'src/painting/basic_types.dart';\n");
+    write('.deps/flutter/lib/src/painting/basic_types.dart',
+        "export 'dart:ui' show Color;\n");
+    write('.deps/sky_engine/lib/ui/ui.dart',
+        "library dart.ui;\n\npart 'painting.dart';\n");
+    write('.deps/sky_engine/lib/ui/painting.dart',
+        'part of dart.ui;\n\nclass Color {}\n');
+  }
+
+  /// Adds to [fakeDependencies] a workspace member, packages/one, whose
+  /// pubspec does not list the root's http.
+  void workspaceMember() {
+    File('${temp.path}/pubspec.yaml').writeAsStringSync(
+        'name: demo\nworkspace:\n  - packages/one\ndependencies:\n'
+        '  http: any\n');
+    File('${temp.path}/packages/one/pubspec.yaml')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('name: one\nresolution: workspace\n');
+    File('${temp.path}/packages/one/lib/b.dart').createSync(recursive: true);
+  }
+
   void setReadOnly(File file, bool readOnly) {
     final result = Platform.isWindows
         ? Process.runSync('attrib', [
@@ -5249,6 +5287,33 @@ User  typedef  lib/legacy/user.dart:1
       }
     });
 
+    test('a name of dart:ui is given by the Flutter library that exports it',
+        () {
+      fakeFlutter();
+
+      final json = run(['--find', 'Color', '--format=json']);
+
+      expect(json.exitCode, 0, reason: '${json.stderr}');
+      expect(found(json).map((e) => (e['source'], e['uri'], e['package'])), [
+        ('dependency', 'package:flutter/painting.dart', 'flutter'),
+      ]);
+    });
+
+    test('--from a workspace member marks what its own pubspec does not list',
+        () {
+      workspaceMember();
+
+      final json = run([
+        '--find',
+        'Hidden',
+        '--from',
+        'packages/one/lib/b.dart',
+        '--format=json',
+      ]);
+
+      expect(found(json).single['source'], 'transitive');
+    });
+
     test('a library that shows another name does not reach this one', () {
       final result = run(['--find', 'Hidden', '--format=json']);
 
@@ -7641,9 +7706,9 @@ void run() => print([Foo(), stdin]);
       analyzed = File('${temp.path}/analyze.json');
     });
 
-    /// Records that the analyzer reports [name] as undefined in lib/b.dart.
-    void analyzerSays(String name) {
-      final lines = libFile('b.dart').readAsLinesSync();
+    /// Records that the analyzer reports [name] as undefined in [path].
+    void analyzerSays(String name, {String path = 'lib/b.dart'}) {
+      final lines = File('${temp.path}/$path').readAsLinesSync();
       final line = lines.indexWhere((line) => line.contains(name));
       analyzed.writeAsStringSync(jsonEncode({
         'version': 1,
@@ -7651,7 +7716,7 @@ void run() => print([Foo(), stdin]);
           {
             'code': 'undefined_identifier',
             'location': {
-              'file': 'lib/b.dart',
+              'file': path,
               'range': {
                 'start': {
                   'offset': 0,
@@ -7748,6 +7813,54 @@ var c = Hidden();
       expect(reason['reason'], contains('not in your pubspec'));
       expect(reason['candidates'], ['collection_x']);
       expect(file.readAsStringSync(), 'var l = Lazy();\n');
+    });
+
+    test('imports a name of dart:ui from Flutter', () {
+      fakeFlutter();
+      libFile('b.dart').writeAsStringSync('var c = Color();\n');
+      analyzerSays('Color');
+
+      final added = document(addMissing())['added'] as List;
+
+      expect((added.single as Map)['directive'],
+          "import 'package:flutter/painting.dart';");
+    });
+
+    test('a workspace member gets no import from another\'s dependency', () {
+      workspaceMember();
+      final file = File('${temp.path}/packages/one/lib/b.dart')
+        ..writeAsStringSync('var c = Hidden();\n');
+      analyzerSays('Hidden', path: 'packages/one/lib/b.dart');
+
+      final result = document(addMissing());
+
+      expect(result['added'], isEmpty);
+      final reason = (result['notAdded'] as List).single as Map;
+      expect(reason['reason'], contains('not in your pubspec'));
+      expect(reason['candidates'], ['http']);
+      expect(file.readAsStringSync(), 'var c = Hidden();\n');
+    });
+
+    test('a dev dependency is imported in test/, and never in lib/', () {
+      File('${temp.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\ndev_dependencies:\n  http: any\n');
+      libFile('b.dart').writeAsStringSync('var c = Hidden();\n');
+      analyzerSays('Hidden');
+
+      final result = document(addMissing());
+
+      expect(result['added'], isEmpty);
+      final reason = (result['notAdded'] as List).single as Map;
+      expect(reason['reason'], contains('only in your dev_dependencies'));
+      expect(reason['candidates'], ['http']);
+
+      File('${temp.path}/test/b_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('var c = Hidden();\n');
+      analyzerSays('Hidden', path: 'test/b_test.dart');
+
+      final added = document(addMissing())['added'] as List;
+      expect((added.single as Map)['target'], 'package:http/browser.dart');
     });
 
     test('the project\'s own file wins over a package\'s', () {

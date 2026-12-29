@@ -5,20 +5,16 @@ import 'dart:convert';
 import 'declarations.dart';
 import 'sort.dart';
 
-/// Where a package of a `package_config.json` lives: its [root] folder, and
-/// the [lib] folder its `package:` URIs start in. Both are `/`-separated, with
-/// no `/` at the end.
-typedef PackageRoot = ({String root, String lib});
-
-/// The packages of the `package_config.json` text [configJson], by name (#313),
-/// with each `rootUri` resolved against [base], the folder the file is in
+/// The folder the `package:` URIs of each package start in, `/`-separated with
+/// no `/` at the end, by name, from the `package_config.json` text [configJson]
+/// (#313), with each `rootUri` resolved against [base], the folder the file is in
 /// (`Uri.directory(folder)`), and each `packageUri` against that. Null when the
 /// text is not a package config, so no package can be read from it.
 ///
 /// A relative or absolute `rootUri` and a Windows drive letter are read as
 /// `pub` writes them; [windows] says which kind of path [base] is. An entry
 /// that is no map, or has no name or `rootUri`, is skipped.
-Map<String, PackageRoot>? packageRoots(
+Map<String, String>? packageDirs(
   String configJson,
   Uri base, {
   bool windows = false,
@@ -36,7 +32,7 @@ Map<String, PackageRoot>? packageRoots(
       .toFilePath(windows: windows)
       .replaceAll(r'\', '/')
       .replaceFirst(RegExp(r'/$'), '');
-  final roots = <String, PackageRoot>{};
+  final dirs = <String, String>{};
   for (final package in packages) {
     if (package is! Map) continue;
     final name = package['name'];
@@ -45,17 +41,14 @@ Map<String, PackageRoot>? packageRoots(
     if (name is! String || root is! String) continue;
     try {
       final folder = base.resolve(root.endsWith('/') ? root : '$root/');
-      roots[name] = (
-        root: path(folder),
-        lib: path(folder.resolve(lib is String ? lib : '')),
-      );
+      dirs[name] = path(folder.resolve(lib is String ? lib : ''));
     } on FormatException {
       // A rootUri that is no URI: the package is left out.
     } on UnsupportedError {
       // A URI that is no path on this system, such as `http:`.
     }
   }
-  return roots;
+  return dirs;
 }
 
 /// The libraries of the Dart SDK that `dart` runs on the VM, from the text of

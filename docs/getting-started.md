@@ -355,7 +355,8 @@ dart run tidy_imports --find Client --from lib/features/home/home_page.dart
   the packages your `pubspec.yaml` lists (`dependencies`, `dev_dependencies`
   and `dependency_overrides`), and then the ones it does not, which are marked
   `not in your pubspec`: a transitive dependency is not yours to import until
-  you add it. With `--format=json`, each entry has a `source`: `project`,
+  you add it. With `--from`, your pubspec is the one of the package that file
+  is in. With `--format=json`, each entry has a `source`: `project`,
   `sdk`, `dependency` or `transitive`.
 - A dependency is read through its public libraries only: the `.dart` files
   under its `lib/`, outside every `src/` folder, and what they `export`
@@ -367,8 +368,10 @@ dart run tidy_imports --find Client --from lib/features/home/home_page.dart
   others are listed as `also through` (`exportedBy` in the JSON).
 - The `dart:` libraries are the ones the SDK that runs tidy_imports lists for
   the Dart VM, so `File` is `dart:io` and not `dart:html`. A name in
-  `dart:core` is never answered: it needs no import. `dart:ui` and the other
-  libraries of the Flutter engine are not read.
+  `dart:core` is never answered: it needs no import. A name of
+  `dart:ui`, such as `Color`, is given by the Flutter library that exports it
+  (`package:flutter/widgets.dart`). One that no library exports is not found,
+  and the rest of the Flutter engine is not read.
 - It reads files outside the project: the packages that
   `.dart_tool/package_config.json` points at (the pub cache, a path
   dependency) and the SDK, only to read, and no link in a package's `lib/` is
@@ -411,7 +414,11 @@ dart run tidy_imports --add-missing lib/features/home/home_page.dart
   them declare, or none (an extension member, a typo), is listed with the
   reason and the candidates, and nothing is written for it. A name only a
   package that is not in your pubspec declares is listed with
-  `not in your pubspec`: add the dependency first.
+  `not in your pubspec`: add the dependency first. Your pubspec is the one of
+  the package the file is in, so a workspace member gets no import from another
+  member's dependency. A name only a dev dependency declares is not added where
+  [`--report`](import-graph.md) would flag the import, as in `lib/`: the reason
+  says to move the package to `dependencies`.
 - The import is the one `--find --from` gives, in the same form:
   `--relative-imports`, `--package-imports`, the config, or else what the
   project writes. It names the declaring file, a part's library for a name in

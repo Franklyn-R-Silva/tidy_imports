@@ -62,9 +62,9 @@ jobs:
     name: test (${{ matrix.sdk }})${{ matrix.label }}
     if: github.event_name == 'pull_request'
     runs-on: ${{ matrix.os }}
-    # Normally ~2.5 min; the CLI tests spawn processes, and a hung one would
+    # Normally 9 to 15 min; the CLI tests spawn processes, and a hung one would
     # otherwise hold the runner for GitHub's six-hour default.
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

@@ -8,9 +8,9 @@ import 'package:test/test.dart';
 import 'package:tidy_imports/src/libraries.dart';
 
 void main() {
-  group('packageRoots (#313)', () {
+  group('packageDirs (#313)', () {
     test('reads a relative and an absolute rootUri, and the packageUri', () {
-      final roots = packageRoots(
+      final dirs = packageDirs(
         jsonEncode({
           'configVersion': 2,
           'packages': [
@@ -29,28 +29,25 @@ void main() {
         Uri.directory('/work/app/.dart_tool'),
       );
 
-      expect(roots, {
-        'app': (root: '/work/app', lib: '/work/app/lib'),
-        'local': (root: '/work/local', lib: '/work/local/src'),
-        'http': (
-          root: '/cache/hosted/http-1.2.0',
-          lib: '/cache/hosted/http-1.2.0/lib',
-        ),
-        'bare': (root: '/cache/bare', lib: '/cache/bare'),
+      expect(dirs, {
+        'app': '/work/app/lib',
+        'local': '/work/local/src',
+        'http': '/cache/hosted/http-1.2.0/lib',
+        'bare': '/cache/bare',
       });
     });
 
     test('keeps a Windows drive letter, and says a bad file is none', () {
-      final roots = packageRoots(
+      final dirs = packageDirs(
         '{"packages": [{"name": "http", "rootUri": "file:///C:/cache/http", '
         '"packageUri": "lib/"}]}',
         Uri.directory(r'C:\work\app\.dart_tool', windows: true),
         windows: true,
       );
 
-      expect(roots?['http'], (root: 'C:/cache/http', lib: 'C:/cache/http/lib'));
-      expect(packageRoots('{', Uri.directory('/a')), isNull);
-      expect(packageRoots('{"packages": 1}', Uri.directory('/a')), isNull);
+      expect(dirs?['http'], 'C:/cache/http/lib');
+      expect(packageDirs('{', Uri.directory('/a')), isNull);
+      expect(packageDirs('{"packages": 1}', Uri.directory('/a')), isNull);
     });
   });
 

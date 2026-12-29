@@ -9,7 +9,10 @@
   answers first, then `dart:`, the packages your pubspec lists, and the
   transitive ones, marked `not in your pubspec`. `--add-missing` adds a name
   only one `dart:` library or one package of your pubspec declares, after the
-  project's own files. It reads files outside the project, only to read, and
+  project's own files. Your pubspec is the one of the package the file is in,
+  and a name only a dev dependency declares is not added where `--report` would
+  flag the import (#418). A name of `dart:ui`, such as `Color`, is given by the
+  Flutter library that exports it (#417). It reads files outside the project, only to read, and
   starts no process and uses no network: run `dart pub get` first, or it
   warns and searches the project and the SDK. The MCP tool `find_name` now
   runs in the server's own process and keeps what it read until a file
