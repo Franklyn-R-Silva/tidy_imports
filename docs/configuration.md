@@ -97,7 +97,7 @@ with one `Error:` line, so nothing is ignored in silence:
 | `--map` | [A short Markdown map of the project](import-graph.md#a-map-of-the-project---map): packages, entry points, features, the most imported files, rules, and how many cycles, dead files, forbidden imports and files no test reaches `--report` finds. Sorts nothing |
 | `--write <file>` | With `--map`: put the map between its two marker lines in `<file>`, or at its end; `-` prints it. With `--exit-if-changed`, write nothing and exit 1 when that block is out of date. With `--setup-agent`: the instructions file, `AGENTS.md` by default |
 | `--setup-agent` | [Set up an AI agent in one command](agents.md#all-of-it-in-one-command---setup-agent): say what it would write, and with `--apply` write it: the block of instructions in `AGENTS.md` between two marker lines, the hook that sorts each Dart file Claude Code writes in `.claude/settings.json`, and the MCP server in `.mcp.json`. Keeps what the files hold; writes nothing outside the project or through a link |
-| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where`, `--find`, `--add-missing`, `--place`, `--map`, `--affected` and `--move` as tools. Takes no other option |
+| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where`, `--find`, `--add-missing`, `--place`, `--map`, `--affected` and `--move` as tools, and can attach the `--map` Markdown as a resource. Takes no other option |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |
 | `-v`, `--version` | Print the version |
