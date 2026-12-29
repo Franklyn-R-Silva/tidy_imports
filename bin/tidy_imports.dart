@@ -3287,7 +3287,11 @@ int _find(
   // The SDK and the packages are read for the first name that asks, and
   // once, so a run that names only private names reads none.
   final _Outside? outside = names.any((name) => !name.startsWith('_'))
-      ? _dependencyIndex(currentPath, graph.packages)
+      ? _dependencyIndex(currentPath, graph.packages,
+          owner: from == null
+              ? null
+              : _owningPackage(
+                  currentPath, '$currentPath/$from', packageName, {}).root)
       : null;
 
   var code = 0;
@@ -3416,8 +3420,9 @@ String _libraryOf(
 ///
 /// A name no project file declares is looked for where `--find` looks (#313):
 /// exactly one `dart:` library, or else exactly one package the pubspec
-/// lists, gives its public import. One only a transitive package declares is
-/// not added.
+/// of the file's own package lists, gives its public import. Not added: one
+/// only a transitive package declares, or only a dev dependency where
+/// `--report` would flag the import.
 Map<String, List<String>>? _missingImports(
   String currentPath,
   String packageName,
@@ -3494,6 +3499,8 @@ Map<String, List<String>>? _missingImports(
   // What the SDK and the packages declare, read once and only for a name the
   // project does not declare (#313).
   _Outside? outside;
+  final ownerNames = <String, String?>{};
+  final pubspecs = <String, YamlMap>{};
 
   final imports = <String, List<String>>{};
   var added = 0;
@@ -3512,20 +3519,37 @@ Map<String, List<String>>? _missingImports(
     }.toList()
       ..sort();
     // The first layer with a declarer decides: the project's files, then the
-    // `dart:` libraries, then the packages the pubspec lists. A name only a
-    // transitive package declares is never added, since the pubspec would not
-    // say where it comes from.
+    // `dart:` libraries, then the packages the pubspec of the file's own
+    // package lists. A name only a transitive package declares is never added,
+    // since the pubspec would not say where it comes from.
     final hits =
         declaring.isNotEmpty || isPart || generated || name.startsWith('_')
             ? const <_Hit>[]
             : (outside ??= _dependencyIndex(currentPath, graph.packages))
                 .lookup(name);
-    List<_Hit> by(String origin) => [
-          for (final hit in hits)
-            if (hit.source == origin) hit
-        ];
-    final decided = by('sdk').isNotEmpty ? by('sdk') : by('dependency');
-    final transitive = by('transitive');
+    final owner = _owningPackage(
+            currentPath, '$currentPath/$path', packageName, ownerNames)
+        .root;
+    final pubspec = pubspecs[owner] ??= _pubspecIn(owner);
+    final listed = _declaredDependencies(pubspec);
+    // As --report says it, so the import added is not its next finding.
+    bool isDevOnly(_Hit hit) => auditDependencies(pubspec, directivesByFile: {
+          if (File('$owner/lib/main.dart').existsSync()) 'lib/main.dart': [],
+          _relative(owner, '$currentPath/$path'): [hit.uri],
+        }).devOnly.isNotEmpty;
+    final sdk = <_Hit>[];
+    final direct = <_Hit>[];
+    final devOnly = <_Hit>[];
+    final transitive = <_Hit>[];
+    for (final hit in hits) {
+      (hit.package == null
+              ? sdk
+              : !listed.contains(hit.package)
+                  ? transitive
+                  : (isDevOnly(hit) ? devOnly : direct))
+          .add(hit);
+    }
+    final decided = sdk.isNotEmpty ? sdk : direct;
 
     // An export puts no name in scope: only an import counts (#388).
     final uris = sort.importUris(source);
@@ -3567,6 +3591,10 @@ Map<String, List<String>>? _missingImports(
       _ when imported.isNotEmpty =>
         'it imports ${imported.first} already: a show, a hide or a prefix '
             'keeps $name out',
+      0 when devOnly.isNotEmpty =>
+        '$name is in ${devOnly.map((hit) => hit.package).join(', ')}, only in '
+            'your dev_dependencies: move ${devOnly.length == 1 ? 'it' : 'one'} '
+            'to the dependencies to import it here',
       0 when transitive.isNotEmpty =>
         '$name is in ${transitive.map((hit) => hit.package).join(', ')}, '
             'which ${transitive.length == 1 ? 'is' : 'are'} not in your '
@@ -3604,7 +3632,10 @@ Map<String, List<String>>? _missingImports(
         'name': name,
         'reason': reason,
         'candidates': decided.isEmpty && declaring.isEmpty
-            ? [for (final hit in transitive) hit.package]
+            ? [
+                for (final hit in devOnly.isEmpty ? transitive : devOnly)
+                  hit.package
+              ]
             : candidates,
       });
     }
@@ -5612,32 +5643,28 @@ File? _findUp(String start, String relative) {
 /// Every resolved package, as name -> the directory its `package:` URIs start
 /// in, read from the nearest `.dart_tool/package_config.json`. Empty when
 /// there is none — `dart pub get` has not run — or it does not parse.
-Map<String, String> _packageDirs(String currentPath) => {
-      for (final MapEntry(:key, :value)
-          in (_packageRoots(currentPath).roots ?? const {}).entries)
-        key: value.lib,
-    };
+Map<String, String> _packageDirs(String currentPath) =>
+    _packageConfig(currentPath).dirs ?? const {};
 
 /// The packages of the nearest `.dart_tool/package_config.json`, and whether
-/// there is one: no roots with a file means one that does not parse (#313).
-({bool exists, Map<String, PackageRoot>? roots}) _packageRoots(
-    String currentPath) {
+/// there is one: no dirs with a file means one that does not parse (#313).
+({bool exists, Map<String, String>? dirs}) _packageConfig(String currentPath) {
   final configFile = _findUp(currentPath, '.dart_tool/package_config.json');
-  if (configFile == null) return (exists: false, roots: null);
+  if (configFile == null) return (exists: false, dirs: null);
   try {
     return (
       exists: true,
-      roots: packageRoots(
+      dirs: packageDirs(
         configFile.readAsStringSync(),
         Uri.directory(configFile.parent.path, windows: Platform.isWindows),
         windows: Platform.isWindows,
       ),
     );
   } on FileSystemException {
-    return (exists: true, roots: null);
+    return (exists: true, dirs: null);
   } on FormatException {
     // Not UTF-8.
-    return (exists: true, roots: null);
+    return (exists: true, dirs: null);
   }
 }
 
@@ -5773,22 +5800,24 @@ List<String> _publicLibraries(String lib) {
 }
 
 /// The names in the `dependencies`, `dev_dependencies` and
-/// `dependency_overrides` of the pubspec in [dir].
-Set<String> _declaredDependencies(String dir) {
+/// `dependency_overrides` of [pubspec].
+Set<String> _declaredDependencies(YamlMap pubspec) => {
+      for (final section in const [
+        'dependencies',
+        'dev_dependencies',
+        'dependency_overrides',
+      ])
+        if (pubspec[section] case final YamlMap map)
+          ...map.keys.whereType<String>(),
+    };
+
+/// The pubspec in the folder [dir], empty when it cannot be read as one.
+YamlMap _pubspecIn(String dir) {
   try {
     final pubspec = loadYaml(File('$dir/pubspec.yaml').readAsStringSync());
-    return {
-      if (pubspec is YamlMap)
-        for (final section in const [
-          'dependencies',
-          'dev_dependencies',
-          'dependency_overrides',
-        ])
-          if (pubspec[section] case final YamlMap map)
-            ...map.keys.whereType<String>(),
-    };
+    return pubspec is YamlMap ? pubspec : YamlMap();
   } on Object {
-    return {};
+    return YamlMap();
   }
 }
 
@@ -5802,10 +5831,14 @@ Set<String> _declaredDependencies(String dir) {
 /// it: no package config (`dart pub get` has not run), or none that parses,
 /// leaves the packages out; an SDK with no `lib/libraries.json`, as a program
 /// compiled with `dart compile exe` has beside it, leaves `dart:` out.
+///
+/// The direct dependencies are those the pubspec in the folder [owner] lists,
+/// or, with none given, those any package of the project lists.
 _Outside _dependencyIndex(
   String currentPath,
-  Map<String, String> projectPackages,
-) {
+  Map<String, String> projectPackages, {
+  String? owner,
+}) {
   final libraries = <_Library>[];
   final folders = <String>[];
   final sdkPaths = <String, String>{};
@@ -5839,9 +5872,9 @@ _Outside _dependencyIndex(
   }
 
   // The packages: every one but the project's own.
-  final config = _packageRoots(currentPath);
-  final roots = config.roots;
-  if (roots == null) {
+  final config = _packageConfig(currentPath);
+  final dirs = config.dirs;
+  if (dirs == null) {
     final what = config.exists
         ? 'the .dart_tool/package_config.json could not be read'
         : 'there is no .dart_tool/package_config.json';
@@ -5850,23 +5883,33 @@ _Outside _dependencyIndex(
   } else {
     final project = projectPackages.values.toSet();
     final direct = {
-      for (final dir in projectPackages.keys)
-        ..._declaredDependencies(
-            dir.isEmpty ? currentPath : '$currentPath/$dir'),
+      if (owner != null)
+        ..._declaredDependencies(_pubspecIn(owner))
+      else
+        for (final dir in projectPackages.keys)
+          ..._declaredDependencies(
+              _pubspecIn(dir.isEmpty ? currentPath : '$currentPath/$dir')),
     };
+    // Flutter's libraries export `dart:ui`, which is in the engine's package:
+    // read through them, and never an answer itself, for nobody imports it.
+    final engine = dirs['sky_engine'];
+    if (engine != null) {
+      sdkPaths['dart:ui'] = '$engine/ui/ui.dart';
+      folders.add(engine);
+    }
     final names = [
-      for (final name in roots.keys)
-        if (!project.contains(name)) name,
+      for (final name in dirs.keys)
+        if (!project.contains(name) && name != 'sky_engine') name,
     ]..sort();
     for (final name in names) {
-      packageLibs[name] = roots[name]!.lib;
-      folders.add(roots[name]!.lib);
+      packageLibs[name] = dirs[name]!;
+      folders.add(dirs[name]!);
     }
     for (final isDirect in [true, false]) {
       for (final name in names.where((n) => direct.contains(n) == isDirect)) {
-        for (final path in _publicLibraries(roots[name]!.lib)) {
+        for (final path in _publicLibraries(dirs[name]!)) {
           libraries.add((
-            uri: 'package:$name/${path.substring(roots[name]!.lib.length + 1)}',
+            uri: 'package:$name/${path.substring(dirs[name]!.length + 1)}',
             path: path,
             package: name,
             source: isDirect ? 'dependency' : 'transitive',
