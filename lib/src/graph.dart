@@ -125,10 +125,20 @@ class ImportGraph {
   /// the caller failed to name is reported along with everything only it
   /// reaches.
   List<String> unreachable({required Set<String> roots}) {
-    final queue = <String>[
+    final visited = reachable([
       ...roots.where(edges.containsKey),
       ...edges.keys.where((f) => !isLibraryFile(f)),
-    ];
+    ]);
+    return edges.keys
+        .where((file) => isLibraryFile(file) && !visited.contains(file))
+        .toList()
+      ..sort();
+  }
+
+  /// Every file a walk along [edges] from the files in [from] gets to, at any
+  /// depth, those files included.
+  Set<String> reachable(Iterable<String> from) {
+    final queue = [...from];
     final visited = queue.toSet();
     var head = 0;
     while (head < queue.length) {
@@ -136,10 +146,7 @@ class ImportGraph {
         if (visited.add(next)) queue.add(next);
       }
     }
-    return edges.keys
-        .where((file) => isLibraryFile(file) && !visited.contains(file))
-        .toList()
-      ..sort();
+    return visited;
   }
 
   /// How many project files depend on each file — its fan-in. Every node is

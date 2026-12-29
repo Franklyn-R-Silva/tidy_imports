@@ -140,6 +140,8 @@ String toDot(
 /// always read whole: fan-in counts an importer that is out of scope, since
 /// the import is real either way. [top] caps the two ranked lists.
 /// [forbidden] is what [ImportGraph.forbidden] found, as the caller scoped it.
+/// [untested] is every library file no test reaches, in scope or not: the list
+/// is cut to [files], the count of each feature is of the whole feature.
 Map<String, Object?> reportJson(
   ImportGraph graph, {
   required String packageName,
@@ -151,7 +153,9 @@ Map<String, Object?> reportJson(
   Map<String, Object?>? dependencies,
   Iterable<(String, String)> forbidden = const [],
   List<Map<String, Object?>> misplaced = const [],
+  Iterable<String> untested = const [],
 }) {
+  final untestedIn = countByFeature(graph, untested, featureDepth);
   final scope = files.toSet();
   final fanIn = graph.fanIn();
   final fanOut = graph.fanOut();
@@ -193,6 +197,10 @@ Map<String, Object?> reportJson(
       for (final (from, to) in forbidden) {'from': from, 'to': to},
     ],
     'misplaced': misplaced,
+    'untested': [
+      for (final file in untested.toList()..sort())
+        if (scope.contains(file)) file,
+    ],
     'metrics': {
       'mostImported': top10(fanIn),
       'mostImporting': top10(fanOut),
@@ -204,6 +212,7 @@ Map<String, Object?> reportJson(
             'afferent': feature.afferent,
             'efferent': feature.efferent,
             'instability': feature.instability,
+            'untested': untestedIn[feature.name] ?? 0,
           },
       ],
       'coupling': [
@@ -213,6 +222,21 @@ Map<String, Object?> reportJson(
     },
     if (dependencies != null) 'dependencies': dependencies,
   };
+}
+
+/// How many of [files] each feature at [depth] holds, those with none left
+/// out.
+Map<String, int> countByFeature(
+  ImportGraph graph,
+  Iterable<String> files,
+  int depth,
+) {
+  final counts = <String, int>{};
+  for (final file in files) {
+    final feature = graph.featureOf(file, depth);
+    if (feature != null) counts[feature] = (counts[feature] ?? 0) + 1;
+  }
+  return counts;
 }
 
 /// What fails `--report --exit-if-changed` — import cycles, imports a

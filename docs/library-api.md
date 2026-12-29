@@ -120,7 +120,7 @@ sortImports(source.split('\n'), 'my_app',
 
 | Symbol | What it is |
 |---|---|
-| `ImportGraph.build(directivesByFile, packageName, {packages})`, `FeatureMetrics`, `Coupling` | The graph behind `--report`: `cycles()`, `cycleWalk()`, `unreachable()`, `fanIn()`, `fanOut()`, `featureOf()`, `features()` (a `FeatureMetrics` each), `coupling()` (a `Coupling` each), `forbidden()`, `importers` (the edges reversed) |
+| `ImportGraph.build(directivesByFile, packageName, {packages})`, `FeatureMetrics`, `Coupling` | The graph behind `--report`: `cycles()`, `cycleWalk()`, `unreachable()`, `reachable()` (the files a walk from some files gets to), `fanIn()`, `fanOut()`, `featureOf()`, `features()` (a `FeatureMetrics` each), `coupling()` (a `Coupling` each), `forbidden()`, `importers` (the edges reversed) |
 | `resolveUri(uri, from:, packageName:, packages:)` | One URI to a project-relative path, or `null` when it points outside |
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)`, `reportSchemaVersion` | The JSON document, as a map. `reportSchemaVersion` is its version, and the version of the JSON document every CLI mode writes |
