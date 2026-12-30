@@ -71,6 +71,14 @@
   `relative_imports` (#424). `sort_exports` still sorts them into their block.
   Neither lint reads exports, and a generated barrel no longer has its URIs
   rewritten after each generation. On by default, so nothing changes without it
+* `--deps` and `--affected` list the nearest first (#402). In each list of
+  `--deps`, an entry past one step says how far it is and through which file,
+  such as `(2, via lib/sort.dart)`, and past `--depth=1` the files of the same
+  feature come first at the same distance. `--affected` sorts the tests by the
+  length of their chain, under `--format=paths` too. In JSON the lists have the
+  new order, and each `deps` entry has a new key, `distance`, from path to
+  number of steps. Which files are listed does not change, and the MCP tools
+  `file_deps` and `affected_tests` follow
 
 ### Fixes
 

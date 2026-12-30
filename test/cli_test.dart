@@ -5978,8 +5978,8 @@ lib/core/session.dart
     lib/main.dart
     test/core/session_test.dart
   tests that reach it (2)
-    test/auth/login_test.dart
     test/core/session_test.dart
+    test/auth/login_test.dart    (3, via test/helpers/fakes.dart)
 ''');
     });
 
@@ -5996,21 +5996,129 @@ lib/core/session.dart
           ['shared_preferences']);
       expect(deps(['--format=json', '--depth=all']), {
         'path': 'lib/features/auth/login.dart',
-        'imports': ['lib/core/api_client.dart', 'lib/core/session.dart'],
+        'imports': ['lib/core/session.dart', 'lib/core/api_client.dart'],
         'packages': ['shared_preferences'],
         'importers': [
           'lib/main.dart',
-          'test/auth/login_test.dart',
           'test/helpers/fakes.dart',
+          'test/auth/login_test.dart',
         ],
         'tests': ['test/auth/login_test.dart'],
+        'distance': {
+          'lib/core/session.dart': 1,
+          'lib/core/api_client.dart': 2,
+          'lib/main.dart': 1,
+          'test/helpers/fakes.dart': 1,
+          'test/auth/login_test.dart': 2,
+        },
         'cycleFiles': null,
       });
       expect(deps(['--format=json', '--depth=2'])['importers'], [
         'lib/main.dart',
-        'test/auth/login_test.dart',
-        'test/helpers/fakes.dart'
+        'test/helpers/fakes.dart',
+        'test/auth/login_test.dart'
       ]);
+    });
+
+    group('the nearest first (#402)', () {
+      // b and z import a, z in its feature; c reaches it through both, and
+      // far_test through c.
+      setUp(() {
+        write('lib/cart/a.dart', '');
+        write('lib/cart/z.dart', "import 'a.dart';\n");
+        write(
+            'lib/auth/b.dart',
+            "import 'package:http/http.dart';\n"
+                "import '../cart/a.dart';\n");
+        write(
+            'lib/auth/c.dart', "import '../cart/z.dart';\nimport 'b.dart';\n");
+        write('test/far_test.dart', "import 'package:demo/auth/c.dart';\n");
+        write('test/near_test.dart', "import 'package:demo/cart/a.dart';\n");
+      });
+
+      test('then the same feature, then by path, with the distance', () {
+        final result = run(['--deps', 'lib/cart/a.dart', '--depth=all']);
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(result.stdout, '''
+lib/cart/a.dart
+  imports (0)
+  imported by (5)
+    lib/cart/z.dart
+    lib/auth/b.dart
+    test/near_test.dart
+    lib/auth/c.dart      (2, via lib/auth/b.dart)
+    test/far_test.dart   (3, via lib/auth/c.dart)
+  tests that reach it (2)
+    test/near_test.dart
+    test/far_test.dart   (3, via lib/auth/c.dart)
+''');
+        final json = jsonDecode(run([
+          '--deps',
+          'lib/cart/a.dart',
+          '--depth=all',
+          '--format=json',
+        ]).stdout as String) as Map;
+        expect(((json['deps'] as List).single as Map)['distance'], {
+          'lib/cart/z.dart': 1,
+          'lib/auth/b.dart': 1,
+          'test/near_test.dart': 1,
+          'lib/auth/c.dart': 2,
+          'test/far_test.dart': 3,
+        });
+      });
+
+      test('--depth=1 keeps the neighbours by path', () {
+        expect(run(['--deps', 'lib/cart/a.dart']).stdout, '''
+lib/cart/a.dart
+  imports (0)
+  imported by (3)
+    lib/auth/b.dart
+    lib/cart/z.dart
+    test/near_test.dart
+  tests that reach it (2)
+    test/near_test.dart
+    test/far_test.dart   (3, via lib/auth/c.dart)
+''');
+      });
+
+      test('a package past one step says so too', () {
+        expect(run(['--deps', 'lib/auth/c.dart', '--depth=all']).stdout,
+            startsWith('''
+lib/auth/c.dart
+  imports (4)
+    lib/auth/b.dart
+    lib/cart/z.dart
+    lib/cart/a.dart  (2, via lib/auth/b.dart)
+    package:http     (2, via lib/auth/b.dart)
+'''));
+      });
+
+      test('a file of a cycle has the shorter of its two distances', () {
+        write('lib/ring/x.dart', "import 'y.dart';\n");
+        write('lib/ring/y.dart', "import 'w.dart';\n");
+        write('lib/ring/w.dart', "import 'x.dart';\n");
+
+        final result = run(['--deps', 'lib/ring/x.dart', '--depth=all']);
+        expect(result.stdout, '''
+lib/ring/x.dart
+  imports (2)
+    lib/ring/y.dart  ↺ cycle
+    lib/ring/w.dart  ↺ cycle  (2, via lib/ring/y.dart)
+  imported by (2)
+    lib/ring/w.dart  ↺ cycle
+    lib/ring/y.dart  ↺ cycle  (2, via lib/ring/w.dart)
+  tests that reach it (0)
+''');
+        final json = jsonDecode(run([
+          '--deps',
+          'lib/ring/x.dart',
+          '--depth=all',
+          '--format=json',
+        ]).stdout as String) as Map;
+        expect(((json['deps'] as List).single as Map)['distance'],
+            {'lib/ring/y.dart': 1, 'lib/ring/w.dart': 1});
+      });
     });
 
     test('answers in the --format=json envelope, one entry per file', () {
@@ -6431,9 +6539,9 @@ User  class  lib/core/user.dart:3
       expect(result.exitCode, 0, reason: '${result.stderr}');
       expect(result.stdout, '''
 2 changed files → 3 of 4 tests
-  test/auth/login_test.dart    → test/helpers/fakes.dart → lib/features/auth/login.dart → lib/core/session.dart
-  test/core/session_test.dart  imports lib/core/session.dart
   test/main_test.dart          changed
+  test/core/session_test.dart  imports lib/core/session.dart
+  test/auth/login_test.dart    → test/helpers/fakes.dart → lib/features/auth/login.dart → lib/core/session.dart
 ''');
     });
 
@@ -6442,8 +6550,8 @@ User  class  lib/core/user.dart:3
           run(['--affected', 'lib/core/session.dart', '--format=paths']);
       expect(
           some.stdout,
-          'test/auth/login_test.dart\n'
           'test/core/session_test.dart\n'
+          'test/auth/login_test.dart\n'
           'test/main_test.dart\n');
 
       write('lib/unused.dart', '');
@@ -6477,6 +6585,11 @@ User  class  lib/core/user.dart:3
       expect(json.containsKey('unchanged'), isFalse);
       expect(json['affected'], [
         {
+          'path': 'test/core/session_test.dart',
+          'because': 'lib/core/api_client.dart',
+          'through': ['lib/core/session.dart'],
+        },
+        {
           'path': 'test/auth/login_test.dart',
           'because': 'lib/core/api_client.dart',
           'through': [
@@ -6484,11 +6597,6 @@ User  class  lib/core/user.dart:3
             'lib/features/auth/login.dart',
             'lib/core/session.dart',
           ],
-        },
-        {
-          'path': 'test/core/session_test.dart',
-          'because': 'lib/core/api_client.dart',
-          'through': ['lib/core/session.dart'],
         },
         {
           'path': 'test/main_test.dart',
@@ -6520,14 +6628,14 @@ User  class  lib/core/user.dart:3
         'through': null,
       };
       expect(affected(['lib/theme.dart']), [
-        {'path': 'test/auth/login_test.dart', ...viaConfig},
-        {'path': 'test/core/session_test.dart', ...viaConfig},
-        {'path': 'test/main_test.dart', ...viaConfig},
         {
           'path': 'test/other_test.dart',
           'because': 'lib/theme.dart',
           'through': <String>[],
         },
+        {'path': 'test/auth/login_test.dart', ...viaConfig},
+        {'path': 'test/core/session_test.dart', ...viaConfig},
+        {'path': 'test/main_test.dart', ...viaConfig},
       ]);
       expect(affected(['packages/core/assets/logo.svg']), [
         {
@@ -6612,9 +6720,9 @@ User  class  lib/core/user.dart:3
       expect(result.exitCode, 0, reason: '${result.stderr}');
       expect(
           result.stdout,
+          'test/core/session_test.dart\n'
           'packages/core/test/core_test.dart\n'
           'test/auth/login_test.dart\n'
-          'test/core/session_test.dart\n'
           'test/main_test.dart\n');
       expect(
           result.stderr,
@@ -6648,8 +6756,8 @@ User  class  lib/core/user.dart:3
       expect(result.exitCode, 0, reason: '${result.stderr}');
       expect(
           result.stdout,
-          'test/auth/login_test.dart\n'
           'test/core/session_test.dart\n'
+          'test/auth/login_test.dart\n'
           'test/main_test.dart\n');
       expect(
           result.stderr,
@@ -6768,6 +6876,11 @@ User  class  lib/core/user.dart:3
         expect(run(['--affected', '--since=base']).stderr, isEmpty);
         expect(affected(['--since=base']), [
           {
+            'path': 'test/new_test.dart',
+            'because': 'test/new_test.dart',
+            'through': <String>[],
+          },
+          {
             'path': 'test/auth/login_test.dart',
             'because': 'test/helpers/fakes.dart',
             'through': <String>[],
@@ -6781,11 +6894,6 @@ User  class  lib/core/user.dart:3
             'path': 'test/main_test.dart',
             'because': 'lib/features/auth/login.dart',
             'through': ['lib/main.dart'],
-          },
-          {
-            'path': 'test/new_test.dart',
-            'because': 'test/new_test.dart',
-            'through': <String>[],
           },
         ]);
       }, skip: skip);
