@@ -3479,6 +3479,7 @@ ignored_files:
         'check_imports',
         'import_report',
         'file_deps',
+        'why',
         'where',
         'find_name',
         'add_missing_imports',
@@ -3882,6 +3883,20 @@ ignored_files:
           file.readAsStringSync(),
           "// Project imports:\nimport 'package:demo/a.dart';\n\n"
           'var foo = Foo();\n');
+    });
+
+    test('why answers with --why\'s document (#305)', () async {
+      final [chain, none, typo] = await session([
+        call(1, 'why', {'from': 'test/z_test.dart', 'to': 'lib/'}),
+        call(2, 'why', {'from': 'lib/z.dart', 'to': 'test/'}),
+        call(3, 'why', {'from': 'lib/z.dart', 'to': 'lib/nope.dart'}),
+      ]);
+
+      expect((chain['result'] as Map)['isError'], false);
+      expect((document(chain)['why'] as Map)['chain'], hasLength(1));
+      expect((none['result'] as Map)['isError'], false);
+      expect((document(none)['why'] as Map)['chain'], isEmpty);
+      expect((typo['result'] as Map)['isError'], true);
     });
 
     test('place_file answers with --place\'s document (#302)', () async {
@@ -6013,6 +6028,120 @@ lib/core/session.dart
         final result = run(args);
 
         expect(result.exitCode, 1);
+        expect(result.stderr, contains(error));
+      });
+    }
+  });
+
+  group('--why (#305)', () {
+    void write(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    // user reaches data in two steps through its mapper, and in three through
+    // the barrel.
+    setUp(() {
+      write(
+          'lib/domain/user.dart',
+          "import 'dart:io';\n\n"
+              "import 'package:demo/domain/domain.dart';\n"
+              "import 'user_mapper.dart';\n");
+      write('lib/domain/domain.dart', "export 'facade.dart';\n");
+      write('lib/domain/facade.dart', "import '../data/api.dart';\n");
+      write('lib/domain/user_mapper.dart',
+          "import '../data/user_dto.dart'\n    show UserDto;\n");
+      write('lib/data/api.dart', "part 'api.g.dart';\n");
+      write('lib/data/api.g.dart', "part of 'api.dart';\n");
+      write('lib/data/user_dto.dart', 'class UserDto {}\n');
+    });
+
+    test('prints the shortest chain to a folder, with each directive', () {
+      final result = run(['--why', 'lib/domain/user.dart', 'lib/data/']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, '''
+lib/domain/user.dart
+  → lib/domain/user_mapper.dart   line 4: import 'user_mapper.dart';
+  → lib/data/user_dto.dart        line 1: import '../data/user_dto.dart' show UserDto;
+''');
+    });
+
+    test('goes through exports and parts, and reads package: URIs', () {
+      final result = run([
+        '--why',
+        'package:demo/domain/user.dart',
+        'lib/data/api.g.dart',
+        '--format=json',
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect(json['mode'], 'why');
+      expect(json['ok'], true);
+      expect(json['changed'], isEmpty);
+      expect(json['why'], {
+        'from': 'lib/domain/user.dart',
+        'to': 'lib/data/api.g.dart',
+        'chain': [
+          {
+            'from': 'lib/domain/user.dart',
+            'line': 3,
+            'directive': "import 'package:demo/domain/domain.dart';",
+            'to': 'lib/domain/domain.dart',
+          },
+          {
+            'from': 'lib/domain/domain.dart',
+            'line': 1,
+            'directive': "export 'facade.dart';",
+            'to': 'lib/domain/facade.dart',
+          },
+          {
+            'from': 'lib/domain/facade.dart',
+            'line': 1,
+            'directive': "import '../data/api.dart';",
+            'to': 'lib/data/api.dart',
+          },
+          {
+            'from': 'lib/data/api.dart',
+            'line': 1,
+            'directive': "part 'api.g.dart';",
+            'to': 'lib/data/api.g.dart',
+          },
+        ],
+      });
+    });
+
+    test('no chain is an answer, exit 0', () {
+      final args = ['--why', 'lib/data/user_dto.dart', 'lib/domain'];
+      final text = run(args);
+      expect(text.exitCode, 0, reason: '${text.stderr}');
+      expect(
+          text.stdout,
+          'No chain of imports leads from lib/data/user_dto.dart to '
+          'lib/domain.\n');
+
+      final json = jsonDecode(run([...args, '--format=json']).stdout as String);
+      expect(json['ok'], true);
+      expect(json['why']['chain'], isEmpty);
+    });
+
+    for (final (args, error) in [
+      (['lib/domain/user.dart'], '--why takes two paths'),
+      (['lib/nope.dart', 'lib/data'], 'lib/nope.dart is not a Dart file in'),
+      (['lib/domain', 'lib/data'], 'lib/domain is not a Dart file in'),
+      (['lib/domain/user.dart', 'lib/dat'], 'lib/dat is not a Dart file in'),
+      (
+        ['lib/domain/user.dart', 'lib/domain/user.dart'],
+        '--why takes two different files'
+      ),
+      (['lib/domain/user.dart', 'lib/domain/'], 'is already in lib/domain/'),
+    ]) {
+      test('refuses ${args.join(' ')}', () {
+        final result = run(['--why', ...args]);
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, isEmpty);
+        expect(result.stderr, startsWith('Error: '));
         expect(result.stderr, contains(error));
       });
     }

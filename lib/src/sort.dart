@@ -891,6 +891,25 @@ List<String> directiveUris(List<String> lines) => [
         if (!_isPartOf(body)) ..._directiveTargets(body),
     ];
 
+/// Each directive [directiveUris] reads in [lines]: the line it starts on,
+/// counted from 1, its source on one line without comments, and its URIs. What
+/// `--why` prints for each step of a chain (#305).
+List<({int line, String source, List<String> uris})> directiveSources(
+  List<String> lines,
+) =>
+    [
+      for (final (start, body) in _fileDirectives(lines))
+        if (!_isPartOf(body))
+          (
+            line: start + 1,
+            source: _Directive(const [], body, '', 0)
+                .code
+                .trim()
+                .replaceAll(RegExp(r'\s+'), ' '),
+            uris: _directiveTargets(body),
+          ),
+    ];
+
 /// The URI of each `part` directive in [lines], `part of` aside: the files a
 /// single-file `--move` takes along when they sit in its folder (#279), and
 /// so the files `--report` checks before it suggests that move.

@@ -689,6 +689,51 @@ per path:
 - `tests` lists each test by its path from the project root. `--affected`
   names a test the same way, as the `path` of its entry, next to the reason.
 
+## How one file reaches another: `--why`
+
+`--report` says that a file breaks a `forbidden_imports` rule, or that one
+feature depends on another. `--why <from> <to>` says how: the shortest chain of
+`import`, `export` and `part` directives between the two, in the graph `--deps`
+reads. It sorts nothing and writes nothing.
+
+```sh
+dart run tidy_imports --why lib/domain/user.dart lib/data/
+```
+
+```
+lib/domain/user.dart
+  → lib/domain/user_mapper.dart   line 3: import 'user_mapper.dart';
+  → lib/data/user_dto.dart        line 5: import '../data/user_dto.dart';
+```
+
+Each step is the file reached, then the line and the directive that reach it, in
+the file above. A directive wrapped over several lines is printed on one,
+without its comments.
+
+`<to>` may be a folder: the answer is then the shortest chain to any file in
+it. Both are paths from the project root, or `package:` URIs. Only one chain is
+printed, so ask again after you cut it.
+
+No chain is exit 0, and the text says so. To enforce a boundary in CI, use a
+`forbidden_imports` rule with `--report --exit-if-changed`. A path the graph
+does not know is one `Error:` line and exit 1, and so is a `<from>` that is
+`<to>` or already in that folder.
+
+Under `--format=json` the answer is in
+[the JSON document](ci.md#json-for-scripts-and-agents), mode `why`, with an
+empty `chain` when there is none:
+
+```json
+{
+  "from": "lib/domain/user.dart",
+  "to": "lib/data",
+  "chain": [
+    {"from": "lib/domain/user.dart", "line": 3, "directive": "import 'user_mapper.dart';", "to": "lib/domain/user_mapper.dart"},
+    {"from": "lib/domain/user_mapper.dart", "line": 5, "directive": "import '../data/user_dto.dart';", "to": "lib/data/user_dto.dart"}
+  ]
+}
+```
+
 ## The tests a change reaches: `--affected`
 
 After a change, `--affected` names the tests to run: those that reach a changed
@@ -905,7 +950,7 @@ resolved: its `package:` imports are edges, its cycles are
 found and its `lib/src/` files can be reported dead. Inside it, its own name
 means its own `lib/`, even when another package, the root or the package
 around it included, has the same name (a test fixture). An `example/` app is an
-entry point read whole, unless `workspace:` lists it. `--deps`, `--where` and
+entry point read whole, unless `workspace:` lists it. `--deps`, `--why`, `--where` and
 `--affected` still resolve its own `package:` imports and count its tests, and
 the Packages line of `--map` names it. `--affected --format=paths` leaves its
 tests out, which `dart test` at the root cannot run, and says on stderr where

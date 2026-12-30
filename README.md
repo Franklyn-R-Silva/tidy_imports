@@ -63,6 +63,9 @@ is a dependency swap.
 - **One file's neighbours** — [`--deps`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#one-file---deps)
   lists what a file imports, what imports it and the tests that reach it,
   from the resolved graph rather than a grep.
+- **How one file reaches another** — [`--why`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#how-one-file-reaches-another---why)
+  prints the shortest chain of imports from a file to another file or folder,
+  with the line to cut for a forbidden import or a cycle.
 - **Where a name lives** — [`--find`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#finding-where-a-name-is-declared---find)
   names the file that declares a class, mixin, enum, extension, typedef,
   function or variable, the barrel that exports it, and the import line to
@@ -340,6 +343,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--place <file-name>` · `--feature <folder>` | The folder for a new file, from where the project keeps the files with its suffix · the full path in that feature |
 | `--move <from> <to>` · `--moves <file>` | Move a Dart file or a folder and rewrite every import, export and part that points at it · many moves in one run, one pair a line |
 | `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
+| `--why <from> <to>` | The shortest chain of imports from a file to another file or a folder, with the line of each step |
 | `--affected <path>...` · `--since=<git-ref>` | The tests that reach the changed files · the files changed since a git ref (`--format=paths` for `xargs`) |
 | `--map` · `--write <file>` | A short Markdown map of the project · kept between two marker lines in a file |
 | `--setup-agent` · `--apply` | What it would write to [set up an AI agent](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md#all-of-it-in-one-command---setup-agent): the instructions in `AGENTS.md`, the sort hook, the MCP server · write it |
@@ -381,7 +385,7 @@ Every check reads the whole project and names **every** problem before exiting
 never a stack trace. Add `--format=github` to the sort check and GitHub marks
 each unsorted file in the pull request; `--report --format=sarif` sends the
 findings to code scanning. A script or an AI agent adds `--format=json` to a
-sort, a check, `--move`, `--doctor`, `--deps`, `--where`, `--find`, `--place`, `--affected`, `--map`, `--setup-agent` or `--suggest-rules`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
+sort, a check, `--move`, `--doctor`, `--deps`, `--why`, `--where`, `--find`, `--place`, `--affected`, `--map`, `--setup-agent` or `--suggest-rules`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
 instead of the text.
 
 ```yaml

@@ -72,7 +72,7 @@ with one `Error:` line, so nothing is ignored in silence:
 
 | Flag | What it does |
 |---|---|
-| `--dry-run` | Say what would change; write nothing. With `--doctor` or `--suggest-rules`, only beside `--apply`; with `--setup-agent`, a run without `--apply` writes nothing anyway. `--report`, `--deps`, `--where`, `--find`, `--place`, `--affected` and `--map` write nothing anyway, and refuse it |
+| `--dry-run` | Say what would change; write nothing. With `--doctor` or `--suggest-rules`, only beside `--apply`; with `--setup-agent`, a run without `--apply` writes nothing anyway. `--report`, `--deps`, `--why`, `--where`, `--find`, `--place`, `--affected` and `--map` write nothing anyway, and refuse it |
 | `--exit-if-changed` | Exit 1 if anything is unsorted — or, with `--report`, on any finding; with `--doctor`, on a conflict, a fight or an `analysis_options.yaml` it cannot read; with `--setup-agent`, when the block of instructions is out of date. Writes nothing |
 | `--diff` | With `--dry-run` or `--exit-if-changed`: print a unified diff of each file that would change, `pubspec.yaml` included under `--sort-pubspec` |
 | `--doctor` | [Check the configuration against your lints](lint-agreement.md#--doctor) |
@@ -92,12 +92,13 @@ with one `Error:` line, so nothing is ignored in silence:
 | `--moves <file>` | [Several moves in one run](getting-started.md#several-moves-at-once---moves), all or nothing: one `<from> <to>` pair a line (or a `--move` line `--report` prints), `#` for a comment, `-` for stdin |
 | `--deps <path>...` | [One file's neighbourhood](import-graph.md#one-file---deps): the project files and packages it imports, the files that import it, the tests that reach it and its cycle. Writes nothing |
 | `--depth=<n\|all>` | With `--deps`: how many steps it follows imports and importers. Default `1`; `all` goes to the end |
+| `--why <from> <to>` | [The shortest chain of imports](import-graph.md#how-one-file-reaches-another---why) from a file to another file, or to any file of a folder, with the line of each step. Writes nothing |
 | `--affected <path>...` | [The tests a change reaches](import-graph.md#the-tests-a-change-reaches---affected), each with the reason, for the changed files given as paths from the project root. Writes nothing |
 | `--since=<git-ref>` | With `--affected`: read the changed files from git instead, everything since the commit `<git-ref>` and `HEAD` share, uncommitted and untracked files included. With `--report`: [only what changed](import-graph.md#what-a-change-adds---since) since that commit, the findings added and those fixed; `--exit-if-changed` fails on the added ones alone |
 | `--map` | [A short Markdown map of the project](import-graph.md#a-map-of-the-project---map): packages, entry points, features, the most imported files, rules, and how many cycles, dead files, forbidden imports and files no test reaches `--report` finds. Sorts nothing |
 | `--write <file>` | With `--map`: put the map between its two marker lines in `<file>`, or at its end; `-` prints it. With `--exit-if-changed`, write nothing and exit 1 when that block is out of date. With `--setup-agent`: the instructions file, `AGENTS.md` by default |
 | `--setup-agent` | [Set up an AI agent in one command](agents.md#all-of-it-in-one-command---setup-agent): say what it would write, and with `--apply` write it: the block of instructions in `AGENTS.md` between two marker lines, the hook that sorts each Dart file Claude Code writes in `.claude/settings.json`, and the MCP server in `.mcp.json`. Keeps what the files hold; writes nothing outside the project or through a link |
-| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--where`, `--find`, `--add-missing`, `--place`, `--map`, `--affected` and `--move` as tools, and can attach the `--map` Markdown as a resource. Takes no other option |
+| `--mcp` | [An MCP server on stdio](ci.md#an-mcp-server---mcp), so an AI agent calls the sort, the check, `--report`, `--deps`, `--why`, `--where`, `--find`, `--add-missing`, `--place`, `--map`, `--affected` and `--move` as tools, and can attach the `--map` Markdown as a resource. Takes no other option |
 | `--ignore-config` | Ignore `tidy_imports.yaml` and the pubspec block |
 | `--strict-config` | Exit 1 on a configuration problem instead of warning |
 | `-v`, `--version` | Print the version |

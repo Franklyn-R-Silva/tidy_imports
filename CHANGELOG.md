@@ -26,6 +26,13 @@
 * `--mcp` serves the project map as an MCP resource, `tidy-imports://map`: the
   Markdown `--map` prints, made fresh on each read, so a client can attach it
   without the model calling `project_map` (#308)
+* `--why <from> <to>` prints the shortest chain of imports, exports and parts
+  from a file to another file, or to any file of a folder (`lib/data/`), with
+  the line and the directive of each step (#305): the import to cut for a
+  forbidden import or a cycle. No chain is exit 0, and a path the graph does
+  not know is an error and exit 1. `--format=json` gives it in `why`, and the
+  MCP tool `why` runs it. The block `--setup-agent` writes names it, so run
+  `--setup-agent --apply` again after upgrading
 * `--suggest-rules` proposes the `forbidden_imports` rules the project
   already keeps (#310): each pair of layers (folders named `data`, `domain`,
   `presentation`, `application`, `infrastructure`, `ui` or `bloc`) with 3
