@@ -23,6 +23,7 @@ void main() {
     '--flat',
     '--relative-imports',
     '--package-imports',
+    '--no-rewrite-exports',
     '--attach-comments',
     '--group-by-folder',
     '--group-by-folder-depth=1',

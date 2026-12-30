@@ -41,6 +41,7 @@ const _knownKeys = {
   'flat',
   'relative_imports',
   'package_imports',
+  'rewrite_exports',
   'attach_comments',
 };
 
@@ -118,10 +119,10 @@ class TidyConfig {
   /// Whether a blank line separates the `package:<self>/…` and relative halves
   /// of the project group.
   ///
-  /// **On by default**, and the only option here that is. It is not a matter of
-  /// taste: since 3.13 `dart format` inserts that blank line itself, so with
-  /// this off the two tools undo each other's work on every single run
-  /// (issue #1). Under `blank_lines: false` it is suppressed anyway.
+  /// **On by default.** It is not a matter of taste: since 3.13 `dart format`
+  /// inserts that blank line itself, so with this off the two tools undo each
+  /// other's work on every single run (issue #1). Under `blank_lines: false` it
+  /// is suppressed anyway.
   final bool separateRelativeImports;
   final bool testImports;
   final List<String> testImportPrefixes;
@@ -197,6 +198,11 @@ class TidyConfig {
   /// config asking for both gets neither, with an issue saying why.
   final bool packageImports;
 
+  /// Whether [relativeImports] and [packageImports] rewrite the `export`
+  /// directives [sortExports] moves too. On by default, as they always did;
+  /// off, an export keeps its URI, which neither lint reads.
+  final bool rewriteExports;
+
   /// How many folder segments — counted after the package root — the project
   /// group is broken up by. 0 keeps the whole path, which is the original
   /// behaviour of [groupProjectByFolder]. Any value above 0 also switches
@@ -233,6 +239,7 @@ class TidyConfig {
     this.flat = false,
     this.relativeImports = false,
     this.packageImports = false,
+    this.rewriteExports = true,
     this.reportRoots = const [],
     this.ignoredDependencies = const [],
     this.featureDepth = 1,
@@ -407,6 +414,7 @@ class TidyConfig {
       flat: _readBool(config, 'flat', issues) ?? false,
       relativeImports: relativeImports,
       packageImports: packageImports,
+      rewriteExports: _readBool(config, 'rewrite_exports', issues) ?? true,
       attachComments: _readBool(config, 'attach_comments', issues) ?? false,
       reportRoots: _readStrings(config, 'report_roots', issues,
           blank: 'matches every file'),

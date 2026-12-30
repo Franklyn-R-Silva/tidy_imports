@@ -1038,6 +1038,15 @@ feature_notes:
       expect(config.issues, isEmpty);
     });
 
+    test('rewrite_exports is on until the config turns it off (#424)', () {
+      expect(TidyConfig.fromYaml(null).rewriteExports, isTrue);
+
+      final config = TidyConfig.fromYaml(loadYaml('rewrite_exports: false'));
+
+      expect(config.rewriteExports, isFalse);
+      expect(config.issues, isEmpty);
+    });
+
     test('relative_imports and package_imports together apply neither', () {
       final config = TidyConfig.fromYaml(
         loadYaml('relative_imports: true\npackage_imports: true'),
@@ -1053,7 +1062,7 @@ feature_notes:
       );
     });
 
-    test('separate_relative_imports is the one default that is on', () {
+    test('separate_relative_imports is on by default', () {
       expect(
         TidyConfig.fromYaml(null).separateRelativeImports,
         isTrue,
@@ -1531,5 +1540,6 @@ remove_unused: false
 flat: false
 relative_imports: false
 package_imports: false
+rewrite_exports: true
 attach_comments: false
 ''';

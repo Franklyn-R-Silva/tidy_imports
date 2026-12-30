@@ -66,6 +66,11 @@
   `since.features`, `before` and `after`. It is information and never fails
   `--exit-if-changed`. [A CI recipe](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#the-metrics-over-time)
   keeps the numbers of each push to `main`
+* `rewrite_exports: false`, or `--no-rewrite-exports` for one run, keeps the
+  URI of each `export` as written under `package_imports` and
+  `relative_imports` (#424). `sort_exports` still sorts them into their block.
+  Neither lint reads exports, and a generated barrel no longer has its URIs
+  rewritten after each generation. On by default, so nothing changes without it
 
 ### Fixes
 

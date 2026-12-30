@@ -89,6 +89,11 @@
       "default": false,
       "description": "Rewrite relative imports under lib/ as package:<your_package>/, for always_use_package_imports. Never together with relative_imports."
     },
+    "rewrite_exports": {
+      "type": "boolean",
+      "default": true,
+      "description": "Let relative_imports and package_imports rewrite the exports sort_exports moves too. false sorts them with the URI as written, which neither lint reads."
+    },
     "attach_comments": {
       "type": "boolean",
       "default": false,

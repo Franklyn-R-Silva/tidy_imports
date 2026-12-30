@@ -325,6 +325,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--relative-imports` | Own imports under `lib/` as relative paths, for `prefer_relative_imports` |
 | `--package-imports` | Relative imports under `lib/` as `package:`, for `always_use_package_imports` |
 | `--sort-exports` | `export` directives in a block of their own |
+| `--no-rewrite-exports` | With the two rewrites above, sort the exports but keep each URI as written (rewritten by default) |
 | `--group-by-folder`, `--group-by-folder-depth=<n>` | Break the Project group by folder |
 | `--test-imports` | `fake_*` / `mock_*` files in a group of their own |
 | `--attach-comments` | A note above an import moves with it |

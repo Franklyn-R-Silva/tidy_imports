@@ -490,6 +490,8 @@ existing layout is a decision somebody already made.
 | **Blank line before relative project imports** | Not taste — see below. `--no-separate-relative-imports` drops it |
 
 Everything else is **off** until you turn it on, by flag or by config key.
+(`rewrite_exports` is on, but it only shapes `relative_imports` and
+`package_imports`, which are off.)
 
 ### Why that third one is on
 

@@ -148,7 +148,7 @@ void _sorting() {
       '',
       'void main() {}',
     ],
-    note: 'The one option that ships ON, in the CLI and the library alike. '
+    note: 'Ships ON, in the CLI and the library alike. '
         'Without it the formatter adds that line and the sorter takes it '
         'away, once per run, forever.',
   );
