@@ -45,7 +45,7 @@ Options
                                  Blank line between `package:` and relative
                                  project imports, matching dart format 3.13+.
                                  ON by default — pass the --no- form to stop it.
-                                 It is the only option here that starts on.
+                                 Only this and --rewrite-exports start on.
       --test-imports             Give project files named fake_* / mock_* their
                                  own "Test imports:" group, written last.
       --flat                     Drop the groups: one alphabetical run per
@@ -64,6 +64,10 @@ Options
                                  lib/ as package:<your_package>/…, matching
                                  `always_use_package_imports`. Off by default;
                                  never together with --relative-imports.
+      --rewrite-exports          Let the two above rewrite the exports that
+                                 --sort-exports moves too. ON by default; the
+                                 --no- form sorts them with the URI as written,
+                                 which neither lint reads.
       --attach-comments          Keep a // or /* */ comment written directly
                                  above an import with that import. Without it
                                  the comment ends up below the sorted block.

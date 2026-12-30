@@ -94,6 +94,11 @@ class SortOptions {
   /// [ArgumentError] when both are on.
   final bool packageImports;
 
+  /// Whether [relativeImports] and [packageImports] rewrite `export`
+  /// directives too, which [sortExports] brings to them. No lint reads an
+  /// export's URI, so off, each one is sorted by its URI as written (#424).
+  final bool rewriteExports;
+
   /// Keeps a `//` or `/* */` comment written directly above a directive with
   /// that directive. Off by default: without it such a comment is not part of
   /// the directive, so once the block has been rebuilt it ends up below the
@@ -116,6 +121,7 @@ class SortOptions {
     this.flat = false,
     this.relativeImports = false,
     this.packageImports = false,
+    this.rewriteExports = true,
     this.attachComments = false,
   });
 
@@ -137,6 +143,7 @@ class SortOptions {
           flat: config.flat,
           relativeImports: config.relativeImports,
           packageImports: config.packageImports,
+          rewriteExports: config.rewriteExports,
           attachComments: config.attachComments,
         );
 
@@ -156,6 +163,7 @@ class SortOptions {
     bool? flat,
     bool? relativeImports,
     bool? packageImports,
+    bool? rewriteExports,
     bool? attachComments,
   }) =>
       SortOptions(
@@ -175,6 +183,7 @@ class SortOptions {
         flat: flat ?? this.flat,
         relativeImports: relativeImports ?? this.relativeImports,
         packageImports: packageImports ?? this.packageImports,
+        rewriteExports: rewriteExports ?? this.rewriteExports,
         attachComments: attachComments ?? this.attachComments,
       );
 }
@@ -213,6 +222,7 @@ ImportSortData sortImports(
     :flat,
     :relativeImports,
     :packageImports,
+    :rewriteExports,
     :attachComments,
   ) = options;
 
@@ -350,7 +360,8 @@ ImportSortData sortImports(
     return !_opensExport.hasMatch(_leadingCode(pastNotes(index + 1).$2));
   }
 
-  void classify(_Directive directive, {required bool isExport}) {
+  void classify(_Directive directive) {
+    final isExport = directive.isExport;
     if (flat) {
       (isExport ? flatExports : flatImports).add(directive);
       return;
@@ -384,10 +395,10 @@ ImportSortData sortImports(
   // `package:<self>/…` and a path relative to this file name the same library,
   // and the two lints disagree on which to write: [relativeImports] turns the
   // first into the second, [packageImports] the second into the first. Left
-  // alone when both are off, when the file's own location is unknown, or when
-  // the URI points anywhere else — another package's `package:` URI has no
-  // relative form from here, and a relative one that leaves `lib/` has no
-  // `package:` form.
+  // alone when both are off, when the file's own location is unknown, when it
+  // is an export and [rewriteExports] is off, or when the URI points anywhere
+  // else — another package's `package:` URI has no relative form from here, and
+  // a relative one that leaves `lib/` has no `package:` form.
   //
   // Every URI of the directive is rewritten, wherever its line breaks. This
   // used to replace the first URI on the first line only: an `import` whose
@@ -396,7 +407,9 @@ ImportSortData sortImports(
   // conditional import came out half-rewritten.
   _Directive rewrite(_Directive directive) {
     final from = libRelativePath;
-    if (from == null) return directive;
+    if (from == null || !rewriteExports && directive.isExport) {
+      return directive;
+    }
 
     final prefix = 'package:$packageName/';
     if (relativeImports) {
@@ -641,8 +654,7 @@ ImportSortData sortImports(
               at += unit.length;
             }
           } else {
-            classify(directive,
-                isExport: _opensExport.hasMatch(_leadingCode(body.first)));
+            classify(directive);
           }
           // A directive can carry a `/*` or a string of its own, so the
           // scanner has to walk the lines the loop skips over.
@@ -2220,6 +2232,8 @@ class _Directive {
   final int order;
 
   const _Directive(this.leading, this.lines, this.uri, this.order);
+
+  bool get isExport => _opensExport.hasMatch(_leadingCode(lines.first));
 
   /// The directive's source without trailing comments — what custom tier
   /// patterns are matched against.

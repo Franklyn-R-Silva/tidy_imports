@@ -161,13 +161,45 @@ import 'widgets/card.dart';       →  import 'package:my_app/features/home/widg
   `show`/`hide` clause and a trailing comment survive untouched.
 - If a rewrite produces an import you already had, `--remove-duplicates` folds
   the two.
-- `export` directives are rewritten only when `--sort-exports` moves them.
+- `export` directives are rewritten only when `--sort-exports` moves them, and
+  not at all with [`--no-rewrite-exports`](#exports-kept-as-written---no-rewrite-exports).
   Neither lint reads exports, so one left as written is not a warning.
 
 The two lints are opposites — the Dart team ships both and expects you to pick
 one — so the two options are never applied together. A config asking for both
 gets neither, with a warning; a flag you type wins over the config for that run;
 typing both is an error.
+
+### Exports kept as written: `--no-rewrite-exports`
+
+With `sort_exports` on, the two options rewrite exports too, and none of those
+changes fixes a lint. In a generated barrel the next generation puts the old
+URIs back, and `--exit-if-changed` fails after each one. With
+`rewrite_exports: false`, or `--no-rewrite-exports` for one run, the exports
+are still sorted into their block, by the URI as written:
+
+```yaml
+tidy_imports:
+  sort_exports: true
+  package_imports: true
+  rewrite_exports: false # default: true
+```
+
+```dart
+// before                                   // after
+import 'src/theme.dart';                    // Project imports:
+                                            import 'package:my_app/src/theme.dart';
+export 'src/user.dart';
+export 'src/cart.dart';                     // Project exports:
+                                            export 'src/cart.dart';
+                                            export 'src/user.dart';
+```
+
+Only the URIs are left alone. A generated barrel passes `--exit-if-changed`
+right after a generation only if the generator writes the exports in this order
+and layout; `comments: false` or `flat: true` leaves out the
+`// Project exports:` heading. List any other one in
+[`ignored_files`](configuration.md#the-configuration-block).
 
 ## `dart format` 3.13+
 

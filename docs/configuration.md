@@ -53,6 +53,7 @@ you type still win over both.
 | `--flat` | `flat` | off | [One alphabetical run per section](lint-agreement.md#--flat--for-directives_ordering), for `directives_ordering` |
 | `--relative-imports` | `relative_imports` | off | [Rewrite own imports as relative](lint-agreement.md#--relative-imports--for-prefer_relative_imports), for `prefer_relative_imports` |
 | `--package-imports` | `package_imports` | off | [Rewrite relative imports as `package:`](lint-agreement.md#--package-imports--for-always_use_package_imports), for `always_use_package_imports` |
+| `--rewrite-exports` / `--no-rewrite-exports` | `rewrite_exports` | **on** | Those two rewrite the exports `--sort-exports` moves too; off, [an export keeps its URI](lint-agreement.md#exports-kept-as-written---no-rewrite-exports) |
 | `--attach-comments` | `attach_comments` | off | [A note above an import moves with it](output-shape.md#a-note-that-belongs-to-an-import) |
 | `--remove-duplicates` | `remove_duplicates` | off | [Drop an import written twice](cleanup.md#--remove-duplicates) |
 | `--remove-unused` | `remove_unused` | off | [Run `dart fix --code=unused_import` first](cleanup.md#--remove-unused) |
@@ -123,6 +124,7 @@ tidy_imports:
   flat: false
   relative_imports: false
   package_imports: false
+  rewrite_exports: true
   attach_comments: false
   remove_duplicates: false
   remove_unused: false

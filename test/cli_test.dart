@@ -1272,6 +1272,41 @@ tidy_imports:
     expect(file.readAsStringSync(), startsWith("import 'src/b.dart';"));
   });
 
+  test('rewrite_exports: false keeps exports, and the flag wins over it (#424)',
+      () {
+    File('${temp.path}/pubspec.yaml').writeAsStringSync('''
+name: demo
+tidy_imports:
+  comments: false
+  sort_exports: true
+  package_imports: true
+  rewrite_exports: false
+''');
+    final file = libFile('a.dart')
+      ..writeAsStringSync("import 'src/b.dart';\n\nexport 'src/c.dart';\n");
+
+    expect(run([]).exitCode, 0);
+    const kept = "import 'package:demo/src/b.dart';\n\nexport 'src/c.dart';\n";
+    expect(file.readAsStringSync(), kept);
+    expect(run(['--exit-if-changed']).exitCode, 0);
+
+    expect(run(['--rewrite-exports']).exitCode, 0);
+    expect(
+        file.readAsStringSync(), contains("export 'package:demo/src/c.dart';"));
+
+    file.writeAsStringSync(kept);
+    expect(
+        run([
+          '--ignore-config',
+          '--package-imports',
+          '--sort-exports',
+          '--no-rewrite-exports',
+          '--no-comments'
+        ]).exitCode,
+        0);
+    expect(file.readAsStringSync(), kept);
+  });
+
   test('--relative-imports with --package-imports is an error', () {
     libFile('a.dart').writeAsStringSync(unsorted);
 

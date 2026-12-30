@@ -48,6 +48,7 @@ Future<void> main(List<String> args) async {
     ..addFlag('flat')
     ..addFlag('relative-imports')
     ..addFlag('package-imports')
+    ..addFlag('rewrite-exports')
     ..addFlag('attach-comments')
     ..addFlag('remove-unused')
     ..addFlag('add-missing', negatable: false)
@@ -434,6 +435,7 @@ Future<void> main(List<String> args) async {
       flat: resolve('flat', config.flat),
       relativeImports: relativeImports,
       packageImports: packageImports,
+      rewriteExports: resolve('rewrite-exports', config.rewriteExports),
       attachComments: resolve('attach-comments', config.attachComments),
     );
 
@@ -1246,6 +1248,7 @@ const _sortOptions = {
   'flat',
   'relative-imports',
   'package-imports',
+  'rewrite-exports',
   'attach-comments',
   'group-by-folder',
   'group-by-folder-depth',

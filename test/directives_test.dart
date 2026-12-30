@@ -2114,6 +2114,77 @@ void main() {}
     });
   });
 
+  group('exports kept as written (--no-rewrite-exports, #424)', () {
+    const conditional = "export 'stub.dart'\n"
+        "    if (dart.library.io) 'io.dart'\n"
+        "    if (dart.library.html) 'package:demo/src/web.dart';";
+    final lines = [
+      "import '../foo.dart';",
+      "import 'package:demo/src/bar.dart';",
+      ...conditional.split('\n'),
+      "export 'b.dart';",
+      "export '../a.dart';",
+      "export 'package:demo/src/c.dart';",
+    ];
+
+    String sorted(SortOptions options) {
+      ImportSortData sort(List<String> lines) => sortImports(lines, 'demo',
+          options: options, libRelativePath: 'src/barrel.dart');
+      final result = sort(lines);
+      final again = sort(const LineSplitter().convert(result.sortedFile));
+      expect(again.updated, isFalse, reason: 'a second run changes nothing');
+      return result.sortedFile;
+    }
+
+    test('package_imports rewrites the imports and only sorts the exports', () {
+      const options = SortOptions(
+          sortExports: true, packageImports: true, rewriteExports: false);
+
+      expect(sorted(options), '''
+// Project imports:
+import 'package:demo/foo.dart';
+import 'package:demo/src/bar.dart';
+
+// Project exports:
+export 'package:demo/src/c.dart';
+
+export '../a.dart';
+export 'b.dart';
+$conditional
+''');
+    });
+
+    test('relative_imports does the same', () {
+      const options = SortOptions(
+          sortExports: true, relativeImports: true, rewriteExports: false);
+
+      expect(sorted(options), '''
+// Project imports:
+import '../foo.dart';
+import 'bar.dart';
+
+// Project exports:
+export 'package:demo/src/c.dart';
+
+export '../a.dart';
+export 'b.dart';
+$conditional
+''');
+    });
+
+    test('left out, the exports are rewritten too', () {
+      expect(
+        sorted(const SortOptions(sortExports: true, packageImports: true)),
+        allOf(
+          contains("export 'package:demo/a.dart';\n"),
+          contains("export 'package:demo/src/stub.dart'\n"
+              "    if (dart.library.io) 'package:demo/src/io.dart'\n"
+              "    if (dart.library.html) 'package:demo/src/web.dart';"),
+        ),
+      );
+    });
+  });
+
   group('group_project_by_folder_depth', () {
     test('a sub-folder named like a file does not split its folder (#165)', () {
       final result = sortImports([
@@ -2327,6 +2398,7 @@ void main() {}
       bool separateRelativeImports = false,
       bool relativeImports = false,
       bool packageImports = false,
+      bool rewriteExports = true,
       String? libRelativePath,
     }) {
       ImportSortData sort(List<String> lines) => sortImports(lines, 'demo',
@@ -2340,7 +2412,8 @@ void main() {}
               groupProjectByFolder: groupProjectByFolder,
               separateRelativeImports: separateRelativeImports,
               relativeImports: relativeImports,
-              packageImports: packageImports),
+              packageImports: packageImports,
+              rewriteExports: rewriteExports),
           libRelativePath: libRelativePath);
       final first = sort(lines);
       // Split the way the CLI does: no empty element after the final newline.
@@ -3734,6 +3807,7 @@ export 'a.dart';
             separateRelativeImports: chance(25),
             relativeImports: rewrite == 1,
             packageImports: rewrite == 2,
+            rewriteExports: combo.isEven,
             libRelativePath: rewrite == 0
                 ? null
                 : pick(const ['a.dart', 'src/b.dart', 'src/c/d.dart']),
@@ -3751,6 +3825,7 @@ export 'a.dart';
               separateRelativeImports: options.separateRelativeImports,
               relativeImports: options.relativeImports,
               packageImports: options.packageImports,
+              rewriteExports: options.rewriteExports,
               libRelativePath: options.libRelativePath,
             );
           } catch (_) {
