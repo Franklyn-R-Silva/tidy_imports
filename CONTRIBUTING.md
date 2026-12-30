@@ -110,6 +110,7 @@ tool/
   check_version_sync.dart # CI: every place a version is written agrees
   check_coverage.dart     # CI: line coverage of lib/ stays above the floor
   mcp_bench.dart          # What each --mcp tool call costs on a generated project
+  accuracy_bench.dart     # Whether the graph and --affected are right, on public projects
 docs/
   architecture.md         # How it fits together, and why — read before changing lib/
 ```
