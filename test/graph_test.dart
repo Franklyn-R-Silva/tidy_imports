@@ -480,6 +480,30 @@ void main() {
     });
   });
 
+  test('directiveSources gives each directive its line and source (#305)', () {
+    final sources = directiveSources([
+      "part of 'parent.dart';",
+      '',
+      '// a note',
+      "import 'a.dart' // why",
+      "    if (dart.library.io) 'b.dart'",
+      '    show A;',
+      "/* old */ export 'c.dart'; part 'd.g.dart';",
+    ]);
+
+    expect([
+      for (final d in sources) (d.line, d.source, d.uris.join(' ')),
+    ], [
+      (
+        4,
+        "import 'a.dart' if (dart.library.io) 'b.dart' show A;",
+        'a.dart b.dart'
+      ),
+      (7, "export 'c.dart';", 'c.dart'),
+      (7, "part 'd.g.dart';", 'd.g.dart'),
+    ]);
+  });
+
   group('directiveUris', () {
     test('reads import, export and part', () {
       final uris = directiveUris([

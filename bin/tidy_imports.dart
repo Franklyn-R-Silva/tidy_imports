@@ -92,6 +92,7 @@ Future<void> main(List<String> args) async {
     ..addOption('feature', valueHelp: 'folder')
     ..addFlag('affected', negatable: false)
     ..addOption('since', valueHelp: 'git-ref')
+    ..addFlag('why', negatable: false)
     ..addFlag('map', negatable: false)
     ..addOption('write', valueHelp: 'file')
     ..addFlag('setup-agent', negatable: false)
@@ -254,6 +255,12 @@ Future<void> main(List<String> args) async {
   if (affected && since == null && argResults.rest.isEmpty) {
     _error('--affected takes the changed files, --affected lib/main.dart, or '
         'reads them from git with --since=<git-ref>.');
+    exit(1);
+  }
+  final why = argResults['why'] == true;
+  if (why && argResults.rest.length != 2) {
+    _error('--why takes two paths, the file and the file or folder it '
+        'reaches: --why lib/a.dart lib/data/.');
     exit(1);
   }
   // A drawing has no way to show what a change added (#298).
@@ -447,6 +454,7 @@ Future<void> main(List<String> args) async {
         find ||
         place != null ||
         affected ||
+        why ||
         map ||
         suggest) {
       // A graph mode reads the project its own way (_importers), and threw
@@ -643,6 +651,17 @@ Future<void> main(List<String> args) async {
       includeFiles: config.includeFiles,
       members: members,
       format: format,
+    ));
+  }
+
+  if (why) {
+    exit(_why(
+      currentPath,
+      packageName,
+      argResults.rest.first,
+      argResults.rest.last,
+      includeFiles: config.includeFiles,
+      members: members,
     ));
   }
 
@@ -1307,6 +1326,14 @@ const _modes = <_Mode>[
     takes: {..._configOptions, 'since'},
   ),
   (
+    flag: 'why',
+    does: 'finds the chain of imports between two files',
+    json: 'why',
+    files: true,
+    formats: {'text', 'json'},
+    takes: _configOptions,
+  ),
+  (
     flag: 'map',
     does: 'writes an outline of the project',
     json: 'map',
@@ -1530,6 +1557,7 @@ Map<String, Object?> _newDocument(
       if (name == 'find') 'find': [],
       if (name == 'place') 'place': null,
       if (name == 'affected') 'affected': [],
+      if (name == 'why') 'why': null,
       if (name == 'map') 'map': null,
       if (name == 'map') 'features': [],
       if (name == 'suggest-rules') 'rules': [],
@@ -2922,6 +2950,20 @@ void _printMetrics(
   );
 }
 
+/// The path in [graph] that [arg] names, a path from the project root or a
+/// `package:` URI, resolved as `--where` resolves it (#266). It may name
+/// nothing the graph holds.
+String? _graphPath(
+  String currentPath,
+  String packageName,
+  ImportGraph graph,
+  String arg,
+) =>
+    arg.startsWith('package:')
+        ? resolveUri(arg,
+            from: '', packageName: packageName, packages: graph.packages)
+        : files.projectRelative(currentPath, arg, mustExist: false);
+
 /// `--deps`: for each of [paths], the project files it imports and the files
 /// that import it, [depth] steps out (null: to the end), the packages from
 /// outside the project those imports reach, the tests that reach it at any
@@ -2949,11 +2991,7 @@ int _deps(
 
   final targets = <String>[];
   for (final arg in paths) {
-    // A package: URI is resolved as --where resolves it (#266).
-    final path = arg.startsWith('package:')
-        ? resolveUri(arg,
-            from: '', packageName: packageName, packages: graph.packages)
-        : files.projectRelative(currentPath, arg, mustExist: false);
+    final path = _graphPath(currentPath, packageName, graph, arg);
     if (path == null || !directives.containsKey(path)) {
       _error('$arg is not a Dart file in the import graph. --deps takes a '
           'path from the project root, such as lib/main.dart, or a package: '
@@ -4303,6 +4341,123 @@ List<String> _testFolders(Iterable<String> dirs) => [
           dir.isEmpty ? '$folder/' : '$dir/$folder/',
     ];
 
+/// Every file that reaches one of [targets], with the next file on its
+/// shortest way there; null for a target itself. Walks [importers]
+/// breadth-first from every target at once.
+Map<String, String?> _toward(
+  Map<String, Set<String>> importers,
+  List<String> targets,
+) {
+  final toward = <String, String?>{for (final path in targets) path: null};
+  final queue = [...toward.keys];
+  for (var i = 0; i < queue.length; i++) {
+    for (final importer in [...?importers[queue[i]]]..sort()) {
+      if (toward.containsKey(importer)) continue;
+      toward[importer] = queue[i];
+      queue.add(importer);
+    }
+  }
+  return toward;
+}
+
+/// `--why`: the shortest chain of imports, exports and parts from the file
+/// [fromArg] to [toArg], a file or any file of a folder, with the directive
+/// that makes each step (#305). Reads the graph `--deps` reads. No chain is an
+/// answer, exit 0. Returns the exit code.
+int _why(
+  String currentPath,
+  String packageName,
+  String fromArg,
+  String toArg, {
+  required List<String> includeFiles,
+  required List<String> members,
+}) {
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  final read =
+      _readGraph(currentPath, packageName, scanned, members, apps: true);
+  if (read == null) return 1;
+  final (:graph, :directives, mains: _, packages: _) = read;
+
+  final from = _graphPath(currentPath, packageName, graph, fromArg);
+  if (from == null || !directives.containsKey(from)) {
+    _error('$fromArg is not a Dart file in the import graph. --why starts at '
+        'a path from the project root, such as lib/main.dart, or a package: '
+        'URI.');
+    return 1;
+  }
+  final to = _graphPath(currentPath, packageName, graph, toArg);
+  final targets = [
+    if (to != null)
+      for (final file in directives.keys)
+        if (file == to || to.isEmpty || file.startsWith('$to/')) file,
+  ]..sort();
+  if (targets.isEmpty) {
+    _error('$toArg is not a Dart file in the import graph, or a folder that '
+        'holds one. --why ends at a path from the project root, such as '
+        'lib/data/, or a package: URI.');
+    return 1;
+  }
+  if (targets.contains(from)) {
+    _error(from == to
+        ? '--why takes two different files, and both are $from.'
+        : '$fromArg is already in $toArg, so --why has no chain to look for.');
+    return 1;
+  }
+
+  final toward = _toward(graph.importers, targets);
+  final chain = <({String from, int line, String directive, String to})>[];
+  for (var file = from, next = toward[from]; next != null;) {
+    final step = sort
+        .directiveSources(_lines(currentPath, file) ?? const [])
+        .where((directive) => directive.uris.any((uri) =>
+            resolveUri(uri,
+                from: file,
+                packageName: packageName,
+                packages: graph.packages) ==
+            next))
+        .firstOrNull;
+    // Only a file that changed since the graph was read.
+    if (step == null) {
+      _error('could not read the import of $next in $file.');
+      return 1;
+    }
+    chain.add((from: file, line: step.line, directive: step.source, to: next));
+    file = next;
+    next = toward[file];
+  }
+
+  _json?['why'] = {
+    'from': from,
+    'to': to,
+    'chain': [
+      for (final step in chain)
+        {
+          'from': step.from,
+          'line': step.line,
+          'directive': step.directive,
+          'to': step.to,
+        },
+    ],
+  };
+  if (chain.isEmpty) {
+    stdout.writeln('No chain of imports leads from $from to $toArg.');
+    return 0;
+  }
+  stdout.writeln(from);
+  final width = chain.fold(0, (w, step) => max(w, step.to.length));
+  for (final step in chain) {
+    stdout.writeln('  → ${step.to.padRight(width)}   '
+        'line ${step.line}: ${step.directive}');
+  }
+  return 0;
+}
+
 /// `--affected`: the tests a change reaches (#141). The changed files are
 /// [paths], from the project root, or with [since] what git says changed
 /// since that ref. A Dart file selects every test that reaches it in the graph
@@ -4377,18 +4532,7 @@ int _affected(
   final tests = read.directives.keys.where(isTest).toList()..sort();
 
   final importers = graph.importers;
-
-  // Breadth-first from every changed Dart file at once, along the importers,
-  // so each file reached keeps the next one on its shortest way to a change.
-  final toward = <String, String?>{for (final path in dart) path: null};
-  final queue = [...toward.keys];
-  for (var i = 0; i < queue.length; i++) {
-    for (final importer in [...?importers[queue[i]]]..sort()) {
-      if (toward.containsKey(importer)) continue;
-      toward[importer] = queue[i];
-      queue.add(importer);
-    }
-  }
+  final toward = _toward(importers, dart);
 
   // Each test with the file that selects it, and the files between when
   // imports lead there; null when they do not.
@@ -6042,6 +6186,34 @@ final _tools = <String, _Tool>{
         ..._strings(a, 'paths'),
       ];
     },
+  ),
+  'why': (
+    description: 'The shortest chain of imports, exports and parts from one '
+        'Dart file to another, or to any file of a folder, with the line and '
+        'the directive of each step. Use it to find which import to cut for a '
+        'forbidden import, a feature dependency or a cycle, instead of '
+        'following imports file by file. An empty "chain" means the file does '
+        'not reach the target. Writes nothing.',
+    properties: {
+      'from': {
+        'type': 'string',
+        'description': 'The Dart file the chain starts at, from the project '
+            'root, or its package: URI.',
+      },
+      'to': {
+        'type': 'string',
+        'description': 'The Dart file or the folder the chain ends at, from '
+            'the project root, such as lib/data/, or a package: URI.',
+      },
+    },
+    required: ['from', 'to'],
+    writes: false,
+    args: (a) => [
+          '--why',
+          '--',
+          _string(a, 'from', required: true)!,
+          _string(a, 'to', required: true)!,
+        ],
   ),
   'where': (
     description: 'Find the project file a package: URI names, with its '

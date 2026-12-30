@@ -202,6 +202,12 @@ Run modes
                                  nothing, writes nothing.
       --depth=<n|all>            With --deps: how many steps it follows the
                                  imports both ways. Default 1.
+      --why <from> <to>          The shortest chain of imports, exports and
+                                 parts from the file <from> to <to>, a file or
+                                 any file of a folder (lib/data/), with the
+                                 line and the directive of each step. Paths
+                                 from the project root, or package: URIs. No
+                                 chain is exit 0. Writes nothing.
       --affected <path>...       The tests that reach the changed files, paths
                                  from the project root or package: URIs,
                                  through the import graph, each with the
@@ -242,8 +248,8 @@ Run modes
                                  --exit-if-changed, exit 1 when the block is
                                  out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
-                                 --where, --find, --add-missing, --place,
-                                 --map, --affected and --move as MCP
+                                 --why, --where, --find, --add-missing,
+                                 --place, --map, --affected and --move as MCP
                                  tools on stdin and stdout, for an AI agent.
                                  Each tool answers with its mode's
                                  --format=json document. The --map Markdown
@@ -303,6 +309,7 @@ Examples
   dart run tidy_imports --move lib/features/auth lib/features/account
   dart run tidy_imports --moves moves.txt --dry-run --diff
   dart run tidy_imports --affected --since=origin/main  # tests to run
+  dart run tidy_imports --why lib/domain/user.dart lib/data/
   dart run tidy_imports --find UserRepository --from lib/main.dart
   dart run tidy_imports --add-missing lib/main.dart  # imports it forgot
   dart run tidy_imports --place cart_repository.dart --feature lib/features/cart

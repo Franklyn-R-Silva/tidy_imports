@@ -20,6 +20,8 @@ const agentInstructions = '''
   Add `--dry-run --diff` to see what it would change first.
 - To see what a Dart file imports and what imports it, run
   `dart run tidy_imports --deps <file>`. Do not grep for it.
+- To see how one file reaches another file or folder, such as the chain behind
+  a forbidden import, run `dart run tidy_imports --why <from> <to>`.
 - To run the tests your change reaches, run
   `dart run tidy_imports --affected --since=HEAD --format=paths | xargs -r dart test`
   (`flutter test` in a Flutter app). `--since=HEAD` reads your uncommitted
@@ -59,6 +61,7 @@ const agentInstructions = '''
 const mcpInstructions = '''
 tidy_imports knows this Dart project's import graph. For Dart files, use its tools instead of grep, find or mv:
 - What a file imports and what imports it: `file_deps`. Do not grep for it.
+- How a file reaches another file or folder: `why`.
 - Where a top-level name is declared, in the project, dart: or a dependency, and the import that reaches it: `find_name`, with `from` set to the file you are editing. Do not grep for it, or guess a package: URI.
 - The import line for a project file: `where`, with `from`.
 - To move or rename a Dart file or folder: `move_files`, never mv or git mv. It is a dry run unless `dry_run` is false.

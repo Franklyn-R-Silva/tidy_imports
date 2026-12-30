@@ -147,6 +147,10 @@ void main() {
         'lib/b.dart',
       },
     ),
+    'why': (
+      ['--why', 'lib/a.dart', 'lib/c.dart'],
+      {...config, '--format=text', '--format=json', 'lib/b.dart'},
+    ),
     'map': (
       ['--map'],
       {
