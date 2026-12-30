@@ -6749,7 +6749,9 @@ class Page {
       before.forEach((path, text) => File(path).writeAsStringSync(text));
       final patch = at('all.patch',
           [for (final file in changed) file['diff'] as String].join());
-      final applied = Process.runSync('git', ['apply', patch.path],
+      // Git for Windows writes CRLF unless told not to.
+      final applied = Process.runSync(
+          'git', ['-c', 'core.autocrlf=false', 'apply', patch.path],
           workingDirectory: temp.path);
       expect(applied.exitCode, 0, reason: '${applied.stderr}');
       patch.deleteSync();
