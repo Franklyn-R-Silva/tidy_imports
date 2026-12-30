@@ -6633,6 +6633,30 @@ User  class  lib/core/user.dart:3
           ]));
     });
 
+    test('warns about a file on disk that it did not read (#425)', () {
+      write('other/nested/pubspec.yaml', 'name: nested\n');
+      write('other/nested/lib/a.dart', '');
+
+      final result =
+          run(['--affected', 'other/nested/lib/a.dart', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stderr,
+          contains('Warning: did not read other/nested/lib/a.dart,'));
+      expect((jsonDecode(result.stdout as String) as Map)['warnings'],
+          [contains('other/nested/lib/a.dart')]);
+
+      // A big change does not print every path.
+      final many = [
+        for (final name in ['a', 'b', 'c', 'd']) 'other/nested/lib/$name.dart',
+      ];
+      for (final path in many) {
+        write(path, '');
+      }
+      expect(run(['--affected', ...many]).stderr,
+          contains('${many.take(3).join(', ')} (+1 more), so tests'));
+    });
+
     for (final (args, error) in [
       (['--affected'], '--affected takes the changed files'),
       // Never handed to git, where it would be an option.
@@ -6706,6 +6730,7 @@ User  class  lib/core/user.dart:3
         File('${temp.path}/lib/core/api_client.dart').deleteSync();
         write('test/new_test.dart', '');
 
+        expect(run(['--affected', '--since=base']).stderr, isEmpty);
         expect(affected(['--since=base']), [
           {
             'path': 'test/auth/login_test.dart',

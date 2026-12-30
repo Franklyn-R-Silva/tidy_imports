@@ -4809,6 +4809,19 @@ int _affected(
   // So git's text of the importers at the base ref is not needed: an importer
   // that changed since is a changed file itself.
   final dart = changed.where((path) => path.endsWith('.dart')).toList()..sort();
+  // One on disk that the walk did not read was not looked at (#425): "0 tests"
+  // alone would pass for an answer. A deleted one is expected (--since).
+  final unread = dart
+      .where((path) =>
+          !read.directives.containsKey(path) &&
+          File('$currentPath/$path').existsSync())
+      .toList();
+  if (unread.isNotEmpty) {
+    final more = unread.length > 3 ? ' (+${unread.length - 3} more)' : '';
+    _warn('did not read ${unread.take(3).join(', ')}$more, so tests may be '
+        'missing. A file outside the folders scanned is read with '
+        'include_files, or by a run inside its package.');
+  }
   final graph = dart.every(read.directives.containsKey)
       ? read.graph
       : ImportGraph.build(

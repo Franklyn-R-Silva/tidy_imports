@@ -863,6 +863,11 @@ dart run tidy_imports --affected --since=origin/main
   file selects the tests that still reach it through files that did not
   change; an importer that changed is a changed file itself. So every test
   that reached the file at the base ref is found.
+- **Files it did not read.** A changed Dart file that is on disk but outside
+  what `--deps` reads, such as one of a package in another folder that
+  `workspace:` does not list, gets a warning, since its tests may be missing.
+  `include_files`, or a run inside that package, reads it. The exit code stays
+  0.
 - **What imports cannot trace.** A changed file that is not Dart
   (`pubspec.yaml`, `pubspec.lock`, `analysis_options.yaml`, `build.yaml`, an
   asset) selects every test of its package. At the project root that is every

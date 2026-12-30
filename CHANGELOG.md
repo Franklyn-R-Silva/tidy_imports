@@ -75,6 +75,10 @@
   Start here past 10 files (`--report --format=json`) and a feature's main
   names past 5 (its folder). A `--map --write` block with one of those cut
   lists changes once: run `--map --write` again after upgrading.
+* `--affected` warns about a changed Dart file that is on disk and that it did
+  not read, such as one of a package outside the folders scanned, where it
+  said `0 tests` as if it had looked (#425). The warning is in `warnings` in
+  JSON, and the exit code stays 0
 
 ### Docs
 
