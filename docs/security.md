@@ -13,7 +13,7 @@ vulnerability; please report it.
    directory it runs in, besides the temporary copy `--report --since` makes
    of the tree at the ref. A path argument that resolves outside it is
    refused, and file discovery does not follow links out of it. The one
-   exception reads and never writes: `--find` and `--add-missing` read Dart
+   exception reads and never writes: `--find`, `--uses` and `--add-missing` read Dart
    files of the packages `.dart_tool/package_config.json` points at (the pub
    cache, a package by path) and of the Dart SDK, to say what they declare.
    They list a package's `lib/` without following links, and follow an
@@ -78,7 +78,7 @@ Who might attack, and how:
 
 | # | Boundary | What crosses it |
 |---|---|---|
-| 1 | Project files → tool | Dart sources, file and directory names, links, `pubspec.yaml`, `pubspec.lock`, `tidy_imports.yaml`, `analysis_options.yaml`, stdin. All untrusted. For `--find` and `--add-missing`, the Dart sources of the packages in `.dart_tool/package_config.json` and of the SDK too, read as text and never run: a package's `export` is followed only to a file under the folders those two name, and a link in a package's `lib/` is not. |
+| 1 | Project files → tool | Dart sources, file and directory names, links, `pubspec.yaml`, `pubspec.lock`, `tidy_imports.yaml`, `analysis_options.yaml`, stdin. All untrusted. For `--find`, `--uses` and `--add-missing`, the Dart sources of the packages in `.dart_tool/package_config.json` and of the SDK too, read as text and never run: a package's `export` is followed only to a file under the folders those two name, and a link in a package's `lib/` is not. |
 | 2 | Command line → tool | Flags and path arguments. Trusted as the user's intent, but paths are still checked against the project root. |
 | 3 | Tool → file system | Writes and renames, confined to the project, and `--report --since`'s copy of the tree at the ref, in a new temporary folder it deletes before it prints (a killed run can leave it). |
 | 4 | Tool → subprocesses | `dart fix`, only with `--remove-unused`. `dart analyze --format=json`, only with `--add-missing`, on the run's files. The tool itself, once for each `--mcp` call but `find_name`, which runs in the server's own process, and for each read of the `tidy-imports://map` resource (boundary 8). `git`, only with `--affected --since` and `--report --since`; a ref that starts with `-` is refused. `--report --since` reads the tree at the ref with `git ls-tree` and `git cat-file --batch` and writes nothing into the repository, its index or its worktrees; of the tree it copies only regular `.dart` files and pubspecs, never a link, and skips a path with `\` or `:`, or with a folder that is empty or starts with `.` (`..` among them), so nothing is written outside its folder; a test builds such a commit with `git mktree`. Arguments are passed as a list, never through a shell. |

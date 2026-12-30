@@ -126,6 +126,10 @@ void main() {
         'lib/b.dart',
       },
     ),
+    'uses': (
+      ['--uses=A'],
+      {...config, '--format=text', '--format=json'},
+    ),
     'place': (
       ['--place=a_page.dart'],
       {

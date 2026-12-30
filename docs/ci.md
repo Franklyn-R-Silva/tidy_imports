@@ -301,7 +301,7 @@ that is a bug worth
 A script, an editor extension or an AI agent should not read the text: its
 wording, colours and box drawing change between releases. Add `--format=json`
 to a sort, `--dry-run`, `--exit-if-changed`, `--move`, `--doctor`, `--report`,
-`--deps`, `--why`, `--where`, `--find`, `--place`, `--affected`, `--map`, `--setup-agent` or `--suggest-rules`, and the
+`--deps`, `--why`, `--where`, `--find`, `--uses`, `--place`, `--affected`, `--map`, `--setup-agent` or `--suggest-rules`, and the
 run prints one JSON document instead, and nothing else on stdout:
 
 ```sh
@@ -336,7 +336,7 @@ dart run tidy_imports --exit-if-changed --format=json
 |---|---|
 | `schemaVersion` | `1`. Bumped only when a key changes meaning or goes away; a new key is not a new version |
 | `tool`, `version` | `tidy_imports` and the version `--version` prints |
-| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `doctor`, `report`, `deps`, `why`, `where`, `find`, `place`, `affected`, `map` or `setup-agent` |
+| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `doctor`, `report`, `deps`, `why`, `where`, `find`, `uses`, `place`, `affected`, `map` or `setup-agent` |
 | `ok` | `true` when the run exits 0. The exit code is the same as without `--format=json` |
 | `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, the config file `--doctor --apply` or `--suggest-rules --apply` wrote, each file `--setup-agent` writes or would write, always with its `"diff"`. Not yet a file only `dart fix` changed under `--remove-unused` |
 | `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |
@@ -344,6 +344,8 @@ dart run tidy_imports --exit-if-changed --format=json
 | `added`, `notAdded` | Under `--add-missing` only. `added`: each name that got an import, `{"path", "line", "name", "target", "directive"}`: the file and line the analyzer reported it on, what the import reaches (a project file, or the `dart:` or `package:` URI) and the import line. `notAdded`: each other name, `{"path", "line", "name", "reason", "candidates"}`, `candidates` what declares it, none or several: the project files, or else the `dart:` or `package:` URIs, or the transitive packages that are not in your `pubspec.yaml`. The files are in `changed` too |
 | `where` | `--where`: `{"path", "uri", "package", "member", "directive"}`. `uri` is `null` for a file outside every `lib/`, `member` is `null` for the root package, and `directive` is `null` without `--from`. `changed` is empty |
 | `find` | `--find`: one entry per declaration, `{"name", "kind", "path", "declaredIn", "line", "uri", "package", "member", "exportedBy", "directive", "source"}`, the project's first, then the `dart:` libraries', the dependencies' and the transitive ones'. `kind` is `class`, `mixin`, `enum`, `extension`, `extension type`, `typedef`, `function`, `getter`, `setter` or `variable`. `source` is `project`, `sdk`, `dependency` (a package your `pubspec.yaml` lists) or `transitive` (one it does not). `path` is the file to import: the library, for a name declared in a part. `declaredIn` is the file `line` is in, the part or `path`. `exportedBy` lists the project files that export `path` and let the name through. `uri`, `member` and `directive` are as in `where`; `directive` is also `null` when `--from` is `path` or a part of it, or when `path` is a part that no library parts, and from another part it is the line for that part's library, with a warning. An entry of `sdk`, `dependency` or `transitive` is the public library that reaches the name, never one under `src/`: `uri` is its `dart:` or `package:` URI, `path` and `declaredIn` are absolute paths with `/` (the library, and the file `line` is in), `exportedBy` lists the URIs of the package's other public libraries that reach it, `package` is the package (`null` for `sdk`), `member` is `null` and `directive` is `import '<uri>';` with `--from`. A name declared nowhere is in `errors`. `changed` is empty |
+| `uses` | `--uses`: `{"name", "kind", "path", "declaredIn", "line", "files", "tests"}`, `files` one `{"path", "lines"}` per file and `lines` one `{"line", "text"}` per line that mentions the name, described in [the import graph](import-graph.md#the-files-that-use-a-name---uses). `files` is empty when no other file mentions it, `warnings` says when the name is an extension, whose members are used without it, and `uses` is `null` when the name was refused. `changed` is empty |
+| `ambiguous`, `candidates` | `--uses`: `true` when several project files declare the name, and each of them as `{"path", "line", "kind"}`; else `false` and empty |
 | `place` | `--place`: `{"name", "suffix", "files", "folder", "path", "folders"}`. `suffix` is the last `_word` of `name`, `files` how many project files end in it (those under `test/` and `integration_test/` only for `_test`), and `folders` their folders with how many each holds, the most first, each feature's own folder written `*` (`lib/features/*/data/`) when they are in two or more features. `folder` is the first of them when it holds 3 or more and two in every three, else `null`, with the reason in `errors`. `path` is the full path: `folder` and `name` when `folder` has no `*`, the `--feature` folder in place of the `*` with `--feature`, else `null`. `null` itself when the name was refused. `changed` is empty |
 | `rules` | `--suggest-rules`: one entry per rule, `{"from", "to", "kind", "fromFiles", "toFiles"}`. `kind` is `layer` or `feature`, and `fromFiles` and `toFiles` count the files under `lib/` each pattern matches. Empty when there is nothing to suggest. `changed` has the config file under `--apply` |
 | `moved` | `--move` and `--moves`: each file that moved, as `{"from", "to"}`, with the rename's `"diff"` under `--diff`. A folder lists every file in it. Empty when the move was refused |
@@ -406,6 +408,7 @@ and keeps what it read of the packages and of the SDK until a file changes:
 | `why` | `--why` from the file `from` to the file or folder `to` | no |
 | `where` | `--where` on `query`, with `from` | no |
 | `find_name` | `--find` on `names`, with `from`, in the server's own process | no |
+| `uses` | `--uses` on `name`, a name or `<path>:<Name>` | no |
 | `add_missing_imports` | `--add-missing` on `files`, or on the project | yes |
 | `place_file` | `--place` on `name`, with `--feature` from `feature` and `--feature-depth` from `feature_depth` | no |
 | `project_map` | `--map`, with `--feature-depth` from `feature_depth`: the Markdown under `map`, each feature's names and note under `features` | no |

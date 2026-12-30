@@ -751,6 +751,87 @@ empty `chain` when there is none:
 }
 ```
 
+## The files that use a name: `--uses`
+
+Before you rename a class or change its constructor, `--uses` lists the files
+that mention it. `--deps` gives every importer of the file, whatever name each
+one uses, and a grep for `User` matches comments, `UserCard` and the `User` of
+another file.
+
+```sh
+dart run tidy_imports --uses User
+```
+
+```
+User  class  lib/core/user.dart:3
+  files that mention it (2)
+    lib/core/core.dart
+      1: export 'user.dart' show User;
+    lib/features/auth/login.dart
+      9: final User user;
+      14: return User(name);
+  tests that reach them (1)
+    test/features/auth/login_test.dart
+```
+
+A file counts when both are true:
+
+- it gets the name from the file that declares it, through an `import`, directly
+  or by the exports of a barrel. A `show` list without the name, or a `hide`
+  with it, does not count, and an import `as m` counts through `m.User`;
+- it mentions the name as a whole word, outside comments and strings. The code
+  in a string's `$name` or `${…}` counts, and so does the name in the `show` of
+  its import, or of a barrel's `export`, which a rename has to change too.
+
+A part is read with the imports of its library, and the other files of the
+library that declares the name count with no import. The file that declares it is
+not listed.
+
+The tests are those that reach one of the files at any depth, as
+[`--deps`](#one-file---deps) lists them, and those that mention the name
+themselves. A test that reaches only the file you change, and never names what
+you change in it, is not one of them: `--affected` lists it once you have made
+the change.
+
+**Several files declare the name:** it gives no list, says which files they are
+on stderr and exits 1. Pick one with `<path>:<Name>`, where a `package:` URI works
+in place of the path:
+
+```sh
+dart run tidy_imports --uses lib/features/cart/failure.dart:Failure
+```
+
+A name no project file declares, one from `dart:` or a package included, is
+exit 1 too. A name no other file mentions is an answer: exit 0 and an empty list.
+
+These are the files that mention the name, not exact references: it reads the
+text, not the types. It misses a use through an extension member, a `typedef`
+alias or a `dynamic` call, and it counts anything else of the same name in a
+file that gets it: a local variable, a parameter, a named argument, or a method
+of a class there. For an extension it warns on stderr, since a file that only
+calls its members does not name it: `--deps` gives every importer.
+
+Under `--format=json` the answer is in
+[the JSON document](ci.md#json-for-scripts-and-agents), mode `uses`. `path` is
+the file to import and `declaredIn` the one `line` is in, a part or `path`:
+
+```json
+{
+  "name": "User",
+  "kind": "class",
+  "path": "lib/core/user.dart",
+  "declaredIn": "lib/core/user.dart",
+  "line": 3,
+  "files": [
+    {"path": "lib/features/auth/login.dart", "lines": [{"line": 9, "text": "final User user;"}]}
+  ],
+  "tests": ["test/features/auth/login_test.dart"]
+}
+```
+
+When several files declare it, `uses` is `null`, `ambiguous` is `true` and
+`candidates` holds a `{"path", "line", "kind"}` for each.
+
 ## The tests a change reaches: `--affected`
 
 After a change, `--affected` names the tests to run: those that reach a changed
@@ -967,8 +1048,8 @@ resolved: its `package:` imports are edges, its cycles are
 found and its `lib/src/` files can be reported dead. Inside it, its own name
 means its own `lib/`, even when another package, the root or the package
 around it included, has the same name (a test fixture). An `example/` app is an
-entry point read whole, unless `workspace:` lists it. `--deps`, `--why`, `--where` and
-`--affected` still resolve its own `package:` imports and count its tests, and
+entry point read whole, unless `workspace:` lists it. `--deps`, `--why`, `--where`,
+`--uses` and `--affected` still resolve its own `package:` imports and count its tests, and
 the Packages line of `--map` names it. `--affected --format=paths` leaves its
 tests out, which `dart test` at the root cannot run, and says on stderr where
 to run them. Its dependencies are not audited against

@@ -88,6 +88,7 @@ Future<void> main(List<String> args) async {
     ..addOption('where', valueHelp: 'uri-or-path')
     ..addOption('from', valueHelp: 'file')
     ..addFlag('find', negatable: false)
+    ..addOption('uses', valueHelp: 'name')
     ..addOption('place', valueHelp: 'file-name')
     ..addOption('feature', valueHelp: 'folder')
     ..addFlag('affected', negatable: false)
@@ -236,6 +237,7 @@ Future<void> main(List<String> args) async {
     _error(_findNeedsNames);
     exit(1);
   }
+  final uses = argResults['uses'] as String?;
   final place = argResults['place'] as String?;
   // --affected's files are the positional paths, or git's under --since.
   final affected = argResults['affected'] == true;
@@ -452,6 +454,7 @@ Future<void> main(List<String> args) async {
         deps ||
         where != null ||
         find ||
+        uses != null ||
         place != null ||
         affected ||
         why ||
@@ -640,6 +643,17 @@ Future<void> main(List<String> args) async {
             members: members,
             package: package,
           ));
+  }
+
+  if (uses != null) {
+    exit(_uses(
+      currentPath,
+      packageName,
+      uses,
+      includeFiles: config.includeFiles,
+      members: members,
+      featureDepth: featureDepth,
+    ));
   }
 
   if (affected) {
@@ -1310,6 +1324,14 @@ const _modes = <_Mode>[
     takes: {..._configOptions, 'relative-imports', 'package-imports', 'from'},
   ),
   (
+    flag: 'uses',
+    does: 'lists the files that use a name',
+    json: 'uses',
+    files: false,
+    formats: {'text', 'json'},
+    takes: _configOptions,
+  ),
+  (
     flag: 'place',
     does: 'suggests the folder for a new file',
     json: 'place',
@@ -1555,6 +1577,11 @@ Map<String, Object?> _newDocument(
       if (name == 'deps') 'deps': [],
       if (name == 'where') 'where': null,
       if (name == 'find') 'find': [],
+      if (name == 'uses') ...{
+        'uses': null,
+        'ambiguous': false,
+        'candidates': [],
+      },
       if (name == 'place') 'place': null,
       if (name == 'affected') 'affected': [],
       if (name == 'why') 'why': null,
@@ -3496,6 +3523,199 @@ int _find(
     }
   }
   return code;
+}
+
+/// `--uses` (#309): the files that mention the top-level name [query] and get
+/// it from the project file that declares it, through an import, straight or
+/// by the exports of a barrel, each with the lines that do, and the tests that
+/// reach those files. [query] is the name, or `<path>:<Name>` to pick one of
+/// the files that declare it. Several with none picked, or none, is refused:
+/// no list is given for a name that was guessed. Returns the exit code; a name
+/// no other file mentions is an answer, 0.
+///
+/// The other files of the declaring library, its parts, see the name with no
+/// import, so they count too. A part is read with its library's imports.
+int _uses(
+  String currentPath,
+  String packageName,
+  String query, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required int featureDepth,
+}) {
+  final colon = query.lastIndexOf(':');
+  final name = query.substring(colon + 1);
+  if (colon == 0 || !RegExp(r'^[A-Za-z_$][\w$]*$').hasMatch(name)) {
+    _error('--uses takes a top-level name, --uses UserRepository, or the file '
+        'that declares it too, --uses lib/core/user.dart:User, and got '
+        '"$query".');
+    return 1;
+  }
+  if (name.startsWith('_')) {
+    _error('$name is private, and --uses reads public names only.');
+    return 1;
+  }
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  final declared = <String, ({List<Declaration> declarations, bool isPart})>{};
+  final read = _readGraph(currentPath, packageName, scanned, members,
+      apps: true, declarations: declared);
+  if (read == null) return 1;
+  final (:graph, :directives, mains: _, packages: _) = read;
+  final importers = graph.importers;
+  String library(String file) => _libraryOf(file, declared, importers);
+
+  final all = [
+    for (final MapEntry(key: file, value: (:declarations, isPart: _))
+        in declared.entries)
+      for (final declaration in declarations)
+        if (declaration.name == name) (file, declaration),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  var found = all;
+  if (colon > 0) {
+    final arg = query.substring(0, colon);
+    final path = _graphPath(currentPath, packageName, graph, arg);
+    if (path == null || !directives.containsKey(path)) {
+      _error('$arg is not a Dart file in the import graph. --uses takes a '
+          'path from the project root, such as lib/core/user.dart:$name, or a '
+          'package: URI.');
+      return 1;
+    }
+    found = [
+      for (final hit in all)
+        if (hit.$1 == path || library(hit.$1) == path) hit,
+    ];
+    if (found.isEmpty) {
+      _error('$path does not declare $name at its top level.');
+      return 1;
+    }
+  }
+  if (found.isEmpty) {
+    final hits = _dependencyIndex(currentPath, graph.packages).lookup(name);
+    _error('no project file declares $name at its top level'
+        '${hits.isEmpty ? '.' : ': it comes from '
+            '${hits.map((hit) => hit.uri).join(', ')}, and --uses reads the '
+            'names of the project only.'}');
+    return 1;
+  }
+  // By library: a getter and its setter in a part of its file are one name.
+  if ({for (final (file, _) in found) library(file)}.length > 1) {
+    _json?['ambiguous'] = true;
+    _error('${found.length} project files declare $name. Pick one: --uses '
+        '${found.first.$1}:$name');
+    for (final (file, declaration) in found) {
+      _add('candidates', {
+        'path': file,
+        'line': declaration.line,
+        'kind': declaration.kind,
+      });
+      final feature = graph.featureOf(file, featureDepth);
+      stderr.writeln('  $file:${declaration.line}  ${declaration.kind}'
+          '${feature == null ? '' : '  in $feature'}');
+    }
+    return 1;
+  }
+
+  final (file, declaration) = found.first;
+  final path = library(file);
+  if (declaration.kind == 'extension') {
+    _warn('$name is an extension: a file that only calls its members does not '
+        'name it, so it is not listed. --deps $path gives every importer.');
+  }
+  // A library that declares the name means its own, whatever it imports, and
+  // passes on no other.
+  final declaring = {for (final (other, _) in all) library(other)};
+  bool gives(String from, List<String> uris, String target) => uris.any((uri) =>
+      resolveUri(uri,
+          from: from, packageName: packageName, packages: graph.packages) ==
+      target);
+
+  // The libraries an import gets the name from: the one that declares it, and
+  // the barrels that pass it on, a barrel of barrels too.
+  final givers = {path};
+  final queue = [path];
+  // Each library that gets the name: by which prefixes (null for none), and
+  // the lines of its directives that name it.
+  final getting = <String, ({Set<String?> prefixes, Set<int> lines})>{
+    path: (prefixes: {null}, lines: {}),
+  };
+  for (var i = 0; i < queue.length; i++) {
+    for (final other in importers[queue[i]] ?? const <String>{}) {
+      final lines = _lines(currentPath, other);
+      if (lines == null || other == path) continue;
+      for (final directive in sort.directivesGiving(lines, name)) {
+        if (!gives(other, directive.uris, queue[i])) continue;
+        final how = getting[other] ??= (prefixes: <String?>{}, lines: <int>{});
+        how.lines.addAll(directive.lines);
+        if (directive.isExport) {
+          if (!declaring.contains(other) && givers.add(other)) queue.add(other);
+        } else if (directive.prefix != null || !declaring.contains(other)) {
+          how.prefixes.add(directive.prefix);
+        }
+      }
+    }
+  }
+
+  final users = <String, List<({int line, String text})>>{};
+  for (final other in declared.keys.toList()..sort()) {
+    final how = getting[library(other)];
+    if (how == null || other == file) continue;
+    final lines = _lines(currentPath, other) ?? const [];
+    final at = {
+      if (library(other) == other) ...how.lines,
+      ...sort.mentions(lines, name, how.prefixes),
+    }.toList()
+      ..sort();
+    if (at.isEmpty) continue;
+    users[other] = [
+      for (final line in at) (line: line, text: lines[line - 1].trim()),
+    ];
+  }
+  // As --deps lists them, and a test that uses the name itself.
+  final testFolders = _testFolders(graph.packages.keys);
+  final tests = _toward(importers, [...users.keys])
+      .keys
+      .where((file) =>
+          file.endsWith('_test.dart') && testFolders.any(file.startsWith))
+      .toList()
+    ..sort();
+
+  _json?['uses'] = {
+    'name': name,
+    'kind': declaration.kind,
+    'path': path,
+    'declaredIn': file,
+    'line': declaration.line,
+    'files': [
+      for (final MapEntry(key: path, value: lines) in users.entries)
+        {
+          'path': path,
+          'lines': [
+            for (final (:line, :text) in lines) {'line': line, 'text': text},
+          ],
+        },
+    ],
+    'tests': tests,
+  };
+  stdout.writeln('$name  ${declaration.kind}  $file:${declaration.line}');
+  if (file != path) stdout.writeln('  part of $path');
+  stdout.writeln('  files that mention it (${users.length})');
+  users.forEach((path, lines) {
+    stdout.writeln('    $path');
+    for (final (:line, :text) in lines) {
+      stdout.writeln('      $line: $text');
+    }
+  });
+  stdout.writeln('  tests that reach them (${tests.length})');
+  for (final test in tests) {
+    stdout.writeln('    $test');
+  }
+  return 0;
 }
 
 /// The library [part] belongs to: the file that parts it, up a chain of parts
@@ -6346,6 +6566,33 @@ final _tools = <String, _Tool>{
           '--',
           ..._strings(a, 'names'),
         ],
+  ),
+  'uses': (
+    description: 'The project files that mention a public top-level name (a '
+        'class, mixin, enum, extension, typedef, function or variable) and '
+        'import it from the file that declares it, directly or through a '
+        'barrel, each with the lines that do, and the tests that reach them. '
+        'Use it before you rename or change a class or a function, instead '
+        'of grep, which matches comments, strings, longer names and another '
+        'file\'s class of the same name. It reads text, not types: a use '
+        'through an extension member, a typedef alias or a dynamic call is '
+        'missed, and anything else of the same name in those files, such as '
+        'a local variable or a method, is listed too. When several project files declare the name it is an error, '
+        'with "ambiguous": true and the "candidates": call again with '
+        '"<path>:<Name>". An empty "files" means no other file mentions it, '
+        'not that it is unused: for an extension, "warnings" says so. Writes '
+        'nothing.',
+    properties: {
+      'name': {
+        'type': 'string',
+        'description': 'The name, such as UserRepository, or the file that '
+            'declares it too: lib/features/cart/failure.dart:Failure. A '
+            'package: URI works in place of the path.',
+      },
+    },
+    required: ['name'],
+    writes: false,
+    args: (a) => ['--uses=${_string(a, 'name', required: true)}'],
   ),
   'add_missing_imports': (
     description: 'Add the imports the analyzer reports as missing in the '

@@ -954,16 +954,10 @@ List<String> exportUris(List<String> lines, String name) => [
 /// Whether the `show` and `hide` combinators of the directive [body] let
 /// [name] through. Each filters what the one before it let through.
 bool _passesOn(List<String> body, String name) {
-  final mask = _CommentMask();
-  final code = body
-      .map(mask.mask)
-      .join('\n')
-      .replaceAll(_stringLiteral, ' ')
-      .replaceAll(_condition, ' ');
   String? combinator;
   var named = false;
   bool lets() => combinator == null || named == (combinator == 'show');
-  for (final token in _token.allMatches(code)) {
+  for (final token in _token.allMatches(_clauses(body))) {
     final word = token[0]!;
     if (word == 'show' || word == 'hide') {
       if (!lets()) return false;
@@ -976,11 +970,91 @@ bool _passesOn(List<String> body, String name) {
   return lets();
 }
 
+/// The directive [body] with its comments, strings and `if (…)` conditions
+/// blanked: its keywords and the names after them, on the lines they are on.
+String _clauses(List<String> body) {
+  final mask = _CommentMask();
+  return body
+      .map(mask.mask)
+      .join('\n')
+      .replaceAll(_stringLiteral, ' ')
+      .replaceAllMapped(
+          _condition, (m) => m[0]!.replaceAll(RegExp(r'[^\n]'), ' '));
+}
+
+/// The `import` and `export` directives in [lines] that let [name] through,
+/// each with its URIs, whether it is an `export`, its `as` prefix, and the
+/// lines, from 1, where its `show` names it. How a file gets the name
+/// `--uses` asks about (#309).
+List<({List<String> uris, bool isExport, String? prefix, List<int> lines})>
+    directivesGiving(List<String> lines, String name) => [
+          for (final (start, body) in _fileDirectives(lines))
+            if (!_leadingCode(body.first).startsWith('part') &&
+                _passesOn(body, name))
+              (
+                uris: _directiveTargets(body),
+                isExport: _leadingCode(body.first).startsWith('export'),
+                prefix: _prefix.firstMatch(_clauses(body))?[1],
+                lines: [
+                  for (final line in _linesWith(_mention(name), _clauses(body)))
+                    start + line,
+                ],
+              ),
+        ];
+
+final _prefix = RegExp(r'\bas\s+([\w$]+)');
+
+/// The lines of [lines], from 1, whose code below the directives mentions
+/// [name] as a whole word (#309): outside comments and strings, though the
+/// code a string interpolates counts. Read bare when [prefixes] holds null, and
+/// as `p.name` for each prefix `p` it holds. The name after any other `.` is a
+/// member or another library's, so it does not count.
+List<int> mentions(List<String> lines, String name, Set<String?> prefixes) {
+  if (prefixes.isEmpty || !lines.any((line) => line.contains(name))) return [];
+  final code = _code(lines, nested: true);
+  for (final (start, body) in _fileDirectives(lines)) {
+    for (final (i, line) in body.indexed) {
+      code[start + i] =
+          ' ' * line.length + code[start + i].substring(line.length);
+    }
+  }
+  return _linesWith(_mention(name, prefixes), code.join('\n'));
+}
+
+/// Matches [name] as `mentions` reads it. A `...` before it is a spread, not a
+/// member access.
+RegExp _mention(String name, [Set<String?> prefixes = const {null}]) {
+  final before = [
+    for (final prefix in prefixes)
+      prefix == null ? '' : '${RegExp.escape(prefix)}\\s*\\.\\s*',
+  ].join('|');
+  return RegExp(r'(?<![\w$])(?<!(?<!\.\.)\.\s*)'
+      '(?:$before)${RegExp.escape(name)}'
+      r'(?![\w$])');
+}
+
+/// The lines of [text], from 1, where a match of [pattern] ends, each once.
+List<int> _linesWith(RegExp pattern, String text) {
+  final found = <int>{};
+  var line = 1;
+  var read = 0;
+  for (final match in pattern.allMatches(text)) {
+    line += '\n'.allMatches(text.substring(read, match.end)).length;
+    read = match.end;
+    found.add(line);
+  }
+  return found.toList();
+}
+
 /// [lines] with all but their top-level code blanked to spaces: comments,
 /// strings, and what is inside each `{}`, `()` and `[]`, whose brackets
 /// stay. Each line keeps its length. What the declaration reader reads (#296).
 /// A `#!` script line, which Dart allows only first, is blanked too.
-List<String> topLevelCode(List<String> lines) {
+List<String> topLevelCode(List<String> lines) => _code(lines, nested: false);
+
+/// [topLevelCode], or with [nested] all the code: what is inside brackets and
+/// what a string interpolates too.
+List<String> _code(List<String> lines, {required bool nested}) {
   final scanner = _SourceScanner();
   final code = <String>[];
   for (final (index, line) in lines.indexed) {
@@ -989,7 +1063,7 @@ List<String> topLevelCode(List<String> lines) {
       continue;
     }
     final buffer = StringBuffer();
-    scanner.consume(line, buffer);
+    scanner.consume(line, buffer, nested);
     code.add('$buffer');
   }
   return code;
@@ -2002,8 +2076,9 @@ class _SourceScanner {
 
   /// Advances the state past [line]. [topLevel], when given, gets the line
   /// with all but its top-level code blanked to spaces: comments, strings,
-  /// and what is inside a `{}`, `()` or `[]`, whose brackets stay.
-  void consume(String line, [StringBuffer? topLevel]) {
+  /// and what is inside a `{}`, `()` or `[]`, whose brackets stay. With
+  /// [nested] that code stays too, and what a string interpolates.
+  void consume(String line, [StringBuffer? topLevel, bool nested = false]) {
     var i = 0;
     // The end of what [topLevel] has of the line.
     var kept = 0;
@@ -2034,6 +2109,13 @@ class _SourceScanner {
         } else if (!top.raw && line.startsWith(r'${', i)) {
           _stack.add(_Nesting.code());
           i += 2;
+        } else if (nested && !top.raw && line[i] == r'$') {
+          final name = _interpolated.matchAsPrefix(line, i + 1)?[0] ?? '';
+          topLevel
+            ?..write(' ' * (i + 1 - kept))
+            ..write(name);
+          i += 1 + name.length;
+          kept = i;
         } else {
           i++;
         }
@@ -2069,7 +2151,8 @@ class _SourceScanner {
         _ended = char == ';' || char == '}';
       }
       // A bracket that opens from the top level or closes back to it is kept.
-      if (topLevel != null && (outside || top == null && _depth == 0)) {
+      if (topLevel != null &&
+          (nested || outside || top == null && _depth == 0)) {
         topLevel
           ..write(' ' * (i - kept))
           ..write(char);
@@ -2085,6 +2168,9 @@ class _SourceScanner {
     }
   }
 }
+
+/// The name after the `$` of `'$name'`, which holds no `$` itself.
+final _interpolated = RegExp(r'[A-Za-z_]\w*');
 
 /// One level of [_SourceScanner]'s nesting: a string, by its [quote] (one
 /// character or three) and whether it is [raw], or the code of a `${…}`,

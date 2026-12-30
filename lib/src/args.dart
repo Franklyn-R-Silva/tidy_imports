@@ -152,6 +152,14 @@ Run modes
                                  export it; a part's under its library. Exit
                                  1 when one is declared nowhere. Writes
                                  nothing.
+      --uses <name>              The project files that mention a public
+                                 top-level name and import it from the file
+                                 that declares it, directly or through a
+                                 barrel, each with the lines that do, and the
+                                 tests that reach them. Exit 1 when several
+                                 project files declare it: pick one with
+                                 <path>:<Name>. Reads text, not types. Writes
+                                 nothing.
       --add-missing              With a sort: run `dart analyze` on the
                                  files, and import the file that declares
                                  each undefined name, when exactly one does:
@@ -249,9 +257,10 @@ Run modes
                                  --exit-if-changed, exit 1 when the block is
                                  out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
-                                 --why, --where, --find, --add-missing,
-                                 --place, --map, --affected and --move as MCP
-                                 tools on stdin and stdout, for an AI agent.
+                                 --why, --where, --find, --uses,
+                                 --add-missing, --place, --map, --affected and
+                                 --move as MCP tools on stdin and stdout, for
+                                 an AI agent.
                                  Each tool answers with its mode's
                                  --format=json document. The --map Markdown
                                  is a resource too, tidy-imports://map.
@@ -312,6 +321,7 @@ Examples
   dart run tidy_imports --affected --since=origin/main  # tests to run
   dart run tidy_imports --why lib/domain/user.dart lib/data/
   dart run tidy_imports --find UserRepository --from lib/main.dart
+  dart run tidy_imports --uses UserRepository  # before you change it
   dart run tidy_imports --add-missing lib/main.dart  # imports it forgot
   dart run tidy_imports --place cart_repository.dart --feature lib/features/cart
   dart run tidy_imports --map --write AGENTS.md  # a map for agents
