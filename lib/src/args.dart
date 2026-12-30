@@ -209,9 +209,11 @@ Run modes
       --deps <path>...           For each Dart file: the project files it
                                  imports and the packages, the files that
                                  import it, the tests that reach it at any
-                                 depth, and the cycle it is in. Paths from the
-                                 project root, or package: URIs. Sorts
-                                 nothing, writes nothing.
+                                 depth, and the cycle it is in. The nearest
+                                 first; one past a step says how far it is and
+                                 through which file. Paths from the project
+                                 root, or package: URIs. Sorts nothing, writes
+                                 nothing.
       --depth=<n|all>            With --deps: how many steps it follows the
                                  imports both ways. Default 1.
       --why <from> <to>          The shortest chain of imports, exports and
@@ -223,10 +225,11 @@ Run modes
       --affected <path>...       The tests that reach the changed files, paths
                                  from the project root or package: URIs,
                                  through the import graph, each with the
-                                 reason. A file that is not Dart selects every
-                                 test of its package, and a helper under
-                                 test/ that nothing imports every test in
-                                 that folder. Writes nothing.
+                                 reason, the shortest chain first. A file that
+                                 is not Dart selects every test of its
+                                 package, and a helper under test/ that
+                                 nothing imports every test in that folder.
+                                 Writes nothing.
       --since=<git-ref>          With --affected: read the changed files from
                                  git instead, everything since the commit
                                  <git-ref> and HEAD share, the working tree

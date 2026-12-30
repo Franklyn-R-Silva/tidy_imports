@@ -607,6 +607,7 @@ Future<void> main(List<String> args) async {
       includeFiles: config.includeFiles,
       members: members,
       depth: depth,
+      featureDepth: featureDepth,
     ));
   }
 
@@ -3067,8 +3068,9 @@ String? _graphPath(
 /// `--deps`: for each of [paths], the project files it imports and the files
 /// that import it, [depth] steps out (null: to the end), the packages from
 /// outside the project those imports reach, the tests that reach it at any
-/// depth and the cycle it is in (#136). Reads the graph `--report` reads.
-/// Returns the exit code.
+/// depth and the cycle it is in (#136). Each list has the nearest first, and
+/// an entry past one step says how far it is and through which file (#402).
+/// Reads the graph `--report` reads. Returns the exit code.
 int _deps(
   String currentPath,
   String packageName,
@@ -3076,6 +3078,7 @@ int _deps(
   required List<String> includeFiles,
   required List<String> members,
   required int? depth,
+  required int featureDepth,
 }) {
   final Map<String, File> scanned;
   try {
@@ -3104,18 +3107,36 @@ int _deps(
   final importers = graph.importers;
 
   // Every file up to [steps] edges from [start] along [next], [start] left
-  // out; null steps walks to the end.
-  List<String> walk(String start, Set<String>? Function(String) next,
+  // out, with its distance and the file one step nearer, the first by path
+  // when several are; null steps walks to the end. The nearest first, then
+  // those in [start]'s feature, then by path. One step alone is by path.
+  Map<String, ({int distance, String via})> walk(
+      String start, Iterable<String>? Function(String) next,
       [int? steps]) {
-    final seen = {start};
-    var frontier = {start};
-    for (var step = 0;
-        frontier.isNotEmpty && (steps == null || step < steps);
+    final feature = steps == 1 ? null : graph.featureOf(start, featureDepth);
+    bool near(String file) =>
+        feature != null && graph.featureOf(file, featureDepth) == feature;
+    final found = <String, ({int distance, String via})>{};
+    var frontier = [start];
+    for (var step = 1;
+        frontier.isNotEmpty && (steps == null || step <= steps);
         step++) {
-      frontier = {for (final file in frontier) ...?next(file)}.difference(seen);
-      seen.addAll(frontier);
+      final via = <String, String>{};
+      for (final file in frontier) {
+        for (final other in next(file) ?? const <String>[]) {
+          if (other == start || found.containsKey(other)) continue;
+          via.putIfAbsent(other, () => file);
+        }
+      }
+      frontier = via.keys.toList()..sort();
+      for (final file in [
+        ...frontier.where(near),
+        ...frontier.where((file) => !near(file)),
+      ]) {
+        found[file] = (distance: step, via: via[file]!);
+      }
     }
-    return (seen..remove(start)).toList()..sort();
+    return found;
   }
 
   final ownPackages = graph.packages.values.toSet();
@@ -3128,52 +3149,69 @@ int _deps(
   };
 
   for (final (index, path) in targets.indexed) {
-    final imports = walk(path, (file) => graph.edges[file], depth);
+    // A package is one step past the file that imports it, so at --depth=n
+    // only the files fewer than n steps out bring theirs: at 1, the file's own.
+    final reached = walk(
+        path,
+        (file) => [
+              ...?graph.edges[file],
+              for (final uri in directives[file] ?? const <String>[])
+                if (uri.startsWith('package:') &&
+                    !ownPackages.contains(
+                        uri.substring('package:'.length).split('/').first))
+                  uri.split('/').first,
+            ],
+        depth);
+    final imports = {...reached}
+      ..removeWhere((entry, _) => entry.startsWith('package:'));
+    final packages = {...reached}
+      ..removeWhere((entry, _) => !entry.startsWith('package:'));
     final importedBy = walk(path, (file) => importers[file], depth);
     // Only what `dart test` runs: a helper under test/ is not a test.
     final tests = walk(path, (file) => importers[file])
-        .where((file) =>
-            file.endsWith('_test.dart') && testFolders.any(file.startsWith))
-        .toList();
-    // A package is one step past the file that imports it, so at --depth=n
-    // only the files fewer than n steps out bring theirs: at 1, the file's own.
-    final importing = depth == null
-        ? imports
-        : walk(path, (file) => graph.edges[file], depth - 1);
-    final packages = {
-      for (final file in [path, ...importing])
-        for (final uri in directives[file]!)
-          if (uri.startsWith('package:'))
-            uri.substring('package:'.length).split('/').first,
-    }.where((name) => !ownPackages.contains(name)).toList()
-      ..sort();
+      ..removeWhere((file, _) =>
+          !file.endsWith('_test.dart') || !testFolders.any(file.startsWith));
     final cycle = cycleOf[path];
+    // A file of a cycle can be nearer one way than the other: the shorter.
+    final distance = <String, int>{};
+    for (final list in [imports, importedBy, tests]) {
+      list.forEach((file, reach) => distance.update(
+          file, (other) => min(other, reach.distance),
+          ifAbsent: () => reach.distance));
+    }
 
     _add('deps', {
       'path': path,
-      'imports': imports,
+      'imports': [...imports.keys],
       // Not importedBy and cycle, a count and an index in --report's
       // files[]; a package bare, as --where and --report name it (#262).
-      'packages': packages,
-      'importers': importedBy,
-      'tests': tests,
+      'packages': [
+        for (final name in packages.keys) name.substring('package:'.length),
+      ],
+      'importers': [...importedBy.keys],
+      'tests': [...tests.keys],
+      'distance': distance,
       'cycleFiles': cycle,
     });
 
     if (index > 0) stdout.writeln();
     stdout.writeln(path);
-    void section(String title, List<String> entries) {
+    void section(
+        String title, Map<String, ({int distance, String via})> entries) {
       stdout.writeln('  $title (${entries.length})');
-      final width = entries.fold(0, (w, entry) => max(w, entry.length));
-      for (final entry in entries) {
-        stdout.writeln(cycle != null && identical(cycleOf[entry], cycle)
-            ? '    ${entry.padRight(width)}  ↺ cycle'
-            : '    $entry');
-      }
+      final width = entries.keys.fold(0, (w, entry) => max(w, entry.length));
+      entries.forEach((entry, reach) {
+        final notes = [
+          if (cycle != null && identical(cycleOf[entry], cycle)) '↺ cycle',
+          if (reach.distance > 1) '(${reach.distance}, via ${reach.via})',
+        ];
+        stdout.writeln(notes.isEmpty
+            ? '    $entry'
+            : '    ${entry.padRight(width)}  ${notes.join('  ')}');
+      });
     }
 
-    section(
-        'imports', [...imports, for (final name in packages) 'package:$name']);
+    section('imports', {...imports, ...packages});
     section('imported by', importedBy);
     section('tests that reach it', tests);
   }
@@ -4884,7 +4922,18 @@ int _affected(
     }
   });
 
-  final affected = selected.keys.toList()..sort();
+  // The shortest chain first (#402): a changed test, then those that import a
+  // change. A test that no chain leads to goes last.
+  int steps(String test) => switch (selected[test]!) {
+        (because: _, through: null) => graph.edges.length,
+        (:final because, through: _) when because == test => 0,
+        (because: _, :final through?) => through.length + 1,
+      };
+  final affected = selected.keys.toList()
+    ..sort((a, b) {
+      final byLength = steps(a).compareTo(steps(b));
+      return byLength != 0 ? byLength : a.compareTo(b);
+    });
   for (final test in affected) {
     final (:because, :through) = selected[test]!;
     _add('affected', {'path': test, 'because': because, 'through': through});
@@ -6464,7 +6513,8 @@ final _tools = <String, _Tool>{
   'file_deps': (
     description: 'For each Dart file: the project files and packages it '
         'imports, the files that import it, the tests that reach it at any '
-        'depth, and the import cycle it is in. Use it before changing or '
+        'depth, and the import cycle it is in. The nearest first, with how '
+        'far each file is in "distance". Use it before changing or '
         'deleting a file. Writes nothing. "paths" holds plain paths or '
         'package: URIs, not regular expressions.',
     properties: {
@@ -6674,8 +6724,9 @@ final _tools = <String, _Tool>{
   ),
   'affected_tests': (
     description: 'The tests that reach the changed files through the import '
-        'graph, each with the reason: the tests to run after a change. Give '
-        'the changed paths, or "since" to read them from git. Writes nothing. '
+        'graph, each with the reason, the shortest chain of imports first: '
+        'the tests to run after a change. Give the changed paths, or "since" '
+        'to read them from git. Writes nothing. '
         '"paths" holds plain paths or package: URIs, not regular '
         'expressions. Run the tests under integration_test/ apart, with '
         'flutter test integration_test: flutter test refuses to run them '

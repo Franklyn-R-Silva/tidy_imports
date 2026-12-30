@@ -657,7 +657,7 @@ lib/core/session.dart
     test/core/session_test.dart
   tests that reach it (2)
     test/core/session_test.dart
-    test/features/auth/login_test.dart
+    test/features/auth/login_test.dart  (2, via lib/features/auth/login.dart)
 ```
 
 - **imports**: the project files it imports, exports or includes as a `part`,
@@ -668,12 +668,34 @@ lib/core/session.dart
   `integration_test/` (a workspace member's included) that reach it at any
   depth, through helpers too. This is the list to run after changing it.
 - `↺ cycle` marks a neighbour in the same [cycle](#findings) as the file.
+- **The nearest first.** `(2, via lib/features/auth/login.dart)` marks an entry
+  past one step: how many steps away it is, and the file one step nearer, the
+  first by path when there are several.
 
 `--depth=<n>` follows imports and importers `n` steps out instead of one, and
 `--depth=all` follows them to the end. A package counts as one step past the
 file that imports it, so at `--depth=2` the packages are the file's own and
-those of the files it imports. Give several paths for several answers. A
-`package:` URI works too, resolved as [`--where`](getting-started.md#finding-a-file-and-the-import-that-reaches-it)
+those of the files it imports. Past one step, files at the same distance have
+those of the file's own feature first (at
+[`feature_depth`](configuration.md)), then go by path:
+
+```
+$ dart run tidy_imports --deps lib/core/api_client.dart --depth=all
+lib/core/api_client.dart
+  imports (2)
+    lib/core/session.dart       ↺ cycle
+    package:shared_preferences  (2, via lib/core/session.dart)
+  imported by (4)
+    lib/core/session.dart               ↺ cycle
+    lib/features/auth/login.dart        (2, via lib/core/session.dart)
+    test/core/session_test.dart         (2, via lib/core/session.dart)
+    test/features/auth/login_test.dart  (3, via lib/features/auth/login.dart)
+  tests that reach it (2)
+    test/core/session_test.dart         (2, via lib/core/session.dart)
+    test/features/auth/login_test.dart  (3, via lib/features/auth/login.dart)
+```
+
+Give several paths for several answers. A `package:` URI works too, resolved as [`--where`](getting-started.md#finding-a-file-and-the-import-that-reaches-it)
 resolves it. A path the graph does not know is one `Error:` line and exit 1.
 
 It reads what `--report` reads: the same files, with the same workspace and
@@ -692,6 +714,12 @@ per path:
   "packages": ["shared_preferences"],
   "importers": ["lib/core/api_client.dart", "lib/features/auth/login.dart", "test/core/session_test.dart"],
   "tests": ["test/core/session_test.dart", "test/features/auth/login_test.dart"],
+  "distance": {
+    "lib/core/api_client.dart": 1,
+    "lib/features/auth/login.dart": 1,
+    "test/core/session_test.dart": 1,
+    "test/features/auth/login_test.dart": 2
+  },
   "cycleFiles": ["lib/core/api_client.dart", "lib/core/session.dart"]
 }
 ```
@@ -701,6 +729,9 @@ per path:
   tell it from a file.
 - `importers` is the list of files that import it, the name `--report`'s
   `misplaced` entries use too. `--report`'s `importedBy` is a count.
+- `distance` says how many steps away each file of `imports`, `importers` and
+  `tests` is. A file of a cycle can be in two lists at different distances: it
+  gets the shorter one.
 - `cycleFiles` is the whole group of files that import each other, or
   `null`. `--report`'s `cycle` is an index into its `cycles`.
 - `tests` lists each test by its path from the project root. `--affected`
@@ -844,9 +875,9 @@ dart run tidy_imports --affected --since=origin/main
 
 ```
 3 changed files → 3 of 212 tests
-  test/core/session_test.dart          imports lib/core/session.dart
-  test/features/auth/login_test.dart   → lib/features/auth/login.dart → lib/core/session.dart
-  test/main_test.dart                  changed
+  test/main_test.dart                 changed
+  test/core/session_test.dart         imports lib/core/session.dart
+  test/features/auth/login_test.dart  → lib/features/auth/login.dart → lib/core/session.dart
 ```
 
 - **The changed files.** `--affected <path>...` takes them as paths from the
@@ -859,6 +890,9 @@ dart run tidy_imports --affected --since=origin/main
 - **The reason.** `changed` for a test that changed itself, `imports` for one
   that imports a changed file, and otherwise the shortest chain of imports
   from the test to a change.
+- **The order.** The shortest chain first, in every format: the tests that
+  changed, those that import a change, then the ones further away, by path at
+  the same length. Those that imports cannot trace come last.
 - **Deleted and renamed files.** A rename is a delete and an add. A deleted
   file selects the tests that still reach it through files that did not
   change; an importer that changed is a changed file itself. So every test
