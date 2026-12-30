@@ -220,7 +220,8 @@ Run modes
                                  <git-ref> and HEAD share, the working tree
                                  and new files included. With --report: say
                                  only what changed since that commit, the
-                                 findings added and those fixed;
+                                 findings added, those fixed and how each
+                                 feature's coupling moved;
                                  --exit-if-changed fails on added ones alone.
       --map                      Print a short Markdown map of the project:
                                  packages, entry points, features with their
