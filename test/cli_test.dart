@@ -2704,6 +2704,13 @@ dependencies:
       final report = jsonDecode(result.stdout as String) as Map;
       expect(report['schemaVersion'], 1);
       expect(report['files'], isEmpty);
+      expect(report['summary'], {
+        'files': 0,
+        'cycles': 0,
+        'unreachable': 0,
+        'forbidden': 0,
+        'devOnly': 0,
+      });
       expect(
         report['dependencies'],
         {'unused': [], 'devOnly': [], 'testOnly': []},
@@ -5819,6 +5826,13 @@ lib/features/wish/data/wish_repository.dart
   "changed": [],
   "package": "demo",
   "featureDepth": 1,
+  "summary": {
+    "files": 2,
+    "cycles": 0,
+    "unreachable": 0,
+    "forbidden": 0,
+    "devOnly": 0
+  },
   "files": [
     {
       "path": "lib/a.dart",
@@ -6848,6 +6862,28 @@ User  class  lib/core/user.dart:3
           {'from': 'lib/home', 'to': 'lib/cart', 'edges': 1},
         ],
       });
+      // The new features were not there at the ref (#314).
+      expect(since['features'], [
+        {
+          'name': 'lib',
+          'before': {'afferent': 0, 'efferent': 0, 'instability': null},
+          'after': {'afferent': 0, 'efferent': 1, 'instability': 1},
+        },
+        {
+          'name': 'lib/cart',
+          'before': null,
+          'after': {
+            'afferent': 2,
+            'efferent': 1,
+            'instability': closeTo(1 / 3, 1e-9),
+          },
+        },
+        {
+          'name': 'lib/home',
+          'before': null,
+          'after': {'afferent': 1, 'efferent': 1, 'instability': 0.5},
+        },
+      ]);
       expect((since['fixed'] as Map)['unreachable'], ['lib/old_dead.dart']);
       expect((since['fixed'] as Map)['cycles'], isEmpty);
 
@@ -6869,6 +6905,10 @@ User  class  lib/core/user.dart:3
           '┃     lib/home → lib/cart\n'
           '┃  ✔ Fixed: 1 file no entry point reaches\n'
           '┃     lib/old_dead.dart\n'
+          '┃  3 features whose imports in or out changed:\n'
+          '┃     lib: instability — → 1.00, out 0 → 1\n'
+          '┃     lib/cart: instability — → 0.33, in 0 → 2, out 0 → 1\n'
+          '┃     lib/home: instability — → 0.50, in 0 → 1, out 0 → 1\n'
           '┗━━ ✖ 3 new findings\n');
       expect(
           text.stderr,
@@ -6882,6 +6922,43 @@ User  class  lib/core/user.dart:3
               as Map)['results'] as List;
       expect([for (final result in results) (result as Map)['ruleId']],
           ['import-cycle', 'unreachable-file', 'forbidden-import']);
+    }, skip: skip);
+
+    test('says how the coupling of a feature moved, and passes (#314)', () {
+      write('lib/core/api.dart', '\n');
+      write('lib/cart/cart.dart', "import '../core/api.dart';\n");
+      write('lib/gone/gone.dart', "import '../core/api.dart';\n");
+      write('lib/still/still.dart', "import '../core/api.dart';\n");
+      write(
+          'lib/main.dart',
+          "import 'cart/cart.dart';\nimport 'gone/gone.dart';\n"
+              "import 'still/still.dart';\nvoid main() {}\n");
+      commitBase();
+      File('${temp.path}/lib/gone/gone.dart').deleteSync();
+      write('lib/cart/page.dart', "import '../core/api.dart';\n");
+      write('lib/cart/cart.dart',
+          "import '../core/api.dart';\nimport 'page.dart';\n");
+      write(
+          'lib/main.dart',
+          "import 'cart/cart.dart';\nimport 'still/still.dart';\n"
+              'void main() {}\n');
+
+      final result = run(['--report', '--since=base', '--exit-if-changed']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      // Not lib/still, whose imports are as they were. lib/core's three
+      // importers are other files, but still three.
+      expect(
+          result.stdout,
+          '┏━━ What this change does to the import graph (since base)\n'
+          '┃  ✔ Fixed: 2 dependencies between features\n'
+          '┃     lib → lib/gone\n'
+          '┃     lib/gone → lib/core\n'
+          '┃  3 features whose imports in or out changed:\n'
+          '┃     lib: out 3 → 2\n'
+          '┃     lib/cart: instability 0.50 → 0.67, out 1 → 2\n'
+          '┃     lib/gone: instability 0.50 → —, in 1 → 0, out 1 → 0\n'
+          '┗━━ ✔ 0 new findings\n');
     }, skip: skip);
 
     test('a crafted tree writes nothing outside its folder', () async {

@@ -2076,7 +2076,8 @@ Future<int> _report(
     String commit,
     ImportGraph graph,
     _Findings added,
-    _Findings fixed
+    _Findings fixed,
+    List<_FeatureChange> features,
   })? change;
   if (since != null) {
     final base = await _treeAt(currentPath, since, graph);
@@ -2102,8 +2103,13 @@ Future<int> _report(
     }
     if (before == null) return 1;
     final (:added, :fixed) = _compare(now, before);
-    change =
-        (commit: base.commit, graph: before.graph, added: added, fixed: fixed);
+    change = (
+      commit: base.commit,
+      graph: before.graph,
+      added: added,
+      fixed: fixed,
+      features: _featureChanges(graph, before.graph, featureDepth),
+    );
   }
 
   final findings = _failing(change?.added ?? report);
@@ -2134,6 +2140,14 @@ Future<int> _report(
             'commit': change.commit,
             'new': _findingsJson(change.added),
             'fixed': _findingsJson(change.fixed),
+            'features': [
+              for (final (:name, :before, :after) in change.features)
+                {
+                  'name': name,
+                  'before': _couplingJson(before),
+                  'after': _couplingJson(after),
+                },
+            ],
           },
         });
       }
@@ -2183,7 +2197,7 @@ Future<int> _report(
       stdout.write(mermaid);
     case _ when change != null:
       _printSince(since!, graph, change.graph, change.added, change.fixed,
-          findings: findings);
+          features: change.features, findings: findings);
     default:
       _printReport(
         graph,
@@ -2307,6 +2321,42 @@ int _failing(_Findings found) =>
   );
 }
 
+/// A feature whose imports in or out a change altered (#314), [before] null
+/// when it was not there at the ref and [after] when it is gone.
+typedef _FeatureChange = ({
+  String name,
+  FeatureMetrics? before,
+  FeatureMetrics? after,
+});
+
+/// The features at [depth] whose imports in or out differ between [before] and
+/// [now], by name. One that is only in one of them counts as having none in the
+/// other.
+List<_FeatureChange> _featureChanges(
+  ImportGraph now,
+  ImportGraph before,
+  int depth,
+) {
+  final then = {for (final f in before.features(depth)) f.name: f};
+  final today = {for (final f in now.features(depth)) f.name: f};
+  return [
+    for (final name in {...then.keys, ...today.keys}.toList()..sort())
+      if ((then[name]?.afferent ?? 0) != (today[name]?.afferent ?? 0) ||
+          (then[name]?.efferent ?? 0) != (today[name]?.efferent ?? 0))
+        (name: name, before: then[name], after: today[name]),
+  ];
+}
+
+/// One side of a [_FeatureChange] in the JSON of `--report --since`, each key
+/// as `metrics.features` has it.
+Map<String, Object?>? _couplingJson(FeatureMetrics? feature) => feature == null
+    ? null
+    : {
+        'afferent': feature.afferent,
+        'efferent': feature.efferent,
+        'instability': feature.instability,
+      };
+
 /// The import cycle [group] as the text report prints it: a walk along the
 /// imports of [graph] back to its first file.
 String _cycleLine(ImportGraph graph, List<String> group) {
@@ -2342,13 +2392,15 @@ Map<String, Object?> _findingsJson(_Findings found) => {
 
 /// The text form of `--report --since` (#298): what the change since [ref]
 /// added, then what it fixed, each cycle walked in its own graph, [now] or
-/// [before]. [findings] is how many of [added] fail the run.
+/// [before], then the coupling of the [features] it altered, as information.
+/// [findings] is how many of [added] fail the run.
 void _printSince(
   String ref,
   ImportGraph now,
   ImportGraph before,
   _Findings added,
   _Findings fixed, {
+  required List<_FeatureChange> features,
   required int findings,
 }) {
   stdout.writeln('┏━━ What this change does to the import graph '
@@ -2420,6 +2472,24 @@ void _printSince(
         '${fresh}dependencies between features', [
       for (final pair in coupling) '${pair.from} → ${pair.to}',
     ]);
+  }
+  if (features.isNotEmpty) {
+    stdout.writeln('┃  ${features.length} '
+        '${features.length == 1 ? 'feature' : 'features'} whose imports '
+        'in or out changed:');
+    for (final (:name, before: was, after: now) in features) {
+      String instability(FeatureMetrics? f) =>
+          f?.instability?.toStringAsFixed(2) ?? '—';
+      final changed = [
+        for (final (what, old, current) in [
+          ('instability', instability(was), instability(now)),
+          ('in', '${was?.afferent ?? 0}', '${now?.afferent ?? 0}'),
+          ('out', '${was?.efferent ?? 0}', '${now?.efferent ?? 0}'),
+        ])
+          if (old != current) '$what $old → $current',
+      ];
+      stdout.writeln('┃     $name: ${changed.join(', ')}');
+    }
   }
   stdout.writeln('┗━━ ${findings == 0 ? '✔'.green() : '✖'.red()} '
       '$findings new ${findings == 1 ? 'finding' : 'findings'}');
@@ -6352,7 +6422,8 @@ final _tools = <String, _Tool>{
         'files, how the features couple, and under "untested" the files in '
         'lib/ no test reaches. Writes nothing. Returns the JSON '
         'document of --report. Given "since", its "since" key holds what a '
-        'change did: the findings "new" since that git ref, and "fixed".',
+        'change did: the findings "new" since that git ref, and "fixed", and '
+        'the "features" whose imports in or out it altered, before and after.',
     properties: {
       'patterns': _pathsSchema('Regular expressions on the path from the '
           'project root that narrow what is reported. None reports the whole '

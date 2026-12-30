@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 
 // Project imports:
 import 'package:tidy_imports/src/config.dart';
+import 'package:tidy_imports/src/dependencies.dart';
 import 'package:tidy_imports/src/graph.dart';
 import 'package:tidy_imports/src/graph_export.dart';
 import 'package:tidy_imports/src/sort.dart';
@@ -1265,6 +1266,33 @@ void main() {
       expect(metrics['features'] as List, hasLength(3));
     });
 
+    test('JSON counts its lists in summary (#314)', () {
+      final report = reportJson(
+        graph,
+        packageName: 'app',
+        files: nodes,
+        cycles: graph.cycles(),
+        unreachable: ['lib/dead.dart'],
+        forbidden: [
+          ('lib/b/y.dart', 'lib/b/z.dart'),
+          ('lib/a/x.dart', 'lib/b/y.dart'),
+        ],
+        dependencies: const DependencyAudit([
+          'intl'
+        ], {
+          'mocktail': ['lib/a/x.dart', 'lib/b/z.dart'],
+        }).toJson(),
+      );
+
+      expect(report['summary'], {
+        'files': nodes.length,
+        'cycles': 1,
+        'unreachable': 1,
+        'forbidden': 2,
+        'devOnly': 1,
+      });
+    });
+
     test('JSON lists only the files in scope', () {
       final report = reportJson(
         graph,
@@ -1274,6 +1302,9 @@ void main() {
         unreachable: ['lib/dead.dart'],
         untested: ['lib/b/z.dart', 'lib/b/y.dart'],
       );
+
+      expect(report['summary'],
+          {'files': 1, 'cycles': 0, 'unreachable': 0, 'forbidden': 0});
 
       expect(report['files'] as List, hasLength(1));
       expect(report['unreachable'], isEmpty);

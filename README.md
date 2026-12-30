@@ -337,7 +337,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--doctor` · `--apply` | Check the config against your lints · write the fixes |
 | `--suggest-rules` · `--features` · `--apply` | The `forbidden_imports` rules the project already keeps, between layers · and features · written into the config |
 | `--report` · `--format` · `--feature-depth` | Read the import graph · as text, Mermaid, DOT, JSON or SARIF · feature size |
-| `--report --since=<git-ref>` | Only what changed since a git ref: the findings added, which alone fail `--exit-if-changed`, and those fixed |
+| `--report --since=<git-ref>` | Only what changed since a git ref: the findings added, which alone fail `--exit-if-changed`, those fixed, and how each feature's coupling moved |
 | `--dry-run` · `--exit-if-changed` · `--diff` | Write nothing · fail when something would change (`--format=github` marks each file in the pull request) · show the change as a diff |
 | `--format=json` | Any run but `--stdin`: [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents) on stdout instead of the text, for a script or an agent |
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |

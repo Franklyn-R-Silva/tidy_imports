@@ -451,6 +451,7 @@ dart run tidy_imports --report --format=json > imports.json
   "changed": [],
   "package": "shop",
   "featureDepth": 1,
+  "summary": { "files": 12, "cycles": 1, "unreachable": 1, "forbidden": 1, "devOnly": 1 },
   "files": [
     {
       "path": "lib/core/api_client.dart",
@@ -487,6 +488,10 @@ dart run tidy_imports --report --format=json > imports.json
   "errors": []
 }
 ```
+
+`summary` counts the lists of the same names, `devOnly` the packages of
+`dependencies.devOnly`: the numbers to
+[chart over time](ci.md#the-metrics-over-time).
 
 `schemaVersion` changes only when a field changes meaning or goes away; a new
 field is not a new version. `tool`, `version`, `mode`, `ok`, `changed`,
@@ -572,6 +577,9 @@ dart run tidy_imports --report --since=origin/main
 ┃     lib/features/cart → lib/features/home
 ┃  ✔ Fixed: 1 file no entry point reaches
 ┃     lib/features/home/legacy_banner.dart
+┃  2 features whose imports in or out changed:
+┃     lib/features/cart: instability 0.40 → 0.50, out 2 → 3
+┃     lib/features/home: instability 0.75 → 0.60, in 1 → 2
 ┗━━ ✖ 1 new finding
 ```
 
@@ -592,6 +600,12 @@ dependencies between features at `--feature-depth`. The working tree is the
   already held all its files: one that grew, or merged two, is new; one that
   shrank or split is not. It counts as fixed only when none of its files is in
   a cycle any more.
+- **The coupling of each feature it moved is information**: its
+  [instability and its imports in and out](#coupling-between-features), before
+  and after, only those that differ. It never fails `--exit-if-changed`. A
+  feature that is new or gone has no imports on the other side, and `—` is the
+  instability of a feature with none. It is of the whole package, whatever the
+  pattern.
 - **A renamed file's findings are new**, and the old path's are fixed: git's
   rename detection is not read.
 - **The rules are today's.** `tidy_imports.yaml` (`forbidden_imports`,
@@ -607,7 +621,10 @@ dependencies between features at `--feature-depth`. The working tree is the
 - `--format=json` keeps every key of the report, the whole project's, and
   adds `since`: `ref`, `commit` and the findings `new` and `fixed`, each with
   the keys `cycles`, `forbidden`, `unreachable`, `misplaced`, `dependencies`
-  and `coupling` written as the report writes them. `--format=sarif` carries
+  and `coupling` written as the report writes them. Its `features` lists each
+  feature whose imports in or out changed: `name`, and `before` and `after`,
+  each with `afferent`, `efferent` and `instability`, or `null` when the
+  feature is not there. `--format=sarif` carries
   only the new ones, so code scanning marks what the pull request added. A
   drawing cannot show a difference: `--format=mermaid` and `dot` are refused.
 - Nothing in the repository is written. git lists the tree and prints its
