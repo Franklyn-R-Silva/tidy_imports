@@ -206,6 +206,78 @@ jobs:
 - `--format=sarif` with `--since` writes only the new findings, for
   [code scanning](#findings-in-code-scanning) to mark in the pull request.
 
+### The metrics over time
+
+One report says how the project is today. To see whether it is getting better
+or worse, keep the numbers of each push to `main`. This workflow adds one line
+to `history.jsonl`, on a branch of its own that it creates the first time:
+
+```yaml
+name: import metrics
+on:
+  push:
+    branches: [main]
+
+concurrency: import-metrics # two pushes at once would race for the branch
+
+jobs:
+  metrics:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the import-metrics branch
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+      - run: dart pub get
+      - run: dart run tidy_imports --report --format=json > "$RUNNER_TEMP/report.json"
+
+      - name: Add this commit to the history
+        run: |
+          metrics="$RUNNER_TEMP/metrics"
+          if git fetch --depth=1 origin import-metrics; then
+            git worktree add --detach "$metrics" FETCH_HEAD
+          else
+            git worktree add --orphan -b import-metrics "$metrics"
+          fi
+          jq -c --arg commit "$GITHUB_SHA" --arg date "$(git show -s --format=%cI)" \
+            '{$date, $commit, summary, features: .metrics.features}' \
+            "$RUNNER_TEMP/report.json" >> "$metrics/history.jsonl"
+          cd "$metrics"
+          git add history.jsonl
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Import metrics of $GITHUB_SHA"
+          git push origin HEAD:refs/heads/import-metrics
+```
+
+To chart it, turn the lines into CSV and open that in a spreadsheet: the
+[`summary`](import-graph.md#json) of each commit, or the instability of each
+feature:
+
+```sh
+git fetch origin import-metrics
+git show FETCH_HEAD:history.jsonl > history.jsonl
+
+jq -r '[.date, (.summary | .files, .cycles, .unreachable, .forbidden, .devOnly)] | @csv' history.jsonl > summary.csv
+jq -r '.date as $date | .features[] | [$date, .name, .instability] | @csv' history.jsonl > features.csv
+```
+
+- The features are the folders at `feature_depth` in the config, `1` by default.
+  The `lib/features/<name>/` layout needs
+  [`feature_depth: 2`](import-graph.md#coupling-between-features). Set it there,
+  not with a flag here, so that `--report --since` on a pull request reads the
+  same features.
+- The report exits 0 whatever it finds, so a push with findings is kept too.
+- GitHub keeps one waiting run per `concurrency` group, so of several pushes in
+  a few minutes the ones between can be missing.
+- A ruleset that covers every branch has to let the workflow push to
+  `import-metrics`. To push nothing, upload `report.json` with
+  `actions/upload-artifact` instead: GitHub deletes an artifact after 90 days
+  by default.
+
+A pull request shows how it moves each feature with
+[`--report --since`](import-graph.md#what-a-change-adds---since).
+
 ## Exit codes
 
 | Code | When |

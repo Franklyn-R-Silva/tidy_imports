@@ -49,6 +49,13 @@
   `untested`, a list, and an `untested` count in each of `metrics.features`.
   `--map`'s Health line gains the count, so a `--map --write` block changes
   once: run `--map --write` again after upgrading
+* `--report --format=json` has a `summary`, the counts to chart over time:
+  `files`, `cycles`, `unreachable`, `forbidden` and `devOnly` (#314).
+  `--report --since` says how the change moves each feature's coupling, such as
+  `lib/features/cart: instability 0.40 → 0.75, out 2 → 9`, and in JSON under
+  `since.features`, `before` and `after`. It is information and never fails
+  `--exit-if-changed`. [A CI recipe](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#the-metrics-over-time)
+  keeps the numbers of each push to `main`
 
 ### Fixes
 

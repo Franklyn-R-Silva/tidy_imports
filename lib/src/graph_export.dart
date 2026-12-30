@@ -142,6 +142,8 @@ String toDot(
 /// [forbidden] is what [ImportGraph.forbidden] found, as the caller scoped it.
 /// [untested] is every library file no test reaches, in scope or not: the list
 /// is cut to [files], the count of each feature is of the whole feature.
+/// `summary` counts the lists beside it, for a chart to read one object (#314);
+/// its `devOnly` is there when [dependencies] is.
 Map<String, Object?> reportJson(
   ImportGraph graph, {
   required String packageName,
@@ -160,6 +162,7 @@ Map<String, Object?> reportJson(
   final fanIn = graph.fanIn();
   final fanOut = graph.fanOut();
   final dead = unreachable.toSet();
+  final deadInScope = dead.where(scope.contains).toList()..sort();
   final cycleOf = <String, int>{};
   for (final (index, group) in cycles.indexed) {
     for (final file in group) {
@@ -176,6 +179,14 @@ Map<String, Object?> reportJson(
     'schemaVersion': reportSchemaVersion,
     'package': packageName,
     'featureDepth': featureDepth,
+    'summary': {
+      'files': scope.length,
+      'cycles': cycles.length,
+      'unreachable': deadInScope.length,
+      'forbidden': forbidden.length,
+      if (dependencies?['devOnly'] case final List<Object?> devOnly)
+        'devOnly': devOnly.length,
+    },
     'files': [
       for (final file in scope.toList()..sort())
         {
@@ -189,10 +200,7 @@ Map<String, Object?> reportJson(
         },
     ],
     'cycles': cycles,
-    'unreachable': [
-      for (final file in dead.toList()..sort())
-        if (scope.contains(file)) file,
-    ],
+    'unreachable': deadInScope,
     'forbidden': [
       for (final (from, to) in forbidden) {'from': from, 'to': to},
     ],
