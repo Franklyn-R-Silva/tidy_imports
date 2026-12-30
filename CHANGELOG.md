@@ -80,6 +80,10 @@
 
 * The README shows its `--format=mermaid` example as an image, because pub.dev
   does not render Mermaid and showed the diagram's source (#409)
+* [How right the graph is](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/architecture.md#accuracy),
+  measured on four public projects with the new `tool/accuracy_bench.dart`
+  (#400): every import of a file that exists is linked to it, and `--affected`
+  lists 81% to 100% of the tests that past commits changed with the code
 
 ## 3.1.0 (2026-12-10)
 

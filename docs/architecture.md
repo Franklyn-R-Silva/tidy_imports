@@ -162,6 +162,38 @@ On riverpod's workspace (1,669 files, 6.7 MB) a call went from 1.0 s to 0.3-0.4 
 
 **Score and supply chain.** A `pana` job runs pub.dev's own scorer and fails below the maximum (160/160): dartdoc coverage, the dependency lower bounds and platform support are judged only after upload otherwise, when the version can no longer change. It installs the latest pana on purpose, since pub.dev does the same, so a new pana check can turn it red without a code change — that is the signal, not noise. `dependency review` blocks a PR that adds a pub package or an action with a known vulnerability; Dependabot alerts only fire once it is on `main`. Workflows default to a read-only token (`contents: read` at the top, and the repository default is read too), jobs carry a `timeout-minutes`, PR runs cancel when a newer push supersedes them, and every action is pinned to a commit SHA that Dependabot bumps. CodeQL runs as GitHub's *default setup* (a repository setting, no workflow file) on the `actions` language — Dart is not one CodeQL supports. `scorecard.yml` runs OpenSSF Scorecard on `main` weekly and files each gap as a code-scanning alert; its job may only use the actions Scorecard allows, or the publish is rejected. `context7.yml` asks [Context7](https://context7.com/franklyn-r-silva/tidy_imports) to re-index the docs when a GitHub release is published (one `curl`, no actions, needs the `CONTEXT7_API_KEY` secret); left alone, Context7 refreshes a library only as often as its popularity earns.
 
+## Accuracy
+
+`dart tool/accuracy_bench.dart <binary> <folder>` measures whether the graph's answers are right (#400), as `tool/mcp_bench.dart` measures how long they take (#303). It clones four public projects, each pinned to a commit in the script, and takes about 2 minutes once they are cloned. The large Flutter app is [zulip-flutter](https://github.com/zulip/zulip-flutter), whose commits carry their tests. Measured on 2026-12-30 with the code of `b46388b`.
+
+**Import resolution.** Every URI of an `import`, `export` or `part` that names a project file, as `package:analyzer` parses the directive and Dart's `Uri.resolve` resolves it, looked up in the edges of `--report`:
+
+| Project | Files read | Directives | Linked | No such file | Not linked |
+|---|--:|--:|--:|--:|--:|
+| tidy_imports `b46388b` | 39 | 69 | 69 | 0 | 0 |
+| riverpod `eefce89` | 1,990 | 4,057 | 3,974 | 83 | 0 |
+| flutter/samples `6e54d90` | 482 | 1,001 | 1,001 | 0 | 0 |
+| zulip-flutter `e822dcf` | 327 | 2,036 | 2,036 | 0 | 0 |
+
+"Not linked" would be a bug here: the file exists and the graph has no edge to it. "No such file" is a broken import, `uri_does_not_exist` to the analyzer: 80 of riverpod's are in the translated copies of its website's snippets and 3 in its lint tests, and they name files the repository does not hold, most of them generated.
+
+**`--affected` against git history.** The last 200 commits that change a Dart file under a `lib/` and a `_test.dart` file, or as many as the project has. `--affected` gets the `lib/` files, at that commit, and should list the tests the commit changed. At a commit of flutter/samples from before it had a root `pubspec.yaml`, it runs in each package with a changed `lib/` file, and a changed test of any other package counts as missed. Precision is not scored: `--affected` lists every test the imports reach, by design.
+
+| Project | Commits | Tests changed | Listed | Recall | Commits with every test listed |
+|---|--:|--:|--:|--:|--:|
+| tidy_imports | 176 | 273 | 220 | 80.6% | 127 |
+| riverpod | 200 | 1,235 | 1,181 | 95.6% | 177 |
+| flutter/samples | 185 | 646 | 569 | 88.1% | 131 |
+| zulip-flutter | 200 | 329 | 329 | 100.0% | 200 |
+
+The 184 missed tests are these. The first two groups were each checked with a second, separate walk of the imports:
+
+- **156 have no chain of imports to a file the commit changed.** In tidy_imports, 51 of 53 are `cli_test.dart` and `modes_test.dart`, which start the program as a process. In riverpod they are tests of the code generator, which import the code it wrote and not the generator, and commits that touch many packages at once (a new analyzer, a format). In flutter/samples they are mostly such commits too, and placeholder tests that import nothing of the app. The files that change together in git history (#401) are the way to find the first kind.
+- **3, in flutter/samples, are in a package the walk does not read**: one inside a folder outside the [directories scanned](getting-started.md#directories-scanned) and not listed under `workspace:`. `include_files`, or a run inside that package, finds them. `--affected` does not say that it did not read the file (#425).
+- **25, in flutter/samples, are in a package whose `lib/` the commit did not change**, in 18 commits, 4 of which change no test in a package whose `lib/` they change. The script prints them with that reason. None reaches a changed file by its imports; the one whose package depends on a changed one, `code_sharing/server`, starts its server as a process.
+
+**An agent with and without the server** has not been measured yet. It calls a model and costs usage, so it is run by hand before a release; the steps are in the script's doc comment.
+
 ## Versioning
 
 Releases are cut by hand; Release Please was removed because every release left a stale branch behind. A version lives in five places and they move in **one commit**: `version:` in `pubspec.yaml`, `packageVersion` in `lib/src/version.dart`, a new section at the top of `CHANGELOG.md`, the two snippets in `README.md` (`tidy_imports: ^x.y.z` and the pre-commit `rev: 'vx.y.z'`), and every `tidy_imports: ^x.y.z` under `docs/`. `tool/check_version_sync.dart` fails the build if they drift or if the changelog is out of order — run it before pushing. Then push the commit and a `vX.Y.Z` tag; the tag publishes. CONTRIBUTING.md has the full sequence.
