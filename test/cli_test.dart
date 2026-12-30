@@ -3482,6 +3482,7 @@ ignored_files:
         'why',
         'where',
         'find_name',
+        'uses',
         'add_missing_imports',
         'place_file',
         'project_map',
@@ -3897,6 +3898,21 @@ ignored_files:
       expect((none['result'] as Map)['isError'], false);
       expect((document(none)['why'] as Map)['chain'], isEmpty);
       expect((typo['result'] as Map)['isError'], true);
+    });
+
+    test('uses answers with --uses\'s document (#309)', () async {
+      File('${temp.path}/lib/one.dart').writeAsStringSync('class Twin {}\n');
+      File('${temp.path}/lib/two.dart').writeAsStringSync('class Twin {}\n');
+      final [several, one] = await session([
+        call(1, 'uses', {'name': 'Twin'}),
+        call(2, 'uses', {'name': 'lib/two.dart:Twin'}),
+      ]);
+
+      expect((several['result'] as Map)['isError'], true);
+      expect(document(several)['ambiguous'], true);
+      expect(document(several)['candidates'], hasLength(2));
+      expect((one['result'] as Map)['isError'], false);
+      expect((document(one)['uses'] as Map)['files'], isEmpty);
     });
 
     test('place_file answers with --place\'s document (#302)', () async {
@@ -6138,6 +6154,189 @@ lib/domain/user.dart
     ]) {
       test('refuses ${args.join(' ')}', () {
         final result = run(['--why', ...args]);
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, isEmpty);
+        expect(result.stderr, startsWith('Error: '));
+        expect(result.stderr, contains(error));
+      });
+    }
+  });
+
+  group('--uses (#309)', () {
+    void write(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    // User, behind a barrel of barrels, with files that only look like users.
+    setUp(() {
+      write('.dart_tool/package_config.json',
+          '{"configVersion": 2, "packages": []}');
+      write('lib/core/user.dart',
+          "part 'user.g.dart';\n\nclass User {}\n\nclass Role {}\n");
+      write('lib/core/user.g.dart',
+          "part of 'user.dart';\n\nUser make() => User();\n");
+      write('lib/core/models.dart', "export 'user.dart' show User;\n");
+      write('lib/core/core.dart', "export 'models.dart';\n");
+      write('lib/core/roles.dart', "export 'user.dart' hide User;\n");
+      write('lib/login.dart',
+          "import 'core/core.dart';\n\n// User\nfinal User? user = null;\n");
+      write('lib/prefixed.dart',
+          "import 'core/user.dart' as m;\n\nm.User? a;\nUser? b;\n");
+      write(
+          'lib/page.dart', "import 'core/user.dart';\n\npart 'page.g.dart';\n");
+      write('lib/page.g.dart', "part of 'page.dart';\n\nUser? page;\n");
+      write('lib/hidden.dart',
+          "import 'core/user.dart' hide User;\n\nUser? a;\n");
+      write(
+          'lib/shown.dart', "import 'core/user.dart' show Role;\n\nUser? a;\n");
+      write('lib/no_user.dart', "import 'core/roles.dart';\n\nUser? a;\n");
+      write('lib/only_text.dart',
+          "import 'core/user.dart';\n\nvar a = 'User'; class UserCard {}\n");
+      write('test/login_test.dart', "import 'package:demo/login.dart';\n");
+      write('test/role_test.dart',
+          "import 'package:demo/core/roles.dart';\n\nRole? a;\n");
+      write('test/user_test.dart',
+          "import 'package:demo/core/user.dart';\n\nfinal a = User();\n");
+    });
+
+    test('lists the files that get the name and mention it', () {
+      final result = run(['--uses', 'User']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, '''
+User  class  lib/core/user.dart:3
+  files that mention it (6)
+    lib/core/models.dart
+      1: export 'user.dart' show User;
+    lib/core/user.g.dart
+      3: User make() => User();
+    lib/login.dart
+      4: final User? user = null;
+    lib/page.g.dart
+      3: User? page;
+    lib/prefixed.dart
+      3: m.User? a;
+    test/user_test.dart
+      3: final a = User();
+  tests that reach them (3)
+    test/login_test.dart
+    test/role_test.dart
+    test/user_test.dart
+''');
+    });
+
+    test('--format=json, and a name no other file mentions is exit 0', () {
+      final result = run(['--uses', 'make', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect(json['mode'], 'uses');
+      expect(json['ok'], true);
+      expect(json['ambiguous'], false);
+      expect(json['candidates'], isEmpty);
+      expect(json['uses'], {
+        'name': 'make',
+        'kind': 'function',
+        'path': 'lib/core/user.dart',
+        'declaredIn': 'lib/core/user.g.dart',
+        'line': 3,
+        'files': isEmpty,
+        'tests': isEmpty,
+      });
+    });
+
+    test('warns that the uses of an extension by its members are missed', () {
+      write('lib/core/string_x.dart',
+          'extension StringX on String {\n  String get slug => this;\n}\n');
+      write('lib/slug.dart',
+          "import 'core/string_x.dart';\n\nfinal a = 'a'.slug;\n");
+
+      final result = run(['--uses', 'StringX', '--format=json']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect(json['uses']['files'], isEmpty);
+      expect(json['warnings'], [
+        'StringX is an extension: a file that only calls its members does not '
+            'name it, so it is not listed. --deps lib/core/string_x.dart gives '
+            'every importer.'
+      ]);
+      expect(
+          jsonDecode(run(['--uses', 'User', '--format=json']).stdout as String)[
+              'warnings'],
+          isEmpty);
+    });
+
+    test('refuses a name several files declare, and <path>:<Name> picks', () {
+      write('lib/features/cart/failure.dart', 'class Failure {}\n');
+      write('lib/features/auth/failure.dart', '\nenum Failure { a }\n');
+      write('lib/cart.dart',
+          "import 'features/cart/failure.dart';\n\nFailure? a;\n");
+      write('lib/auth.dart',
+          "import 'features/auth/failure.dart';\n\nFailure? a;\n");
+      // Its own Failure hides the one it imports.
+      write('lib/own.dart',
+          "import 'features/cart/failure.dart';\n\nclass Failure {}\n");
+
+      final result = run(['--uses', 'Failure', '--format=json']);
+      expect(result.exitCode, 1);
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect(json['uses'], isNull);
+      expect(json['ambiguous'], true);
+      expect(json['candidates'], [
+        {'path': 'lib/features/auth/failure.dart', 'line': 2, 'kind': 'enum'},
+        {'path': 'lib/features/cart/failure.dart', 'line': 1, 'kind': 'class'},
+        {'path': 'lib/own.dart', 'line': 3, 'kind': 'class'},
+      ]);
+      expect(json['errors'], [
+        '3 project files declare Failure. Pick one: --uses '
+            'lib/features/auth/failure.dart:Failure'
+      ]);
+      expect(
+          result.stderr,
+          contains(
+              '  lib/features/cart/failure.dart:1  class  in lib/features\n'));
+
+      for (final path in ['lib/', 'package:demo/']) {
+        final picked = run([
+          '--uses',
+          '${path}features/cart/failure.dart:Failure',
+          '--format=json',
+        ]);
+        expect(picked.exitCode, 0, reason: '${picked.stderr}');
+        final uses = (jsonDecode(picked.stdout as String) as Map)['uses'];
+        expect([for (final file in uses['files'] as List) file['path']],
+            ['lib/cart.dart']);
+      }
+    });
+
+    test('a getter and its setter in a part are one name', () {
+      write('lib/level.dart', "part 'a.dart';\n\nint get level => 1;\n");
+      write('lib/a.dart', "part of 'level.dart';\n\nset level(int v) {}\n");
+      write('lib/up.dart', "import 'level.dart';\n\nvoid up() => level = 2;\n");
+
+      for (final query in ['level', 'lib/level.dart:level']) {
+        final result = run(['--uses', query, '--format=json']);
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        final uses = (jsonDecode(result.stdout as String) as Map)['uses'];
+        expect(uses['path'], 'lib/level.dart');
+        expect([for (final file in uses['files'] as List) file['path']],
+            ['lib/level.dart', 'lib/up.dart']);
+      }
+    });
+
+    for (final (query, error) in [
+      ('Nowhere', 'no project file declares Nowhere at its top level.'),
+      ('Completer', 'it comes from dart:async, and --uses reads'),
+      ('_User', '_User is private'),
+      ('lib/core/user.dart:', '--uses takes a top-level name'),
+      ('lib/nope.dart:User', 'lib/nope.dart is not a Dart file in'),
+      ('lib/login.dart:User', 'lib/login.dart does not declare User'),
+    ]) {
+      test('refuses $query', () {
+        final result = run(['--uses', query]);
 
         expect(result.exitCode, 1);
         expect(result.stdout, isEmpty);

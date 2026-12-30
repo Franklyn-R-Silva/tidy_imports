@@ -83,6 +83,10 @@ Paste it into the instructions file, under its own heading, or let
   import that reaches it, run
   `dart run tidy_imports --find <Name> --from <the file you are editing>`.
   Do not grep for it, or guess the `package:` URI.
+- Before you rename or change a class, function or other top-level name, run
+  `dart run tidy_imports --uses <Name>` for the files that use it and the tests
+  that reach them. Do not grep for it. If several files declare it, it lists them: pick
+  one with `--uses <path>:<Name>`.
 - When the analyzer says a name is undefined, run
   `dart run tidy_imports --add-missing <the files you changed>`. It imports
   each name that one project file, `dart:` library or dependency declares, and
@@ -113,7 +117,7 @@ date.
 
 An agent that speaks the Model Context Protocol can call tidy_imports as
 tools instead of through a shell: `sort_imports`, `check_imports`,
-`import_report`, `file_deps`, `why`, `where`, `find_name`,
+`import_report`, `file_deps`, `why`, `where`, `find_name`, `uses`,
 `add_missing_imports`, `place_file`, `project_map`, `affected_tests` and `move_files`.
 The server tells the agent when to call each one, in the `instructions` of
 its `initialize` answer. A client that passes them to the model, as Claude
@@ -208,6 +212,7 @@ files a person writes: see [format on save](editors.md#format-on-save).
 | [`--affected <path>...`](import-graph.md#the-tests-a-change-reaches---affected) | The tests that reach the changed files, each with the reason. `--since=<git-ref>` reads the changed files from git, `--format=paths` prints one test a line | It walks the same graph as `--deps`. A file that is not Dart, such as `pubspec.yaml`, selects every test of its package. It cannot see a test that reaches a file by reflection or by code generation |
 | [`--where <uri-or-path>`](getting-started.md#finding-a-file-and-the-import-that-reaches-it) | The file a `package:` URI names, or a path's `package:` URI. With `--from <file>`, the import line that file needs, in the form the project writes | Always. It resolves URIs the way `--move` rewrites them, workspace members included |
 | [`--find <name>...`](getting-started.md#finding-where-a-name-is-declared---find) | Where each public top-level name is declared, in the project, `dart:` or a dependency, with its kind and line, the public URI to import, and with `--from <file>` the import line that file needs | It reads the text, not the types: it finds where `User` is declared, never which `User` a line of code means, and all of them when several files declare one. A part's names are its library's. It does not read members of a class. Dependencies need `dart pub get`, and only their public libraries are read, never `src/` |
+| [`--uses <name>`](import-graph.md#the-files-that-use-a-name---uses) | The files that mention a public top-level name and import it from the file that declares it, directly or through a barrel, with the lines, and the tests that reach them | As "files that mention the name", not as exact references: it reads the text, so it misses a use through an extension member, a `typedef` alias or a `dynamic` call, and counts anything else of the same name in those files, such as a local variable or a method. It never guesses which file you mean: with several that declare the name it exits 1 and lists them |
 | [`--add-missing [<files>]`](getting-started.md#adding-the-imports-the-analyzer-finds-missing---add-missing) | Runs `dart analyze`, imports the file that declares each undefined name, and sorts. Lists each name it did not add, with the reason and the candidates | The analyzer says what is missing, so it never adds an import to a file that compiles. It adds one only when exactly one project file declares the name, else exactly one `dart:` library, else exactly one package of your pubspec; a name several declare, one only a transitive package declares or an extension member is left to the agent. The project has to resolve (`dart pub get`) |
 | [`--place <file-name>`](getting-started.md#where-a-new-file-goes---place) | The folder for a new file, from where the project keeps the files with its suffix (`_repository`, `_page`), and how many of them are there. `--feature <folder>` gives the full path | Only as far as its count: it is the project's habit, not a rule. It answers only when one folder holds 3 of those files or more and two in every three, and exits 1 otherwise. `lib/features/<name>/` needs `feature_depth: 2` |
 | [`--report`](import-graph.md) | Import cycles, imports a `forbidden_imports` rule forbids, files no entry point reaches, dependencies nothing imports, and the [files no test reaches](import-graph.md#files-no-test-reaches). [`--since=<git-ref>`](import-graph.md#what-a-change-adds---since) says only what a change added and fixed | Cycles and forbidden imports: always. Files no entry point reaches: read them before deleting, since build_runner, reflection and dynamic loading are invisible to it, see [what counts as an entry point](import-graph.md#what-counts-as-an-entry-point). A dependency nothing imports may be a font, a code generator or a plugin used without an import. A file a test reaches may still be untested |

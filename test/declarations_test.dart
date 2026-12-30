@@ -332,6 +332,69 @@ extension type on String {}
     });
   });
 
+  group('mentions (#309)', () {
+    final lines = r'''
+#!/usr/bin/env User
+import 'user.dart' show User;
+/* User */ User a = User(); // User
+UserCard b; MyUser c; $User d; User$ e;
+var f = 'User $User ${g(User)} \$User $UserX';
+var g = r'$User' """
+User ${{'k': User}}
+""";
+var h = x.User; var i = [...User]; var j = m.User; var k = m
+    .User; var l = n.m.User;
+'''
+        .split('\n');
+
+    test('reads code only, bare, never a member', () {
+      expect(mentions(lines, 'User', {null}), [3, 5, 7, 9]);
+      expect(mentions(lines, 'User', {}), isEmpty);
+    });
+
+    test('reads the name behind a prefix', () {
+      expect(mentions(lines, 'User', {'m'}), [9, 10]);
+    });
+
+    test('reads the code after a directive on its line', () {
+      expect(mentions(["import 'User.dart'; User a;"], 'User', {null}), [1]);
+      expect(mentions(["import 'a.dart' show User;"], 'User', {null}), isEmpty);
+    });
+  });
+
+  test('directivesGiving gives what lets the name through (#309)', () {
+    final giving = directivesGiving(
+        '''
+import 'a.dart';
+import 'b.dart' hide User;
+import 'c.dart' show Other;
+import 'd.dart'
+    if (dart.library.io) 'e.dart'
+    deferred as m
+    show Other, /* User */
+        User;
+export 'f.dart' show User;
+part 'g.dart';
+'''
+            .split('\n'),
+        'User');
+
+    expect([
+      for (final d in giving) (d.uris.join(' '), d.isExport, d.prefix)
+    ], [
+      ('a.dart', false, null),
+      ('d.dart e.dart', false, 'm'),
+      ('f.dart', true, null),
+    ]);
+    expect([
+      for (final d in giving) d.lines
+    ], [
+      isEmpty,
+      [8],
+      [9],
+    ]);
+  });
+
   group('exportUris', () {
     test('the exports that pass a name on', () {
       final lines = [

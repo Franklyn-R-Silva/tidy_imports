@@ -70,6 +70,9 @@ is a dependency swap.
   names the file that declares a class, mixin, enum, extension, typedef,
   function or variable, the barrel that exports it, and the import line to
   paste, without the misses and false hits of a grep.
+- **What uses a name** — [`--uses`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#the-files-that-use-a-name---uses)
+  lists the files that import a class or a function and mention it, with the
+  lines, and the tests that reach them.
 - **The imports you forgot** — [`--add-missing`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#adding-the-imports-the-analyzer-finds-missing---add-missing)
   asks `dart analyze` which names are undefined and imports the one project
   file that declares each, so an agent fixes them all in one run instead of
@@ -340,6 +343,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
 | `--where <uri-or-path>` · `--from <file>` | The file a `package:` URI names, or a path's `package:` URI · the import `<file>` needs to reach it |
 | `--find <name>...` · `--from <file>` | The file that declares a public top-level name, its line and the files that export it · the import `<file>` needs to use it |
+| `--uses <name>` | The files that mention a top-level name and import it from the file that declares it, with the lines, and the tests that reach them (`<path>:<Name>` when several files declare it) |
 | `--place <file-name>` · `--feature <folder>` | The folder for a new file, from where the project keeps the files with its suffix · the full path in that feature |
 | `--move <from> <to>` · `--moves <file>` | Move a Dart file or a folder and rewrite every import, export and part that points at it · many moves in one run, one pair a line |
 | `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
@@ -385,7 +389,7 @@ Every check reads the whole project and names **every** problem before exiting
 never a stack trace. Add `--format=github` to the sort check and GitHub marks
 each unsorted file in the pull request; `--report --format=sarif` sends the
 findings to code scanning. A script or an AI agent adds `--format=json` to a
-sort, a check, `--move`, `--doctor`, `--deps`, `--why`, `--where`, `--find`, `--place`, `--affected`, `--map`, `--setup-agent` or `--suggest-rules`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
+sort, a check, `--move`, `--doctor`, `--deps`, `--why`, `--where`, `--find`, `--uses`, `--place`, `--affected`, `--map`, `--setup-agent` or `--suggest-rules`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
 instead of the text.
 
 ```yaml

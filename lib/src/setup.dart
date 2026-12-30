@@ -36,6 +36,10 @@ const agentInstructions = '''
   import that reaches it, run
   `dart run tidy_imports --find <Name> --from <the file you are editing>`.
   Do not grep for it, or guess the `package:` URI.
+- Before you rename or change a class, function or other top-level name, run
+  `dart run tidy_imports --uses <Name>` for the files that use it and the tests
+  that reach them. Do not grep for it. If several files declare it, it lists them: pick
+  one with `--uses <path>:<Name>`.
 - When the analyzer says a name is undefined, run
   `dart run tidy_imports --add-missing <the files you changed>`. It imports
   each name that one project file, `dart:` library or dependency declares, and
@@ -63,6 +67,7 @@ tidy_imports knows this Dart project's import graph. For Dart files, use its too
 - What a file imports and what imports it: `file_deps`. Do not grep for it.
 - How a file reaches another file or folder: `why`.
 - Where a top-level name is declared, in the project, dart: or a dependency, and the import that reaches it: `find_name`, with `from` set to the file you are editing. Do not grep for it, or guess a package: URI.
+- Before you rename or change a top-level name, the files that use it and their tests: `uses`. Do not grep for it.
 - The import line for a project file: `where`, with `from`.
 - To move or rename a Dart file or folder: `move_files`, never mv or git mv. It is a dry run unless `dry_run` is false.
 - The tests a change reaches: `affected_tests` with `since` set to HEAD, or to the branch base once you have committed.

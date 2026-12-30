@@ -33,6 +33,16 @@
   not know is an error and exit 1. `--format=json` gives it in `why`, and the
   MCP tool `why` runs it. The block `--setup-agent` writes names it, so run
   `--setup-agent --apply` again after upgrading
+* `--uses <name>` lists the files that use a class, a function or another
+  public top-level name (#309): those that import it from the file that
+  declares it, directly or through a barrel, and mention it outside comments
+  and strings, each with the lines that do, and the tests that reach them. A
+  name several project files declare is refused with the candidates, and
+  `--uses lib/features/cart/failure.dart:Failure` picks one. It reads text, so
+  a use through an extension member, a `typedef` alias or a `dynamic` call is
+  missed. `--format=json` gives it in `uses`, and the MCP tool `uses` runs it.
+  The block `--setup-agent` writes names it, so run `--setup-agent --apply`
+  again after upgrading
 * `--suggest-rules` proposes the `forbidden_imports` rules the project
   already keeps (#310): each pair of layers (folders named `data`, `domain`,
   `presentation`, `application`, `infrastructure`, `ui` or `bloc`) with 3
