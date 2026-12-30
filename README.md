@@ -94,6 +94,9 @@ is a dependency swap.
   moves a Dart file or a folder and rewrites every import, export and part
   that points at it, as your editor does on rename, for a `git mv`, a script
   or an agent. `--moves` makes many moves in one all-or-nothing run.
+- **Split a file, keep its imports** — [`--extract`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-one-declaration-to-its-own-file---extract)
+  moves one class or function to a file of its own with the imports it uses,
+  and fixes every file that used it and every barrel that exported it.
 - **Your `pubspec.yaml`, checked against your imports** — dependencies nothing
   imports, dev dependencies your `lib/` quietly ships, and dependencies only
   your tests use.
@@ -347,6 +350,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--uses <name>` | The files that mention a top-level name and import it from the file that declares it, with the lines, and the tests that reach them (`<path>:<Name>` when several files declare it) |
 | `--place <file-name>` · `--feature <folder>` | The folder for a new file, from where the project keeps the files with its suffix · the full path in that feature |
 | `--move <from> <to>` · `--moves <file>` | Move a Dart file or a folder and rewrite every import, export and part that points at it · many moves in one run, one pair a line |
+| `--extract <name> <to>` | Move one top-level declaration to a new file, with the imports it uses, and fix the files that use it and the barrels that export it (`<path>:<Name>` when several files declare it) |
 | `--deps <path>...` · `--depth` | What a file imports, what imports it and the tests that reach it · how many steps out (`all` to the end) |
 | `--why <from> <to>` | The shortest chain of imports from a file to another file or a folder, with the line of each step |
 | `--affected <path>...` · `--since=<git-ref>` | The tests that reach the changed files · the files changed since a git ref (`--format=paths` for `xargs`) |
@@ -390,7 +394,7 @@ Every check reads the whole project and names **every** problem before exiting
 never a stack trace. Add `--format=github` to the sort check and GitHub marks
 each unsorted file in the pull request; `--report --format=sarif` sends the
 findings to code scanning. A script or an AI agent adds `--format=json` to a
-sort, a check, `--move`, `--doctor`, `--deps`, `--why`, `--where`, `--find`, `--uses`, `--place`, `--affected`, `--map`, `--setup-agent` or `--suggest-rules`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
+sort, a check, `--move`, `--extract`, `--doctor`, `--deps`, `--why`, `--where`, `--find`, `--uses`, `--place`, `--affected`, `--map`, `--setup-agent` or `--suggest-rules`, and reads [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents)
 instead of the text.
 
 ```yaml

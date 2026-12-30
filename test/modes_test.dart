@@ -100,6 +100,18 @@ void main() {
         '--format=json',
       },
     ),
+    'extract': (
+      ['--extract', 'A', 'lib/c.dart'],
+      {
+        ...sortOptions,
+        ...config,
+        '--dry-run',
+        '--diff',
+        '--format=text',
+        '--format=json',
+        'lib/b.dart',
+      },
+    ),
     'deps': (
       ['--deps', 'lib/a.dart'],
       {...config, '--depth=2', '--format=text', '--format=json', 'lib/b.dart'},

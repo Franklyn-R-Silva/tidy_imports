@@ -11,9 +11,10 @@ vulnerability; please report it.
 
 1. **It stays inside the project.** It reads and writes only files under the
    directory it runs in, besides the temporary copy `--report --since` makes
-   of the tree at the ref. A path argument that resolves outside it is
+   of the tree at the ref and the one-file folder `--extract` gives `dart fix`.
+   A path argument that resolves outside it is
    refused, and file discovery does not follow links out of it. The one
-   exception reads and never writes: `--find`, `--uses` and `--add-missing` read Dart
+   exception reads and never writes: `--find`, `--uses`, `--extract` and `--add-missing` read Dart
    files of the packages `.dart_tool/package_config.json` points at (the pub
    cache, a package by path) and of the Dart SDK, to say what they declare.
    They list a package's `lib/` without following links, and follow an
@@ -21,7 +22,8 @@ vulnerability; please report it.
 2. **It writes only what it says.** Sorted Dart files, with the imports
    `--add-missing` adds; `pubspec.yaml` with `--sort-pubspec`; the
    configuration with `--doctor --apply`; files moved and the imports pointing
-   at them with `--move` and `--moves`; the map block in the `--write` file
+   at them with `--move` and `--moves`; a declaration's old and new file and
+   the files that use it with `--extract`; the map block in the `--write` file
    with `--map`; the instructions block in `AGENTS.md` (or the `--write`
    file), `.claude/settings.json` and `.mcp.json` with
    `--setup-agent --apply`. `--dry-run` and `--exit-if-changed` write nothing.
@@ -45,7 +47,8 @@ vulnerability; please report it.
   and the analyzer honours the project's `analysis_options.yaml`, including
   analyzer plugins it enables. On a project you do not trust, leave those
   flags off.
-- **Edits are not transactional across files.** A run that stops halfway
+- **Edits are not transactional across files.** `--extract` puts back what it
+  wrote when a write fails, but a run that stops halfway
   (killed, or a disk that fills) leaves some files sorted and some not. Keep
   the project under version control.
 - **Pathological input can be slow.** A huge or crafted file is not guaranteed
@@ -78,14 +81,14 @@ Who might attack, and how:
 
 | # | Boundary | What crosses it |
 |---|---|---|
-| 1 | Project files → tool | Dart sources, file and directory names, links, `pubspec.yaml`, `pubspec.lock`, `tidy_imports.yaml`, `analysis_options.yaml`, stdin. All untrusted. For `--find`, `--uses` and `--add-missing`, the Dart sources of the packages in `.dart_tool/package_config.json` and of the SDK too, read as text and never run: a package's `export` is followed only to a file under the folders those two name, and a link in a package's `lib/` is not. |
+| 1 | Project files → tool | Dart sources, file and directory names, links, `pubspec.yaml`, `pubspec.lock`, `tidy_imports.yaml`, `analysis_options.yaml`, stdin. All untrusted. For `--find`, `--uses`, `--extract` and `--add-missing`, the Dart sources of the packages in `.dart_tool/package_config.json` and of the SDK too, read as text and never run: a package's `export` is followed only to a file under the folders those two name, and a link in a package's `lib/` is not. |
 | 2 | Command line → tool | Flags and path arguments. Trusted as the user's intent, but paths are still checked against the project root. |
-| 3 | Tool → file system | Writes and renames, confined to the project, and `--report --since`'s copy of the tree at the ref, in a new temporary folder it deletes before it prints (a killed run can leave it). |
-| 4 | Tool → subprocesses | `dart fix`, only with `--remove-unused`. `dart analyze --format=json`, only with `--add-missing`, on the run's files. The tool itself, once for each `--mcp` call but `find_name`, which runs in the server's own process, and for each read of the `tidy-imports://map` resource (boundary 8). `git`, only with `--affected --since` and `--report --since`; a ref that starts with `-` is refused. `--report --since` reads the tree at the ref with `git ls-tree` and `git cat-file --batch` and writes nothing into the repository, its index or its worktrees; of the tree it copies only regular `.dart` files and pubspecs, never a link, and skips a path with `\` or `:`, or with a folder that is empty or starts with `.` (`..` among them), so nothing is written outside its folder; a test builds such a commit with `git mktree`. Arguments are passed as a list, never through a shell. |
+| 3 | Tool → file system | Writes and renames, confined to the project, and `--report --since`'s copy of the tree at the ref, in a new temporary folder it deletes before it prints (a killed run can leave it). So does `--extract`, with the declaration, its imports and a package config in it. |
+| 4 | Tool → subprocesses | `dart fix`, only with `--remove-unused`, on the project, and with `--extract`, on its temporary folder, whose `analysis_options.yaml` is empty, so the project's analyzer plugins do not run. `dart analyze --format=json`, only with `--add-missing`, on the run's files. The tool itself, once for each `--mcp` call but `find_name`, which runs in the server's own process, and for each read of the `tidy-imports://map` resource (boundary 8). `git`, only with `--affected --since` and `--report --since`; a ref that starts with `-` is refused. `--report --since` reads the tree at the ref with `git ls-tree` and `git cat-file --batch` and writes nothing into the repository, its index or its worktrees; of the tree it copies only regular `.dart` files and pubspecs, never a link, and skips a path with `\` or `:`, or with a folder that is empty or starts with `.` (`..` among them), so nothing is written outside its folder; a test builds such a commit with `git mktree`. Arguments are passed as a list, never through a shell. |
 | 5 | Tool → CI log | `--format=github` annotations and `--report --format=sarif`, read by GitHub. |
 | 6 | Repository → pub.dev | `publish.yml` on a `v*` tag of a commit on `main` whose tests pass, through an OIDC token. |
 | 7 | Third-party code → package and pipeline | Three runtime dependencies (`args`, `tint`, `yaml`), dev dependencies, GitHub Actions. |
-| 8 | MCP client → tool | `--mcp` reads JSON-RPC on stdin from an AI agent. Each call runs the tool again as a child process, but `find_name`'s, which runs in the server's own process and so starts none. A read of the one resource, `tidy-imports://map`, runs `--map` the same way; any other URI is refused, and none is read as a path. Paths and patterns go after `--` or are bound with `=` (`--where=<query>`), so they are never read as flags. A string with a NUL, an argument the tool does not take, and a `dry_run` that is not a boolean are refused. `move_files` writes only when `dry_run` is `false`, and the tools that write say so with `destructiveHint`. The checks of boundaries 2 and 3 apply to every call. |
+| 8 | MCP client → tool | `--mcp` reads JSON-RPC on stdin from an AI agent. Each call runs the tool again as a child process, but `find_name`'s, which runs in the server's own process and so starts none. A read of the one resource, `tidy-imports://map`, runs `--map` the same way; any other URI is refused, and none is read as a path. Paths and patterns go after `--` or are bound with `=` (`--where=<query>`), so they are never read as flags. A string with a NUL, an argument the tool does not take, and a `dry_run` that is not a boolean are refused. `move_files` and `extract_declaration` write only when `dry_run` is `false`, and the tools that write say so with `destructiveHint`. The checks of boundaries 2 and 3 apply to every call. |
 
 ### Secure design principles
 
@@ -99,7 +102,7 @@ Following Saltzer and Schroeder:
   opt-in; a path outside the project is refused rather than followed; an
   unknown configuration key is reported, never silently obeyed.
 - **Complete mediation.** Every path argument (files, `--stdin`, `--move`,
-  `--write`) goes through `projectRelative`, which normalises `..` and
+  `--extract`, `--write`) goes through `projectRelative`, which normalises `..` and
   refuses what lands outside the root; every directory walk goes through
   `_readDir`, which does not follow links and skips a linked `lib/` (#69);
   and `rewrite` never writes through a link.

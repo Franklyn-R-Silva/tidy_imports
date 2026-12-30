@@ -12,24 +12,29 @@ import 'dart:math';
 ///
 /// With [renamedTo] the file also moves there (`--move`): git's `rename from`
 /// and `rename to` lines come first, so `git apply` moves it too, and they
-/// are the whole diff when the text does not change.
+/// are the whole diff when the text does not change. With [isNew] there is no
+/// file at [path] yet, and `git apply` creates it.
 String unifiedDiff(
   String before,
   String after,
   String path, {
   String? renamedTo,
+  bool isNew = false,
 }) {
   final to = renamedTo ?? path;
-  final out = StringBuffer(to == path
-      ? ''
-      : 'diff --git a/$path b/$to\nrename from $path\nrename to $to\n');
+  final out = StringBuffer(isNew
+      ? 'diff --git a/$path b/$path\nnew file mode 100644\n'
+      : to == path
+          ? ''
+          : 'diff --git a/$path b/$to\nrename from $path\nrename to $to\n');
   if (before == after) return '$out';
   final ops = _edits(_lines(before), _lines(after));
   const context = 3;
   // git ends a name that has a space with a tab; without it `patch` reads the
   // name only up to the space and skips the file (#101).
   String end(String name) => name.contains(' ') ? '\t' : '';
-  out.write('--- a/$path${end(path)}\n+++ b/$to${end(to)}\n');
+  out.write(isNew ? '--- /dev/null\n' : '--- a/$path${end(path)}\n');
+  out.write('+++ b/$to${end(to)}\n');
   int count(int from, int to, String skip) =>
       ops.sublist(from, to).where((op) => op.$1 != skip).length;
   String range(int start, int length) => length == 1
