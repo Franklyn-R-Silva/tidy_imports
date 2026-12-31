@@ -13,9 +13,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
 </p>
 
-**Sort and group the imports of every Dart and Flutter file with one command,
-in the order `dart format` and your lints expect, and fail CI or a commit when
-they drift.**
+**Sort the imports of every Dart and Flutter file with one command, and put the
+import graph behind them to work: find cycles and dead files, enforce
+architecture boundaries, find the file that declares a name, move files without
+breaking imports, and run only the tests a change reaches. For you, your CI and
+your AI agent.**
 
 ```sh
 dart pub add dev:tidy_imports      # or: flutter pub add dev:tidy_imports
@@ -26,17 +28,12 @@ dart run tidy_imports
   <img src="https://raw.githubusercontent.com/Franklyn-R-Silva/tidy_imports/main/screenshots/demo.gif" alt="Running dart run tidy_imports in a terminal: the import block of a Flutter file is sorted and grouped in place" width="720">
 </p>
 
-Spiritual successor to [import_sorter](https://github.com/fluttercommunity/import_sorter),
-rebuilt for Dart 3+ with the same default output, plus bug fixes, new flags,
-custom import tiers, `pubspec.yaml` sorting and monorepo support —
-[switching](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/migrating-from-import_sorter.md)
-is a dependency swap.
-
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#agree-with-your-lints">Lints</a> ·
   <a href="#see-your-architecture">Import graph</a> ·
   <a href="#ci">CI</a> ·
+  <a href="https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md">AI agents</a> ·
   <a href="#faq">FAQ</a> ·
   <a href="https://github.com/Franklyn-R-Silva/tidy_imports/tree/main/docs">Documentation</a> ·
   <a href="https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/CHANGELOG.md">Changelog</a>
@@ -44,71 +41,17 @@ is a dependency swap.
 
 ## Features
 
-- **Sorted and grouped, the same way on every machine** — Dart, Flutter,
-  packages, your own project, each under a label. One command;
-  `--exit-if-changed` holds the line in CI.
-- **Agrees with your toolchain instead of fighting it** — writes the blank line
-  `dart format` 3.13+ writes, and [`--doctor`](#agree-with-your-lints) reads your
-  `analysis_options.yaml` to tell you which options your lints need.
-- **Every lint's shape** — `--flat` for `directives_ordering`,
-  `--relative-imports` for `prefer_relative_imports`, `--package-imports` for
-  `always_use_package_imports`.
-- **A picture of your architecture** — [`--report`](#see-your-architecture)
-  finds import cycles, dead files and coupling between features, checks the
-  boundaries you set in `forbidden_imports`, names the files that live in
-  another feature's folder with the `--move` that fixes each, and draws it all
-  as Mermaid, DOT or JSON, or hands the findings to GitHub code scanning as
-  SARIF. `--since=origin/main` says only what a pull request adds, so a
-  codebase with old findings can still fail CI on new ones.
-- **One file's neighbours** — [`--deps`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#one-file---deps)
-  lists what a file imports, what imports it and the tests that reach it,
-  from the resolved graph rather than a grep.
-- **How one file reaches another** — [`--why`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#how-one-file-reaches-another---why)
-  prints the shortest chain of imports from a file to another file or folder,
-  with the line to cut for a forbidden import or a cycle.
-- **What to read before an edit** — [`--context`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#what-to-read-before-editing-a-file---context)
-  ranks the files worth reading before you change one, within a budget of
-  bytes: its imports, its importers, its tests, and the files git history
-  shows changing with it, such as `.arb` files and goldens.
-- **Where a name lives** — [`--find`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#finding-where-a-name-is-declared---find)
-  names the file that declares a class, mixin, enum, extension, typedef,
-  function or variable, the barrel that exports it, and the import line to
-  paste, without the misses and false hits of a grep.
-- **What uses a name** — [`--uses`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#the-files-that-use-a-name---uses)
-  lists the files that import a class or a function and mention it, with the
-  lines, and the tests that reach them.
-- **The imports you forgot** — [`--add-missing`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#adding-the-imports-the-analyzer-finds-missing---add-missing)
-  asks `dart analyze` which names are undefined and imports the one project
-  file that declares each, so an agent fixes them all in one run instead of
-  one at a time.
-- **Where a new file goes** — [`--place`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#where-a-new-file-goes---place)
-  suggests the folder for `cart_repository.dart` from where the project keeps
-  its other `*_repository.dart` files, with the count the answer rests on, and
-  says so when the layout has no clear answer.
-- **The tests a change reaches** — [`--affected`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#the-tests-a-change-reaches---affected)
-  names the tests that reach the files you changed, or the files changed
-  since a git ref, each with the reason, so CI and agents run those instead of
-  the whole suite.
-- **A map for whoever reads the code next** — [`--map`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#a-map-of-the-project---map)
-  writes a short Markdown outline of the project (packages, entry points,
-  features with their main public names and a line from your config, the
-  files to start from) into `AGENTS.md` or `CLAUDE.md`, and
-  `--exit-if-changed` keeps it current in CI.
-- **Move a file, keep its imports** — [`--move`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file)
-  moves a Dart file or a folder and rewrites every import, export and part
-  that points at it, as your editor does on rename, for a `git mv`, a script
-  or an agent. `--moves` makes many moves in one all-or-nothing run.
-- **Split a file, keep its imports** — [`--extract`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-one-declaration-to-its-own-file---extract)
-  moves one class or function to a file of its own with the imports it uses,
-  and fixes every file that used it and every barrel that exported it.
-- **Your `pubspec.yaml`, checked against your imports** — dependencies nothing
-  imports, dev dependencies your `lib/` quietly ships, and dependencies only
-  your tests use.
-- **Safe on real files** — wrapped `show` clauses, conditional imports,
-  `// ignore:` pragmas, trailing comments, imports inside strings or `/* */`:
-  every shape that broke a line-based sorter has a test here.
-- **Nothing destructive by default** — removing duplicates or unused imports,
-  sorting exports or `pubspec.yaml`: all opt-in, all reported.
+| Job | Commands |
+|---|---|
+| Sort and group imports, in step with `dart format` and [your lints](#agree-with-your-lints) | `dart run tidy_imports`, `--doctor`, `--exit-if-changed` |
+| [See and protect the architecture](#see-your-architecture): cycles, dead files, coupling, boundaries, unused dependencies | `--report`, `--suggest-rules` |
+| [Find code](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#finding-where-a-name-is-declared---find) and fix imports | `--find`, `--uses`, `--where`, `--add-missing`, `--place` |
+| [Move files, folders](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-a-file) and [single declarations](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#moving-one-declaration-to-its-own-file---extract), with every import rewritten | `--move`, `--moves`, `--extract` |
+| Know [what a change touches](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/import-graph.md#the-tests-a-change-reaches---affected), and what to read before it | `--deps`, `--why`, `--context`, `--affected`, `--report --since` |
+| [Work with AI agents](#ai-agents) | `--setup-agent`, `--mcp`, `--map` |
+
+Nothing destructive is on by default: removing duplicate or unused imports and
+sorting exports or `pubspec.yaml` are all opt-in.
 
 ## Quick start
 
@@ -177,7 +120,7 @@ turns two people adding an import to the same file into a merge conflict.
 `tidy_imports` picks the rule and applies it identically everywhere, so the list
 stops being anybody's decision.
 
-It fills the one gap the Dart toolchain leaves:
+What it adds to the Dart toolchain:
 
 | | What ships with Dart | What `tidy_imports` adds |
 |---|---|---|
@@ -192,7 +135,6 @@ It fills the one gap the Dart toolchain leaves:
 |---|---|---|
 | The `directives_ordering` order, once | `dart fix --apply --code=directives_ordering` | Labelled groups with Flutter and your own package set apart — or, under `--flat`, the lint's order plus a check that fails CI (`dart fix --dry-run` exits `0` either way) |
 | The file in front of you tidied | Your editor's *Organize Imports*: the lint's order, unused imports dropped | The whole project in one command, with the same result in CI and pre-commit |
-| import_sorter's output | import_sorter, last released as 4.6.0 in May 2021 | The same default output, still maintained, plus what the [migration guide](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/migrating-from-import_sorter.md#what-changed) lists |
 
 If the lint's order is all you want and your editor already organizes on save,
 you may not need another tool. `tidy_imports` earns its place when one order has
@@ -340,7 +282,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--attach-comments` | A note above an import moves with it |
 | `--remove-duplicates` | Drop an import written twice |
 | `--remove-unused` | Run `dart fix --code=unused_import` first |
-| `--add-missing` | Import the project file that declares each name `dart analyze` reports as undefined, when exactly one does, or the public library that exports it from another package's `lib/src/` |
+| `--add-missing` | Import each name `dart analyze` reports as undefined, from the first of these that declares it, when exactly one there does: the project files, the `dart:` libraries, the packages of your pubspec. Never a transitive dependency, nor a dev one in `lib/` |
 | `--sort-pubspec` | Sort the dependency sections of `pubspec.yaml`, and of each package whose files the run covers |
 | `-e`, `--emojis` · `--no-comments` · `--no-blank-lines` | Shape the labels and spacing |
 | `--no-separate-relative-imports` | Drop the blank line `dart format` 3.13+ writes (on by default) |
@@ -353,7 +295,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--format=json` | Any run but `--stdin`: [one JSON document](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md#json-for-scripts-and-agents) on stdout instead of the text, for a script or an agent |
 | `--stdin=<path>` | Sort the file read from stdin to stdout, for an editor's format on save |
 | `--where <uri-or-path>` · `--from <file>` | The file a `package:` URI names, or a path's `package:` URI · the import `<file>` needs to reach it |
-| `--find <name>...` · `--from <file>` | The file that declares a public top-level name, its line and the files that export it · the import `<file>` needs to use it |
+| `--find <name>...` · `--from <file>` | Where a public top-level name is declared, its line and what exports it: the project first, then `dart:`, the packages of your pubspec, and transitive ones, marked `not in your pubspec` · the import `<file>` needs to use it |
 | `--uses <name>` | The files that mention a top-level name and import it from the file that declares it, with the lines, and the tests that reach them (`<path>:<Name>` when several files declare it) |
 | `--place <file-name>` · `--feature <folder>` | The folder for a new file, from where the project keeps the files with its suffix · the full path in that feature |
 | `--move <from> <to>` · `--moves <file>` | Move a Dart file or a folder and rewrite every import, export and part that points at it · many moves in one run, one pair a line |
@@ -419,6 +361,22 @@ The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 
 → [CI, exit codes, pull request annotations, and the import graph in your job summary](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md)
 
+## AI agents
+
+An agent greps for a name, moves files with `mv` and leaves imports unsorted.
+These give it the commands above instead:
+
+```sh
+dart run tidy_imports --setup-agent --apply      # AGENTS.md block, sort hook, MCP server
+dart run tidy_imports --map --write AGENTS.md    # a short map of the project
+claude mcp add tidy_imports -- dart run tidy_imports --mcp   # the MCP server alone
+```
+
+`--setup-agent` without `--apply` only says what it would write. For an agent
+that reads skills, `dart run skills@ get` (Dart 3.12 or newer) installs the one
+the package ships, loaded only when a task touches Dart files.
+→ [Using it from an AI agent](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md)
+
 ## Documentation
 
 | | |
@@ -437,15 +395,7 @@ The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 
 **How right its answers are:** the [accuracy numbers](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/architecture.md#accuracy) check the graph's imports and `--affected` on four public projects, and compare an agent with and without the MCP server.
 
-**With an AI assistant:** these docs are indexed on [Context7](https://context7.com/franklyn-r-silva/tidy_imports) as `/franklyn-r-silva/tidy_imports`, so an agent with the Context7 MCP (Claude Code, Cursor, VS Code) answers from the current docs instead of guessing flags. Without it, point the agent at [`llms.txt`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/llms.txt). To have the agent *use* tidy_imports while it works, install the skill the package ships with `dart run skills@ get` (Dart 3.12 or newer): the agent loads it only when a task touches Dart files. Use `--setup-agent` instead for an agent that reads no skills or an older SDK, or to get the sort hook and the MCP server too, and `--mcp` alone for an agent that calls tools rather than commands. See [using it from an AI agent](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md).
-
-## Coming from import_sorter
-
-The default output is the same — same groups, same labels, same order — so
-switching is a dependency swap and a renamed config block. The first run adds
-one line import_sorter never wrote: the blank line `dart format` 3.13+ puts
-between your `package:` imports and the relative ones.
-→ [What changed, and how to switch](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/migrating-from-import_sorter.md)
+**With an AI assistant:** these docs are indexed on [Context7](https://context7.com/franklyn-r-silva/tidy_imports) as `/franklyn-r-silva/tidy_imports`, so an agent with the Context7 MCP (Claude Code, Cursor, VS Code) answers from the current docs instead of guessing flags. Without it, point the agent at [`llms.txt`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/llms.txt). To have the agent *use* tidy_imports while it works, see [AI agents](#ai-agents).
 
 ## FAQ
 
@@ -455,12 +405,6 @@ between your `package:` imports and the relative ones.
 that holds `pubspec.yaml`. Every Dart file in `lib/`, `test/`, `bin/` and the
 other [standard folders](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/getting-started.md#directories-scanned)
 is sorted in place; `--dry-run` shows what would change first.
-
-### What replaces import_sorter?
-
-`tidy_imports` writes the same default output, so switching is a dependency swap
-and renaming the `import_sorter:` config block to `tidy_imports:` —
-[how to switch](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/migrating-from-import_sorter.md).
 
 ### How do I fix `directives_ordering` warnings?
 
@@ -543,11 +487,6 @@ questions go to
 [Discussions Q&A](https://github.com/Franklyn-R-Silva/tidy_imports/discussions/categories/q-a).
 [Code of Conduct](CODE_OF_CONDUCT.md) · [Security Policy](SECURITY.md) ·
 [Changelog](CHANGELOG.md)
-
-## Credits
-
-Built on the original work by [@gleich](https://github.com/gleich) and the
-contributors of [import_sorter](https://github.com/fluttercommunity/import_sorter).
 
 ## License
 

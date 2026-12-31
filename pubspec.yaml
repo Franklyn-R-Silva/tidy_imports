@@ -1,8 +1,8 @@
 name: tidy_imports
 description: >-
-  Sort and group Dart and Flutter imports in one command, in step with dart
-  format and the directives_ordering lint, and check them in CI. Spiritual
-  successor to import_sorter.
+  Sort Dart and Flutter imports in one command, and use the import graph: find
+  cycles and dead files, move files, pick the tests a change reaches. For you,
+  CI and AI agents.
 version: 3.1.0
 repository: https://github.com/Franklyn-R-Silva/tidy_imports
 homepage: https://github.com/Franklyn-R-Silva/tidy_imports

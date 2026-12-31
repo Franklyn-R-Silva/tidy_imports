@@ -77,14 +77,14 @@ class SortOptions {
   /// Drops the groups entirely and emits one alphabetical run per section —
   /// `dart:`, then `package:`, then relative — which is the order the
   /// `directives_ordering` lint expects. Grouping options are ignored under
-  /// it, since there are no groups left to shape (import_sorter#58, #28).
+  /// it, since there are no groups left to shape.
   final bool flat;
 
   /// Rewrites `package:<packageName>/…` URIs as paths relative to the
   /// `libRelativePath` given to [sortImports], the file's own location under
   /// `lib/`. Without that path there is nothing to be relative *to*, so the
   /// rewrite is skipped — as it is for files outside `lib/`, which cannot
-  /// reach it with a relative URI at all (import_sorter#59).
+  /// reach it with a relative URI at all.
   final bool relativeImports;
 
   /// The other direction, for `always_use_package_imports`: a relative URI
@@ -2219,8 +2219,7 @@ bool _isTestDouble(String uri, List<String> prefixes) {
   return false;
 }
 
-/// The grouping key for [uri] under `--group-by-folder` (issue
-/// import_sorter#69).
+/// The grouping key for [uri] under `--group-by-folder`.
 ///
 /// At [depth] 0 the whole directory is the key:
 /// `package:app/a/b/foo.dart` -> `package:app/a/b`.
@@ -2530,7 +2529,7 @@ class _Buckets {
   final testDoublePackageForm = <_Directive>[];
   final testDoubleRelative = <_Directive>[];
 
-  /// One bucket per configured tier (issue import_sorter#81).
+  /// One bucket per configured tier.
   final Map<CustomTier, List<_Directive>> tiers;
 
   _Buckets(List<CustomTier> customTiers)
