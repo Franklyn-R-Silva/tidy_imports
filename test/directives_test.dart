@@ -3791,15 +3791,126 @@ export 'a.dart';
         [
           "import 'package:a/a.dart';",
           '@A()',
-          '/* b */',
           '@B()',
-          '/* c */',
-          '/* a */',
+          '/* a */ /* b */ /* c */',
           "import 'package:http/http.dart';",
           '',
         ].join('\n'),
       );
     });
+
+    // Two one-line `/* */` on lines of their own: the next run read only the
+    // lower one as the import's, and moved the other below the block (#442).
+    for (final ignore in [false, true]) {
+      for (final flat in [false, true]) {
+        for (final notes in [
+          ['c', 'd'],
+          ['c', 'd', 'e'],
+          ['c', 'c'],
+          [null, 'd', 'e'],
+        ]) {
+          test(
+              'merged /* */ notes stay with the import '
+              '(notes: $notes, ignore: $ignore, flat: $flat)', () {
+            final pragma = [if (ignore) '// ignore: unused_import'];
+            final result = twice([
+              "import 'package:a/a.dart';",
+              for (final note in notes) ...[
+                ...pragma,
+                "${note == null ? '' : '/* $note */ '}"
+                    "import 'package:http/http.dart';",
+              ],
+              '',
+              'void main() {}',
+            ], flat: flat, removeDuplicates: true);
+
+            expect(
+              result.sortedFile,
+              [
+                if (!flat) '// Package imports:',
+                "import 'package:a/a.dart';",
+                {
+                  for (final note in notes)
+                    if (note != null) '/* $note */',
+                }.join(' '),
+                ...pragma,
+                "import 'package:http/http.dart';",
+                '',
+                'void main() {}',
+                '',
+              ].join('\n'),
+            );
+          });
+        }
+      }
+    }
+
+    for (final (what, copies, merged) in [
+      (
+        'an annotation does not part a // note from the /* */ under it',
+        [
+          ["import 'package:http/http.dart';"],
+          ['@A()', '// why', '/* c */', "import 'package:http/http.dart';"],
+          ['@B()', "import 'package:http/http.dart';"],
+        ],
+        ['@A()', '// why', '/* c */', '@B()'],
+      ),
+      (
+        'a /* */ around an ignore line stays whole',
+        [
+          ["/* c */ import 'package:http/http.dart';"],
+          [
+            '@A()',
+            '/* d',
+            '// ignore: unused_import',
+            '*/',
+            "import 'package:http/http.dart';",
+          ],
+        ],
+        ['@A()', '/* d', '// ignore: unused_import', '*/', '/* c */'],
+      ),
+      (
+        'a note the kept line has already is not repeated',
+        [
+          ["/* c */ /* d */ import 'package:http/http.dart';"],
+          ["/* c */ import 'package:http/http.dart';"],
+        ],
+        ['/* c */ /* d */'],
+      ),
+      (
+        'a line that has the kept note already takes its place',
+        [
+          ["/* c */ import 'package:http/http.dart';"],
+          ["/* c */ /* d */ import 'package:http/http.dart';"],
+        ],
+        ['/* c */ /* d */'],
+      ),
+      (
+        'a // after the /* */ joins with it',
+        [
+          ["/* c */ import 'package:http/http.dart';"],
+          ['/* d */ // e', "import 'package:http/http.dart';"],
+        ],
+        ['/* c */ /* d */ // e'],
+      ),
+    ]) {
+      test('merged /* */ notes: $what (#442)', () {
+        final result = twice([
+          "import 'package:a/a.dart';",
+          for (final copy in copies) ...copy,
+        ], flat: true, removeDuplicates: true);
+
+        expect(
+          result.sortedFile,
+          [
+            "import 'package:a/a.dart';",
+            ...merged,
+            "import 'package:http/http.dart';",
+            '',
+          ].join('\n'),
+        );
+      });
+    }
 
     // #41, #49 and #66 were all found by an ad-hoc fuzzer outside the
     // repository; this keeps one in it, with a fixed seed (#73).
@@ -3825,8 +3936,9 @@ export 'a.dart';
           '../e.dart',
         ]);
         // Indented, or behind a comment, it is a directive all the same (#148).
-        final indent =
-            chance(20) ? pick(const ['  ', '\t', '/* c */ ', '/* c */ ']) : '';
+        final indent = chance(20)
+            ? pick(const ['  ', '\t', '/* c */ ', '/* c */ ', '/* d */ '])
+            : '';
         final open = "$indent${export ? 'export' : 'import'} '$uri'";
         // `as` is for imports only.
         return switch (random.nextInt(export ? 5 : 6)) {
@@ -3845,9 +3957,11 @@ export 'a.dart';
           // Now and then an exact copy of a directive written above.
           if (written.isNotEmpty && chance(25)) {
             final copy = pick(written);
-            // With or without the `/* c */` in front, still a copy (#428).
-            if (!chance(30)) return copy;
-            return [copy.first.replaceFirst('/* c */ ', ''), ...copy.skip(1)];
+            // Whatever `/* */` is in front, still a copy (#428, #442).
+            if (!chance(50)) return copy;
+            final note = pick(const ['', '/* d */ ', '/* e */ ']);
+            final bare = copy.first.replaceFirst(RegExp(r'/\* [cd] \*/ '), '');
+            return ['$note$bare', ...copy.skip(1)];
           }
           written.add(directive());
           return written.last;

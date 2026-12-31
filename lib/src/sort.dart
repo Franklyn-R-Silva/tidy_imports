@@ -433,7 +433,7 @@ ImportSortData sortImports(
   final seen = <String, _Directive>{};
   // What each kept directive already carries above its pragmas: its own pieces
   // and those merged in. Re-cut, two carried notes would read as one (#88).
-  // With how many of its own last lines the merged ones go above.
+  // With how many of its last lines the merged ones go above.
   final carried = <_Directive, (Set<String>, int)>{};
   var duplicatesRemoved = 0;
 
@@ -644,22 +644,39 @@ ImportSortData sortImports(
             // Its annotations and notes go onto the kept copy, above that
             // one's pragmas, and with attach_comments off above its one-line
             // `/* */` notes too: each one once, however many copies carry it.
-            final (have, tail) = carried[kept] ??= (
-              {
-                for (final unit
-                    in _headUnits(kept.leading.sublist(0, kept.pragmaStart)))
-                  unit.join('\n'),
-              },
-              kept.leading.length -
-                  (attachComments ? kept.pragmaStart : kept.blockNoteStart),
-            );
-            var at = kept.leading.length - tail;
+            var (have, tail) = carried[kept] ??
+                (
+                  {
+                    for (final unit in _headUnits(
+                        kept.leading.sublist(0, kept.pragmaStart)))
+                      unit.join('\n'),
+                  },
+                  kept.leading.length -
+                      (attachComments ? kept.pragmaStart : kept.blockNoteStart),
+                );
             for (final unit in _headUnits(
                 directive.leading.sublist(0, directive.pragmaStart))) {
               if (!have.add(unit.join('\n'))) continue;
-              kept.leading.insertAll(at, unit);
-              at += unit.length;
+              final at = kept.leading.length - tail;
+              if (attachComments || !unit.every(_isWholeBlockNote)) {
+                kept.leading.insertAll(at, unit);
+                continue;
+              }
+              // Those notes share one line: of two lines, the next run read
+              // only the lower one as the import's (#442).
+              for (final note in unit.map((line) => line.trim())) {
+                final last = kept.pragmaStart - 1;
+                if (last < at) {
+                  kept.leading.insert(at, note);
+                  tail++;
+                  continue;
+                }
+                final own = kept.leading[last].trim();
+                if (own.contains(note)) continue;
+                kept.leading[last] = note.contains(own) ? note : '$own $note';
+              }
             }
+            carried[kept] = (have, tail);
           } else {
             classify(directive);
           }
@@ -1653,6 +1670,10 @@ bool _isBlockNote(String line) =>
     line.trimLeft().startsWith('/*') &&
     _isAttachedComment(line) &&
     _leadingCode(line).isEmpty;
+
+/// Whether [line] is a `/* */` note that also closes on it.
+bool _isWholeBlockNote(String line) =>
+    _isBlockNote(line) && !(_CommentMask()..mask(line)).inComment;
 
 /// Whether [line] opens a comment that belongs to the file or to a
 /// declaration, never to a directive: a doc comment, which documents the
