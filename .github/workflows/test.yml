@@ -56,6 +56,15 @@ jobs:
       - name: Validate the published package
         run: dart pub publish --dry-run
 
+      # `dart run skills@ get` skips a skill whose name lacks the package's.
+      # Pinned, and Dependabot does not see this line: bump it by hand. Not a
+      # dev dependency: it needs a newer SDK than contributing here does.
+      - name: Check the agent skill
+        run: |
+          dart pub global activate skills_lint 0.5.5
+          dart pub global run skills_lint --skills-directory skills \
+            --published-skill-name --pub-archive-includes-skill
+
   test:
     # The check names `test (stable)` and `test (beta)` are required by the
     # branch ruleset; `label` keeps them and only decorates the extra entry.

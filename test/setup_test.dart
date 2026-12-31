@@ -1,5 +1,6 @@
 // Dart imports:
 import 'dart:convert';
+import 'dart:io';
 
 // Package imports:
 import 'package:test/test.dart';
@@ -181,6 +182,15 @@ void main() {
             startsWith('has a "## Dart imports (tidy_imports)" section '));
       }
     });
+  });
+
+  test('the skill gives the commands of the agent block (#437)', () {
+    const path = 'skills/tidy-imports-dart-files/SKILL.md';
+    // Past the frontmatter.
+    final body = File(path).readAsStringSync().split('\n---\n\n').last;
+
+    expect(body, agentInstructions,
+        reason: '$path and agentInstructions differ: change both');
   });
 
   group('putBlock', () {
