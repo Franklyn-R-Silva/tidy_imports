@@ -166,6 +166,17 @@ void run(Object o) {
           isEmpty);
     });
 
+    test('reads the report after the line Dart 3.0 to 3.3 print first', () {
+      final found = undefinedNames(
+          'Analyzing my{app}...\n${report('undefined_class', 1, 1, 3)}',
+          (_) => ['Foo? foo;']);
+      expect(found.single.name, 'Foo');
+      expect(
+          undefinedNames(
+              'Analyzing my{app}...\nNo issues found!\n', (_) => null),
+          isEmpty);
+    });
+
     test('anything but the report is a FormatException', () {
       expect(() => undefinedNames('Analyzing lib...', (_) => null),
           throwsFormatException);

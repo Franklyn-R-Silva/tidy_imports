@@ -148,6 +148,14 @@ jobs:
           YAML
           dart pub get
           dart run tidy_imports --version
+          # The real analyzer of this SDK, whose output the tests only record.
+          mkdir lib
+          echo 'class Foo {}' > lib/foo.dart
+          echo 'Foo? foo;' > lib/uses_foo.dart
+          dart run tidy_imports --add-missing
+          grep -q "foo.dart';" lib/uses_foo.dart
+          # Nothing left to report: this SDK then prints no JSON at all.
+          dart run tidy_imports --add-missing
 
   pana:
     name: pana
