@@ -136,11 +136,12 @@ pre-commit:
       glob: "*.dart"
 ```
 
-`glob` skips the job when no Dart file is staged. A file with build_runner's or
-mockito's generated-code header is never sorted; output from a generator with a
-header of its own belongs in [`ignored_files`](configuration.md#the-configuration-block),
-or the hook and the generator rewrite the same files back and forth. A staged
-file `ignored_files` lists is left alone. Tested with lefthook 2.2.4 on Linux.
+`glob` skips the job when no Dart file is staged. A file with a
+[generator's header](getting-started.md#directories-scanned) tidy_imports knows
+is never sorted; output from any other generator belongs in
+[`ignored_files`](configuration.md#the-configuration-block), or the hook
+and the generator rewrite the same files back and forth. A staged file
+`ignored_files` lists is left alone. Tested with lefthook 2.2.4 on Linux.
 
 The [pre-commit](https://pre-commit.com) framework's hook sorts the staged
 files the same way; it is covered in [CI](ci.md#pre-commit).

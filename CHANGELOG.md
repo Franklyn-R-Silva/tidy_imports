@@ -126,6 +126,10 @@
 
 ### Fixes
 
+* The files `flutter_rust_bridge` and Pigeon generate are never sorted, like
+  build_runner's and mockito's: their header is now recognized, and
+  `--exit-if-changed` passes over them (#436). As with every generated file,
+  `--map` leaves their names out and `--extract` refuses them
 * Without `--attach-comments`, `--remove-duplicates` settles in one run when
   the kept copy has a one-line `/* */` in front of it and the dropped one an
   annotation: the annotation is written above the comment, not between it and
