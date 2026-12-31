@@ -432,12 +432,12 @@ The hook runs `dart run tidy_imports` with the `dart` on your `PATH`, so
 | [Tricky imports](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/tricky-imports.md) | Multi-line, conditional and commented directives |
 | [CI](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/ci.md) | GitHub Actions, exit codes, JSON for scripts and agents, pull request annotations, pre-commit |
 | [Editors, git hooks and melos](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/editors.md) | VS Code, format on save, Android Studio / IntelliJ, lefthook, melos |
-| [Using it from an AI agent](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md) | A block for `AGENTS.md` / `CLAUDE.md`, a Claude Code hook, what each command tells the agent |
+| [Using it from an AI agent](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md) | An agent skill to install, a block for `AGENTS.md` / `CLAUDE.md`, a Claude Code hook, what each command tells the agent |
 | [Using it as a library](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/library-api.md) | The pure functions behind the CLI |
 
 **How right its answers are:** the [accuracy numbers](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/architecture.md#accuracy) check the graph's imports and `--affected` on four public projects, and compare an agent with and without the MCP server.
 
-**With an AI assistant:** these docs are indexed on [Context7](https://context7.com/franklyn-r-silva/tidy_imports) as `/franklyn-r-silva/tidy_imports`, so an agent with the Context7 MCP (Claude Code, Cursor, VS Code) answers from the current docs instead of guessing flags. Without it, point the agent at [`llms.txt`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/llms.txt). To have the agent *use* tidy_imports while it works, see [using it from an AI agent](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md).
+**With an AI assistant:** these docs are indexed on [Context7](https://context7.com/franklyn-r-silva/tidy_imports) as `/franklyn-r-silva/tidy_imports`, so an agent with the Context7 MCP (Claude Code, Cursor, VS Code) answers from the current docs instead of guessing flags. Without it, point the agent at [`llms.txt`](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/llms.txt). To have the agent *use* tidy_imports while it works, install the skill the package ships with `dart run skills@ get` (Dart 3.12 or newer): the agent loads it only when a task touches Dart files. Use `--setup-agent` instead for an agent that reads no skills or an older SDK, or to get the sort hook and the MCP server too, and `--mcp` alone for an agent that calls tools rather than commands. See [using it from an AI agent](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md).
 
 ## Coming from import_sorter
 

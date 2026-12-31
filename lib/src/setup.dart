@@ -7,8 +7,9 @@ import 'dart:math';
 const agentStart = '<!-- tidy_imports:agent -->';
 const agentEnd = '<!-- /tidy_imports:agent -->';
 
-/// The instructions for an agent, as docs/agents.md gives them to paste. A
-/// test keeps the two the same.
+/// The instructions for an agent, as docs/agents.md gives them to paste and
+/// skills/tidy-imports-dart-files/SKILL.md ships them (#437). Tests keep the
+/// three the same.
 const agentInstructions = '''
 ## Dart imports (tidy_imports)
 

@@ -123,6 +123,11 @@
   those; any other is refused, with links and `..` resolved first. Each answer
   has a second text that names its folder. Without `root`, a call works on the
   same folder as before
+* The package ships an agent skill, `tidy-imports-dart-files` (#437): run
+  `dart run skills@ get` (Dart 3.12 or newer) to install it where your agent
+  reads skills. It gives the commands of the block `--setup-agent` writes, and
+  an agent loads it only when a task touches Dart files.
+  [Which one to use](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md#which-one-to-use)
 
 ### Fixes
 
