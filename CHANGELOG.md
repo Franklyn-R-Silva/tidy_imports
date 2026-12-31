@@ -175,6 +175,10 @@
 * `--add-missing` works on Dart 3.0 to 3.3, where `dart analyze` prints a line
   before its JSON, or no JSON when there is nothing to report; it failed there
   with "gave no report" (#451)
+* `--extract`, `--remove-unused` and `--add-missing` no longer fail when the
+  Dart SDK cannot send its telemetry, on a network with no IPv6 route: the
+  `dart fix` and `dart analyze` they start run with `--suppress-analytics`,
+  which leaves your SDK's telemetry setting as it is (#447)
 
 ### Docs
 

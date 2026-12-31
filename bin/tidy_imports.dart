@@ -1804,6 +1804,10 @@ String _unlistable(String currentPath, FileSystemException e) =>
   final dart = _dartExecutable();
   final args = [
     'fix',
+    // The SDK's telemetry off for this run only: a send that fails kills the
+    // analysis server (#447). After the command, because an SDK as old as 3.0
+    // takes it for a VM flag before it, and refuses it.
+    '--suppress-analytics',
     readOnly ? '--dry-run' : '--apply',
     '--code=unused_import',
   ];
@@ -4249,6 +4253,7 @@ Map<String, List<String>>? _missingImports(
   String? keyOf(String file) => keys[files.toPosix(File(file).absolute.path)];
   final args = [
     'analyze',
+    '--suppress-analytics', // here as for `dart fix` (#447)
     '--format=json',
     // shortcut: every file on the command line; analyze the folders instead
     // if a long pattern run passes what the system takes.
