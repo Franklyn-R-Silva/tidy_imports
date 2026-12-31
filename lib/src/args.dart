@@ -133,6 +133,12 @@ Run modes
                                  instead of the text — what changed or would
                                  change, the warnings and the errors — and
                                  nothing else on stdout.
+      --short                    With --report --format=json: leave out files,
+                                 the list with one entry a file, and cut each
+                                 other list to 20 entries, saying how many
+                                 there are. With --since too, only summary and
+                                 since. What the import_report MCP tool
+                                 answers with.
       --feature-depth=<n>        With --report, --map, --place, --context or
                                  --suggest-rules: how many
                                  folders under lib/ make a feature (lib/src/
@@ -299,8 +305,9 @@ Run modes
                                  --extract and --move as MCP tools on stdin
                                  and stdout, for an AI agent.
                                  Each tool answers with its mode's
-                                 --format=json document. The --map Markdown
-                                 is a resource too, tidy-imports://map.
+                                 --format=json document, --report's with
+                                 --short. The --map Markdown is a resource
+                                 too, tidy-imports://map.
       --dry-run                  Report what would change; write nothing.
                                  With --doctor or --suggest-rules, only
                                  beside --apply.

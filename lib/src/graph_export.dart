@@ -238,6 +238,69 @@ Map<String, Object?> reportJson(
   };
 }
 
+/// How many entries of a list [shortReport] keeps.
+const shortReportLimit = 20;
+
+/// [report], the document of `--report`, in the form an agent can read whole
+/// (`--short`, #435): without `files`, one entry for each file, and, when it
+/// has `since`, with `summary` and `since` as its only findings.
+///
+/// Every other list, at any depth, is cut to [shortReportLimit] entries, each
+/// group of `cycles` too. A cut one has `<its key>LeftOut` right after it, so
+/// it is not read as the whole answer (#404): how many entries are `shown`, the
+/// `total`, and where the `rest` is. `sizes`, there when a group was cut, is
+/// how many files each group shown has.
+Map<String, Object?> shortReport(Map<String, Object?> report) {
+  final since = report.containsKey('since');
+  return _cutLists({
+    for (final MapEntry(:key, :value) in report.entries)
+      if (key != 'files' &&
+          (!since ||
+              const {
+                'schemaVersion',
+                'package',
+                'featureDepth',
+                'summary',
+                'since',
+              }.contains(key)))
+        key: value,
+  });
+}
+
+Map<String, Object?> _cutLists(Map<String, Object?> map) {
+  final short = <String, Object?>{};
+  for (final MapEntry(:key, :value) in map.entries) {
+    if (value is! List<Object?>) {
+      short[key] = value is Map<String, Object?> ? _cutLists(value) : value;
+      continue;
+    }
+    final shown = value.take(shortReportLimit).toList();
+    final groups = shown.whereType<List<Object?>>();
+    final groupCut = groups.any((group) => group.length > shortReportLimit);
+    short[key] = [
+      for (final item in shown)
+        switch (item) {
+          final Map<String, Object?> entry => _cutLists(entry),
+          final List<Object?> group => group.take(shortReportLimit).toList(),
+          _ => item,
+        },
+    ];
+    if (shown.length < value.length || groupCut) {
+      short['${key}LeftOut'] = {
+        'shown': shown.length,
+        'total': value.length,
+        if (groupCut) 'sizes': [for (final group in groups) group.length],
+        'rest': '"full": true in import_report, or --report --format=json '
+            'without --short, lists them all'
+            '${groupCut ? '; a pattern on the path keeps the whole group a '
+                'matching file is in, so that file may be in a group and not '
+                'among the $shortReportLimit shown' : ''}',
+      };
+    }
+  }
+  return short;
+}
+
 /// [cut] as an entry of `cuts` in the JSON of `--report`.
 Map<String, Object?>? cutJson(ImportCut? cut) => cut == null
     ? null

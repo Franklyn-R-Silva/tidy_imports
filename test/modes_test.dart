@@ -69,6 +69,7 @@ void main() {
         '--exit-if-changed',
         '--feature-depth=2',
         '--since=main',
+        '--short',
         '--format=text',
         '--format=mermaid',
         '--format=dot',
@@ -300,6 +301,7 @@ void main() {
       '--doctor --dry-run': '--dry-run shows what --doctor --apply would write',
       '--suggest-rules --dry-run':
           '--dry-run shows what --suggest-rules --apply would write',
+      '--report --short': '--short shortens the JSON of --report',
       '--setup-agent --write -': '--setup-agent --write names the instructions',
     };
     final results =

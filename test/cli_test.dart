@@ -3637,7 +3637,7 @@ ignored_files:
       expect((document(sneaky)['errors'] as List).single,
           contains('starts with "-"'));
       expect(tools['import_report']['inputSchema']['properties'].keys,
-          ['patterns', 'since', 'feature_depth', 'root']);
+          ['patterns', 'since', 'full', 'feature_depth', 'root']);
       expect((sneakyReport['result'] as Map)['isError'], true);
       expect((document(sneakyReport)['errors'] as List).single,
           contains('starts with "-"'));
@@ -4063,15 +4063,124 @@ ignored_files:
           '"feature_depth" must be a whole number.');
     });
 
-    group('root (#434)', () {
-      final hasGit = () {
-        try {
-          return Process.runSync('git', ['--version']).exitCode == 0;
-        } on ProcessException {
-          return false;
-        }
-      }();
+    final hasGit = () {
+      try {
+        return Process.runSync('git', ['--version']).exitCode == 0;
+      } on ProcessException {
+        return false;
+      }
+    }();
 
+    test('import_report stays readable on 2,000 files (#435)', () async {
+      void write(String path, String content) => File('${temp.path}/$path')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(content);
+      void git(List<String> args) {
+        final result = Process.runSync(
+            'git',
+            [
+              ...['-c', 'user.name=test', '-c', 'user.email=t@example.com'],
+              ...['-c', 'commit.gpgsign=false', ...args],
+            ],
+            workingDirectory: temp.path);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+      }
+
+      // Every list past the cut: 50 cycles of two files, one of 100, and 1,800
+      // files that nothing imports, each breaking a rule and coupling features.
+      write('tidy_imports.yaml',
+          'forbidden_imports:\n  - {from: /page_, to: /ring_}\n');
+      for (var i = 0; i < 50; i++) {
+        write('lib/feature_1/old_a$i.dart', "import 'old_b$i.dart';\n");
+        write('lib/feature_1/old_b$i.dart', "import 'old_a$i.dart';\n");
+      }
+      for (var i = 0; i < 100; i++) {
+        write('lib/feature_2/ring_$i.dart',
+            "import 'ring_${(i + 1) % 100}.dart';\n");
+      }
+      for (var i = 0; i < 1800; i++) {
+        write('lib/feature_${3 + i % 40}/page_$i.dart',
+            "import '../feature_2/ring_${i % 100}.dart';\n");
+      }
+      git(['init', '-q']);
+      git(['add', '-A']);
+      git(['commit', '-q', '--no-verify', '-m', 'base']);
+      write('lib/feature_1/new_a.dart', "import 'new_b.dart';\n");
+      write('lib/feature_1/new_b.dart', "import 'new_a.dart';\n");
+
+      final [short, full, since, narrowed, ring, wrong] = await session([
+        call(1, 'import_report', {}),
+        call(2, 'import_report', {'full': true}),
+        call(3, 'import_report', {'since': 'HEAD'}),
+        call(4, 'import_report', {
+          'patterns': ['lib/feature_9/page_1766.dart'],
+        }),
+        call(5, 'import_report', {
+          'patterns': ['lib/feature_2/ring_99.dart'],
+        }),
+        call(6, 'import_report', {'full': 'true'}),
+      ]);
+      int size(Map<String, Object?> answer) => utf8
+          .encode((answer['result'] as Map)['content'][0]['text'] as String)
+          .length;
+
+      // Its mode's document, short or whole.
+      expect(
+          document(short),
+          jsonDecode(
+              run(['--report', '--format=json', '--short']).stdout as String));
+      expect(document(full),
+          jsonDecode(run(['--report', '--format=json']).stdout as String));
+
+      expect(size(short), lessThan(40000));
+      expect(size(full), greaterThan(500000));
+      expect(document(short).containsKey('files'), isFalse);
+      expect(document(short)['summary'], document(full)['summary']);
+      expect(document(short)['cycles'] as List, hasLength(20));
+      expect(document(short)['cyclesLeftOut'], {
+        'shown': 20,
+        'total': 52,
+        'sizes': [100, ...List.filled(19, 2)],
+        'rest': contains('"full": true'),
+      });
+      expect(document(short)['cuts'] as List, hasLength(20));
+      expect(
+          document(short)['unreachableLeftOut'], containsPair('total', 2002));
+      expect((document(short)['metrics'] as Map)['couplingLeftOut'],
+          containsPair('total', 40));
+      expect(document(full)['files'] as List, hasLength(2005));
+      expect((document(full)['cycles'] as List).first, hasLength(100));
+
+      // The new cycle, and none of the 51 the project had.
+      expect(size(since), lessThan(4000));
+      expect(document(since).keys, [
+        ...['schemaVersion', 'tool', 'version', 'mode', 'ok', 'changed'],
+        ...['package', 'featureDepth', 'summary', 'since'],
+        ...['warnings', 'errors'],
+      ]);
+      expect((document(since)['summary'] as Map)['cycles'], 52);
+      expect((document(since)['since'] as Map)['new']['cycles'], [
+        ['lib/feature_1/new_a.dart', 'lib/feature_1/new_b.dart'],
+      ]);
+
+      // A file past the cut is found by its path, as the instructions say.
+      expect(document(short)['unreachable'],
+          isNot(contains('lib/feature_9/page_1766.dart')));
+      expect(
+          document(narrowed)['unreachable'], ['lib/feature_9/page_1766.dart']);
+      // Its cycle is there without it, and the note says that can happen.
+      expect((document(ring)['cycles'] as List).single,
+          isNot(contains('lib/feature_2/ring_99.dart')));
+      expect(document(ring)['cyclesLeftOut'], {
+        'shown': 1,
+        'total': 1,
+        'sizes': [100],
+        'rest': contains('keeps the whole group a matching file is in'),
+      });
+      expect(wrong['result'], refused('"full" must be true or false.'));
+    }, skip: hasGit ? false : 'git is not on PATH');
+
+    group('root (#434)', () {
       /// A project of its own in the folder [name] of [temp], with an unsorted
       /// lib/main.dart and `Twin` in lib/[twin].dart.
       String project(String name, {String twin = 'twin'}) {

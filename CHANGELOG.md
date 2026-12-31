@@ -158,6 +158,15 @@
   says so, and `--add-missing` lists the name as not added with that reason.
   Inside one package nothing changes. The MCP tools `find_name` and
   `add_missing_imports` follow
+* The MCP tool `import_report` answers at a size an agent can read, where a
+  project of 2,000 files gave 630 KB, with `since` too (#435). It leaves out
+  `files`, cuts each other list to 20 entries, and says beside a cut list how
+  many it has and what gives the rest. With `since`, it answers with `summary`
+  and `since` alone. **A client that reads `files` from it, or the whole
+  report beside `since`, now passes `"full": true`.** On the command line it is
+  the new `--report --format=json --short`; without `--short` that document
+  does not change. The server's `instructions` now ask for a file by its path
+  before deleting it
 
 ### Docs
 

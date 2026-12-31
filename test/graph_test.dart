@@ -1399,6 +1399,100 @@ void main() {
       });
     });
 
+    group('the short form (#435)', () {
+      List<String> paths(int count) => [
+            for (var i = 0; i < count; i++) 'lib/$i.dart',
+          ];
+      // Not a pattern: `features` and `coupling` are of the whole package.
+      const rest = '"full": true in import_report, or --report --format=json '
+          'without --short, lists them all';
+
+      test('leaves out files, and says what a cut list left out beside it', () {
+        final short = shortReport({
+          'summary': {'files': 21},
+          'files': paths(21),
+          'unreachable': paths(shortReportLimit),
+          'untested': paths(shortReportLimit + 1),
+          'dependencies': {
+            'devOnly': [
+              {'package': 'mocktail', 'files': paths(30)},
+            ],
+          },
+        });
+
+        // Right after its list; a list that fits says nothing.
+        expect(short.keys, [
+          'summary',
+          'unreachable',
+          'untested',
+          'untestedLeftOut',
+          'dependencies',
+        ]);
+        expect(short['unreachable'], paths(20));
+        expect(short['untested'], paths(20));
+        expect(
+            short['untestedLeftOut'], {'shown': 20, 'total': 21, 'rest': rest});
+        // A list inside an entry of another, its own `files` included.
+        expect(short['dependencies'], {
+          'devOnly': [
+            {
+              'package': 'mocktail',
+              'files': paths(20),
+              'filesLeftOut': {'shown': 20, 'total': 30, 'rest': rest},
+            },
+          ],
+        });
+      });
+
+      test('cuts a group of cycles, with how many files it has', () {
+        final short = shortReport({
+          'cycles': [
+            paths(500),
+            paths(2),
+          ],
+          'cuts': [null, null],
+        });
+
+        expect(short['cycles'], [paths(20), paths(2)]);
+        expect(short['cyclesLeftOut'], {
+          'shown': 2,
+          'total': 2,
+          'sizes': [500, 2],
+          'rest': allOf(startsWith(rest), contains('keeps the whole group')),
+        });
+        expect(short['cuts'], [null, null]);
+      });
+
+      test('under since, has only summary and since', () {
+        final short = shortReport({
+          'schemaVersion': 1,
+          'package': 'app',
+          'featureDepth': 1,
+          'summary': {'cycles': 50},
+          'files': paths(3),
+          'cycles': [paths(2)],
+          'metrics': {'features': <Object>[]},
+          'dependencies': {'unused': <Object>[]},
+          'since': {
+            'new': {'unreachable': paths(21)},
+          },
+        });
+
+        expect(short, {
+          'schemaVersion': 1,
+          'package': 'app',
+          'featureDepth': 1,
+          'summary': {'cycles': 50},
+          'since': {
+            'new': {
+              'unreachable': paths(20),
+              'unreachableLeftOut': {'shown': 20, 'total': 21, 'rest': rest},
+            },
+          },
+        });
+      });
+    });
+
     test('JSON lists only the files in scope', () {
       final report = reportJson(
         graph,
