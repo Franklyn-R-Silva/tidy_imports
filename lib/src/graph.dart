@@ -359,6 +359,86 @@ class Coupling {
   const Coupling(this.from, this.to, this.edges);
 }
 
+/// The cheapest place to cut an import cycle between features: the
+/// [directives] of feature [from] that import feature [to], against [back]
+/// the other way. [partial] when the cycle goes through other features too, so
+/// it can remain after the cut. What `cheapestCut` finds.
+typedef ImportCut = ({
+  String from,
+  String to,
+  List<({String path, int line})> directives,
+  int back,
+  bool partial,
+});
+
+/// Of the features at [featureDepth] that the import cycle [group] crosses,
+/// the direction from one to another with the fewest directives (#307); null
+/// when the group stays inside one feature. A tie goes to a direction that does
+/// not lead from a folder into one below it, then to the first by name.
+///
+/// Only a directive between two files of [group] counts: any other is in no
+/// cycle. [directivesOf] gives a file's directives, each with its line and
+/// its URIs, as `directiveSources` reads them. A direction with a directive in
+/// one of [generated] is no cut, since its generator writes it back; null when
+/// every direction has one.
+ImportCut? cheapestCut(
+  ImportGraph graph,
+  List<String> group, {
+  required int featureDepth,
+  required List<({int line, String source, List<String> uris})> Function(
+          String path)
+      directivesOf,
+  Set<String> generated = const {},
+}) {
+  final featureOf = {
+    for (final file in group) file: graph.featureOf(file, featureDepth),
+  };
+  // Inside one feature: no file need be read.
+  if (featureOf.values.nonNulls.toSet().length < 2) return null;
+
+  final directions = <(String, String), List<({String path, int line})>>{};
+  for (final path in group) {
+    final from = featureOf[path];
+    if (from == null) continue;
+    for (final (:line, source: _, :uris) in directivesOf(path)) {
+      // A set: a conditional import is one directive, whatever it names.
+      final targets = {
+        for (final uri in uris)
+          featureOf[resolveUri(uri,
+              from: path,
+              packageName: graph.packages['']!,
+              packages: graph.packages)],
+      };
+      for (final to in targets.nonNulls) {
+        if (to == from) continue;
+        (directions[(from, to)] ??= []).add((path: path, line: line));
+      }
+    }
+  }
+  final byHand = directions.entries
+      .where((entry) => !entry.value.any((d) => generated.contains(d.path)));
+  if (byHand.isEmpty) return null;
+
+  // `lib` into `lib/src` is a package's public export, or an app's `main.dart`
+  // opening its home: the import back up is the one to cut.
+  int down((String, String) way) => way.$2.startsWith('${way.$1}/') ? 1 : 0;
+  final fewest = byHand.reduce((a, b) {
+    var order = a.value.length.compareTo(b.value.length);
+    if (order == 0) order = down(a.key).compareTo(down(b.key));
+    if (order == 0) order = a.key.$1.compareTo(b.key.$1);
+    if (order == 0) order = a.key.$2.compareTo(b.key.$2);
+    return order <= 0 ? a : b;
+  });
+  final (from, to) = fewest.key;
+  return (
+    from: from,
+    to: to,
+    directives: fewest.value,
+    back: directions[(to, from)]?.length ?? 0,
+    partial: featureOf.values.toSet().length > 2,
+  );
+}
+
 /// One node on Tarjan's explicit stack: the node, its children in a fixed
 /// order, and how many of them have been walked.
 class _Frame {

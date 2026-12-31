@@ -24,7 +24,8 @@ export 'src/diff.dart' show unifiedDiff;
 export 'src/doctor.dart'
     show DoctorFinding, FindingKind, LintState, diagnose, readLints;
 export 'src/version.dart' show packageVersion, packageName;
-export 'src/graph.dart' show Coupling, FeatureMetrics, ImportGraph, resolveUri;
+export 'src/graph.dart'
+    show Coupling, FeatureMetrics, ImportCut, ImportGraph, resolveUri;
 export 'src/graph_export.dart'
     show reportJson, reportSarif, reportSchemaVersion, toDot, toMermaid;
 export 'src/sort.dart'

@@ -261,6 +261,8 @@ $ dart run tidy_imports --report --feature-depth=2
 ┃  ✖ 2 groups of files that import each other:
 ┃     lib/core/api_client.dart → lib/core/session.dart → lib/core/api_client.dart
 ┃     lib/features/cart/cart_page.dart → lib/features/home/home_page.dart → lib/features/cart/cart_page.dart
+┃     cheapest cut: lib/features/cart → lib/features/home (1 import, against 1 the other way)
+┃       lib/features/cart/cart_page.dart:3
 ┃  ! 1 file no entry point reaches:
 ┃     lib/features/home/legacy_banner.dart
 ┃     (build_runner, reflection and dynamic loading are invisible here — read before deleting)

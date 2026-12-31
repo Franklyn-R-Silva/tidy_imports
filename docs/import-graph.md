@@ -13,6 +13,8 @@ dart run tidy_imports --report --feature-depth=2
 ┃  ✖ 2 groups of files that import each other:
 ┃     lib/core/api_client.dart → lib/core/session.dart → lib/core/api_client.dart
 ┃     lib/features/cart/cart_page.dart → lib/features/home/home_page.dart → lib/features/cart/cart_page.dart
+┃     cheapest cut: lib/features/cart → lib/features/home (1 import, against 1 the other way)
+┃       lib/features/cart/cart_page.dart:3
 ┃  ! 1 file no entry point reaches:
 ┃     lib/features/home/legacy_banner.dart
 ┃     (build_runner, reflection and dynamic loading are invisible here — read before deleting)
@@ -69,6 +71,21 @@ toolchain points them out — but two files in a cycle cannot be read, tested or
 moved apart independently. Each group is drawn as a walk along imports that
 really exist; when the group is larger than the shortest loop through it, the
 rest is counted (`+2 more in this group`).
+
+When a group crosses [features](#metrics) at `--feature-depth`, the report also
+says where to start: of the directions from one feature to another inside the
+group, the **cheapest cut** is the one with the fewest directives, listed with
+file and line. In a tie, an import from a folder into one below it, such as
+`lib/app.dart` exporting `src/a.dart`, loses to the import back up; after that,
+the first by name wins. Only directives between files of the group count.
+
+Between two features, removing the listed directives ends the cycle across them.
+When the group has more features, a cycle can remain through the others, even
+one with the same files: the line says so, and you run the report again after
+the cut. A direction with an import in a generated file, such as
+`injection.config.dart`, is never the cut, since build_runner would write it
+back. A cycle inside one feature, or one with generated code in every direction,
+names no cut.
 
 **Files no entry point reaches.** Not an unused *import* — a whole file that no
 entry point can get to through any chain of `import`, `export` or `part`. That
@@ -464,6 +481,8 @@ dart run tidy_imports --report --format=json > imports.json
     }
   ],
   "cycles": [["lib/core/api_client.dart", "lib/core/session.dart"]],
+  "cuts": [null],         // the cheapest cut of each cycle, at its index; null when it names none, or
+                          // { "from": "lib/home", "to": "lib/cart", "directives": [{ "path": "lib/home/home_page.dart", "line": 4 }] }
   "unreachable": ["lib/features/home/legacy_banner.dart"],
   "forbidden": [{ "from": "lib/features/home/home_page.dart", "to": "lib/features/auth/login_page.dart" }],
   "misplaced": [{
@@ -507,7 +526,8 @@ dart run tidy_imports --report --format=sarif > tidy_imports.sarif
 
 A [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
 log of the [findings](#findings), each result under one of five rules:
-`import-cycle` (an error), `forbidden-import` (an error, on the importing
+`import-cycle` (an error, whose message names the [cheapest cut](#findings)),
+`forbidden-import` (an error, on the importing
 file), `unreachable-file` (a warning), `dev-only-import` (an error) and
 `misplaced-file` (a note, one per [file in another feature's
 folder](#files-in-another-features-folder)). Unused and test-only dependencies
@@ -573,6 +593,8 @@ dart run tidy_imports --report --since=origin/main
 ┏━━ What this change does to the import graph (since origin/main)
 ┃  ✖ 1 new import cycle:
 ┃     lib/features/cart/cart_page.dart → lib/features/home/home_page.dart → lib/features/cart/cart_page.dart
+┃     cheapest cut: lib/features/cart → lib/features/home (1 import, against 1 the other way)
+┃       lib/features/cart/cart_page.dart:3
 ┃  ! 1 new dependency between features:
 ┃     lib/features/cart → lib/features/home
 ┃  ✔ Fixed: 1 file no entry point reaches
@@ -621,7 +643,8 @@ dependencies between features at `--feature-depth`. The working tree is the
 - `--format=json` keeps every key of the report, the whole project's, and
   adds `since`: `ref`, `commit` and the findings `new` and `fixed`, each with
   the keys `cycles`, `forbidden`, `unreachable`, `misplaced`, `dependencies`
-  and `coupling` written as the report writes them. Its `features` lists each
+  and `coupling` written as the report writes them. `new` also has `cuts`, one
+  for each of its own `cycles`, at the same index. `features` lists each
   feature whose imports in or out changed: `name`, and `before` and `after`,
   each with `afferent`, `efferent` and `instability`, or `null` when the
   feature is not there. `--format=sarif` carries

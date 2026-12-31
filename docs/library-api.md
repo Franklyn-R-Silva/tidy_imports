@@ -124,7 +124,8 @@ sortImports(source.split('\n'), 'my_app',
 | `resolveUri(uri, from:, packageName:, packages:)` | One URI to a project-relative path, or `null` when it points outside |
 | `toMermaid(graph, nodes:, …)`, `toDot(graph, nodes:, …)` | The drawings |
 | `reportJson(graph, …)`, `reportSchemaVersion` | The JSON document, as a map. `reportSchemaVersion` is its version, and the version of the JSON document every CLI mode writes |
-| `reportSarif(graph, root:, cycles:, unreachable:, {forbidden, devOnly, misplaced})` | The findings as a SARIF 2.1.0 log, as a map, for GitHub code scanning |
+| `reportSarif(graph, root:, cycles:, unreachable:, {forbidden, devOnly, misplaced, cuts})` | The findings as a SARIF 2.1.0 log, as a map, for GitHub code scanning |
+| `ImportCut` | The cheapest place to cut one cycle, in the `cuts` of `reportJson` and `reportSarif`, one for each of `cycles` or `null`. The caller fills them; `reportJson` leaves the key out when they are not given |
 | `auditDependencies(pubspec, directivesByFile:, …)`, `DependencyAudit` | Unused, dev-only and test-only dependencies, as a `DependencyAudit` |
 
 ## Diff and version

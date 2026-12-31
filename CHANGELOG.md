@@ -108,6 +108,13 @@
   says why
 * The block `--setup-agent` writes in `AGENTS.md` names `--context`: run
   `--setup-agent --apply` again after upgrading
+* `--report` says where to cut an import cycle that crosses features, at
+  `--feature-depth` (#307): the direction with the fewest imports, how many go
+  the other way, and the file and line of each import to cut. `--since` says it
+  for each new cycle, and the message of a SARIF `import-cycle` result names it.
+  The JSON gains `cuts`, one entry for each of `cycles`, at the same index:
+  `from`, `to` and `directives`, or `null` for a cycle inside one feature;
+  `since.new` has its own `cuts`. An import in a generated file is never the cut
 
 ### Fixes
 

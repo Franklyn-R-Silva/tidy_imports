@@ -101,7 +101,8 @@ Run modes
                                  With --setup-agent: write its files.
                                  With --dry-run too, say what it would write.
       --report                   Read the project's own import graph and say
-                                 what it found: files that import each other,
+                                 what it found: files that import each other
+                                 and, between features, the cheapest cut,
                                  imports a forbidden_imports rule forbids,
                                  files under lib/ no entry point reaches,
                                  dependencies nothing imports, dev-only

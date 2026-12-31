@@ -2020,6 +2020,7 @@ Future<int> _report(
         packageName: packageName,
         files: const [],
         cycles: const [],
+        cuts: const [],
         unreachable: const [],
         featureDepth: featureDepth,
         // Every other document carries the key; a consumer reading it should
@@ -2103,6 +2104,7 @@ Future<int> _report(
       directives: directives,
       scope: directives.keys.where(inScope).toList(),
       cycles: cycles,
+      generated: generated,
       untested: _untested(graph, directives, packageName,
           packages: _subPackages(root, scanned.keys, members, apps: true),
           generated: generated,
@@ -2141,7 +2143,15 @@ Future<int> _report(
 
   final now = find(currentPath, packageName, pubspec, scanned, members);
   if (now == null) return 1;
-  final (:graph, :directives, :scope, :cycles, :untested, found: report) = now;
+  final (
+    :graph,
+    :directives,
+    :scope,
+    :cycles,
+    :generated,
+    :untested,
+    found: report
+  ) = now;
   final (
     cycles: groups,
     :forbidden,
@@ -2195,6 +2205,14 @@ Future<int> _report(
 
   final findings = _failing(change?.added ?? report);
 
+  // Where to start on a cycle between features (#307). It reads the cycle's
+  // files again, for the lines the graph does not keep.
+  ImportCut? cutOf(List<String> group) => cheapestCut(graph, group,
+      featureDepth: featureDepth,
+      generated: generated,
+      directivesOf: (path) =>
+          sort.directiveSources(_lines(currentPath, path) ?? const []));
+
   // A drawing is of the library — what the architecture is made of. Tests,
   // tools and examples still count as importers above; drawn, they would bury
   // it.
@@ -2212,6 +2230,7 @@ Future<int> _report(
         forbidden: forbidden,
         misplaced: [for (final file in misplaced) _misplacedJson(file)],
         untested: untested,
+        cuts: [for (final group in groups) cutOf(group)],
       ));
       // A key of its own, so every other key keeps its meaning.
       if (change != null) {
@@ -2219,7 +2238,7 @@ Future<int> _report(
           'since': {
             'ref': since,
             'commit': change.commit,
-            'new': _findingsJson(change.added),
+            'new': _findingsJson(change.added, cutOf: cutOf),
             'fixed': _findingsJson(change.fixed),
             'features': [
               for (final (:name, :before, :after) in change.features)
@@ -2245,6 +2264,7 @@ Future<int> _report(
         misplaced: {
           for (final file in shown.misplaced) file.path: _whyMisplaced(file),
         },
+        cuts: [for (final group in shown.cycles) cutOf(group)],
       )));
     case 'dot':
       stdout.write(toDot(
@@ -2278,7 +2298,7 @@ Future<int> _report(
       stdout.write(mermaid);
     case _ when change != null:
       _printSince(since!, graph, change.graph, change.added, change.fixed,
-          features: change.features, findings: findings);
+          features: change.features, cutOf: cutOf, findings: findings);
     default:
       _printReport(
         graph,
@@ -2291,6 +2311,7 @@ Future<int> _report(
         untested: untested,
         scope: scope,
         featureDepth: featureDepth,
+        cutOf: cutOf,
         findings: findings,
       );
   }
@@ -2331,13 +2352,14 @@ typedef _Findings = ({
 });
 
 /// A project as `--report` reads it: its graph, each file's URIs, the files
-/// in scope, every cycle, the library files no test reaches, in scope or not,
-/// and what it finds.
+/// in scope, every cycle, the generated files, the library files no test
+/// reaches, in scope or not, and what it finds.
 typedef _Read = ({
   ImportGraph graph,
   Map<String, List<String>> directives,
   List<String> scope,
   List<List<String>> cycles,
+  Set<String> generated,
   List<String> untested,
   _Findings found,
 });
@@ -2447,6 +2469,15 @@ String _cycleLine(ImportGraph graph, List<String> group) {
       '${rest > 0 ? '  (+$rest more in this group)' : ''}';
 }
 
+/// The lines under [_cycleLine] that say where to cut: the features, then
+/// each import to cut. None for a cycle inside one feature.
+List<String> _cutLines(ImportCut? cut) => [
+      if (cut != null) ...[
+        describeCut(cut),
+        for (final (:path, :line) in cut.directives) '  $path:$line',
+      ],
+    ];
+
 /// [file] in the JSON of `--report`.
 Map<String, Object?> _misplacedJson(_Misplaced file) => {
       'path': file.path,
@@ -2456,9 +2487,16 @@ Map<String, Object?> _misplacedJson(_Misplaced file) => {
     };
 
 /// [found] in the JSON of `--report --since`, each key written as the
-/// report's own key of that name is (#298).
-Map<String, Object?> _findingsJson(_Findings found) => {
+/// report's own key of that name is (#298). [cutOf] is given for what is still
+/// there to cut, not for what was fixed.
+Map<String, Object?> _findingsJson(
+  _Findings found, {
+  ImportCut? Function(List<String> group)? cutOf,
+}) =>
+    {
       'cycles': found.cycles,
+      if (cutOf != null)
+        'cuts': [for (final group in found.cycles) cutJson(cutOf(group))],
       'forbidden': [
         for (final (from, to) in found.forbidden) {'from': from, 'to': to},
       ],
@@ -2473,8 +2511,9 @@ Map<String, Object?> _findingsJson(_Findings found) => {
 
 /// The text form of `--report --since` (#298): what the change since [ref]
 /// added, then what it fixed, each cycle walked in its own graph, [now] or
-/// [before], then the coupling of the [features] it altered, as information.
-/// [findings] is how many of [added] fail the run.
+/// [before], and each added one with its [cutOf], then the coupling of the
+/// [features] it altered, as information. [findings] is how many of [added]
+/// fail the run.
 void _printSince(
   String ref,
   ImportGraph now,
@@ -2482,6 +2521,7 @@ void _printSince(
   _Findings added,
   _Findings fixed, {
   required List<_FeatureChange> features,
+  required ImportCut? Function(List<String> group) cutOf,
   required int findings,
 }) {
   stdout.writeln('┏━━ What this change does to the import graph '
@@ -2507,7 +2547,10 @@ void _printSince(
     final (:cycles, :forbidden, :dead, :dependencies, :misplaced, :coupling) =
         found;
     say(red, cycles.length, '${fresh}import cycle', '${fresh}import cycles', [
-      for (final group in cycles) _cycleLine(graph, group),
+      for (final group in cycles) ...[
+        _cycleLine(graph, group),
+        if (!gone) ..._cutLines(cutOf(group)),
+      ],
     ]);
     say(
         red,
@@ -2832,6 +2875,7 @@ void _printReport(
   required List<String> untested,
   required List<String> scope,
   required int featureDepth,
+  required ImportCut? Function(List<String> group) cutOf,
   required int findings,
 }) {
   stdout.writeln('┏━━ Reading the import graph of ${_plural(files, 'file')}');
@@ -2843,7 +2887,12 @@ void _printReport(
         '${groups.length == 1 ? 'group' : 'groups'} of files that import '
         'each other:');
     for (final group in groups) {
-      stdout.writeln('┃     ${_cycleLine(graph, group)}');
+      for (final line in [
+        _cycleLine(graph, group),
+        ..._cutLines(cutOf(group)),
+      ]) {
+        stdout.writeln('┃     $line');
+      }
     }
   }
 
@@ -7315,7 +7364,10 @@ final _tools = <String, _Tool>{
     args: (a) => ['--exit-if-changed', '--diff', '--', ..._strings(a, 'files')],
   ),
   'import_report': (
-    description: 'Read the project\'s import graph: import cycles, imports a '
+    description: 'Read the project\'s import graph: import cycles, and under '
+        '"cuts", at the index of each of "cycles", the imports that are '
+        'cheapest to cut (null when it names none; past two features a cycle '
+        'can remain, so call it again after the cut), imports a '
         'forbidden_imports rule forbids, files no entry point reaches, '
         'dependencies nothing imports or only tests import, the most imported '
         'files, how the features couple, and under "untested" the files in '
