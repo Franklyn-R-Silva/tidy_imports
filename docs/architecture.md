@@ -200,7 +200,31 @@ The 184 missed tests are these. The first two groups were each checked with a se
 - **3, in flutter/samples, are in a package the walk does not read**: one inside a folder outside the [directories scanned](getting-started.md#directories-scanned) and not listed under `workspace:`. `include_files`, or a run inside that package, finds them. `--affected` warns that it did not read the file.
 - **25, in flutter/samples, are in a package whose `lib/` the commit did not change**, in 18 commits, 4 of which change no test in a package whose `lib/` they change. The script prints them with that reason. None reaches a changed file by its imports; the one whose package depends on a changed one, `code_sharing/server`, starts its server as a process.
 
-**An agent with and without the server** has not been measured yet. It calls a model and costs usage, so it is run by hand before a release; the steps are in the script's doc comment.
+**An agent with and without the server.** Five tasks on riverpod `eefce89`, each run three times with and three times without, in Claude Code's print mode (2.1.358, `claude-sonnet-5-6`, 2026-12-30 and 31, Flutter master `3.52.0-1.0.pre-450`, the binary of `b46388b`). "With" is the MCP server and the `AGENTS.md` block of `--setup-agent`. Apart from the server's tools, both sides had the same ones, with Bash in a sandbox, and no call was denied. Tasks 1 to 3 ran up to three at a time, tasks 4 and 5 one at a time. It calls a model and costs usage, so it is run by hand before a release; the tasks and the steps are in the script's doc comment.
+
+Medians of 3 runs, with the fastest and slowest time in parentheses. Input tokens count the cached ones too; cost is what Claude Code reports, which prices writing to the cache above reading from it.
+
+| Task | Server | Right | Tool calls | Input tokens | Output tokens | Time | Cost (USD) |
+|---|---|--:|--:|--:|--:|--:|--:|
+| 1. Which tests to run after changing a file | with | 3/3 | 1 | 53,302 | 841 | 14 s (13-15) | 0.069 |
+| | without | 3/3 | 2 | 82,374 | 2,188 | 25 s (21-35) | 0.093 |
+| 2. Which files import a file, directly or not | with | 3/3 | 3 | 80,570 | 991 | 15 s (14-27) | 0.074 |
+| | without | 3/3 | 3 | 101,894 | 2,576 | 31 s (22-58) | 0.093 |
+| 3. Where a name is declared, and its import line | with | 3/3 | 2 | 80,063 | 810 | 19 s (17-38) | 0.114 |
+| | without | 3/3 | 5 | 100,322 | 897 | 18 s (14-18) | 0.076 |
+| 4. Move a file and fix every import | with | 3/3 | 6 | 258,252 | 3,507 | 80 s (63-134) | 0.258 |
+| | without | 3/3 | 5 | 175,636 | 3,276 | 59 s (58-81) | 0.240 |
+| 5. Can a file be deleted | with | 3/3 | 3 | 119,276 | 1,422 | 20 s (13-26) | 0.104 |
+| | without | 3/3 | 2 | 58,042 | 1,058 | 12 s (10-14) | 0.082 |
+
+All 30 answers were right, so what differs is the cost.
+
+- **Tasks 1 and 2** cost less with the server, which answers with a command or a `file_deps` call. Without it, the agent wrote its own walk of the imports in Python in every run.
+- **Task 3** took fewer tokens with the server, in about the same time, but cost more: the median run wrote more of them to the cache.
+- **Tasks 4 and 5 cost more with the server.** In task 4 the agent read `--help`, ran the move and then the checks the block asks for, and riverpod is not sorted by tidy_imports, so it had to find `--flat`. Without the server it used `git mv` and edited the imports of a file that has 9 importers. In task 5 nothing imports the file, so a search for its name settles it.
+- With the server, the agent mostly ran the command line the block names, and called an MCP tool in 4 of 15 runs: the three of task 2 and one of task 3. The table measures the server and the block together, not the MCP tools alone.
+
+These are small tasks on one project with one model, 3 runs each, and some time ranges are wide.
 
 ## Versioning
 
