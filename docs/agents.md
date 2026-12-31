@@ -14,8 +14,43 @@ mistakes tidy_imports fixes:
 An agent only reaches for a tool its instructions name. Most projects keep
 those instructions in a file the agent reads at the start of a session:
 `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.github/copilot-instructions.md`.
-This page gives a block to paste there, a hook that sorts each file the agent
-writes, and what each command tells the agent.
+This page gives a skill to install, a block to paste there, a hook that sorts
+each file the agent writes, and what each command tells the agent.
+
+## Which one to use
+
+| | What the agent gets | Use it when |
+|---|---|---|
+| [The skill](#the-skill-in-the-package) | The commands below, loaded only when a task touches Dart files | Your agent reads skills and you have Dart 3.12 or newer. It costs almost nothing in the sessions that do not touch Dart |
+| [`--setup-agent`](#all-of-it-in-one-command---setup-agent) | The same commands in `AGENTS.md`, read in every session, with the sort hook and the MCP server | Your agent reads no skills, your SDK is older, or you want the hook and the server too |
+| [The MCP server](#as-mcp-tools) | The same answers as tools, with its own instructions | Your agent calls tools rather than commands |
+
+They work together: the skill and the `AGENTS.md` block give the same commands.
+
+## The skill in the package
+
+The package ships an [agent skill](https://dart.dev/tools/pub/package-skills).
+With tidy_imports in your `dev_dependencies`, run:
+
+```sh
+dart run skills@ get
+```
+
+It asks which skills of your dependencies to install, and which agent you use
+when the project has no folder of one yet. It puts `tidy-imports-dart-files` in
+the folder your agent reads: `.claude/skills/` for Claude Code,
+`.agents/skills/` for Codex and others. Run it again after an upgrade of
+tidy_imports, for the current text.
+
+Outside a terminal, as when the agent runs it, it cannot ask and installs
+nothing. Name both:
+
+```sh
+dart run skills@ get --agent claude --skill tidy-imports-dart-files
+```
+
+`dart run skills@` needs Dart 3.12. On 3.10 or 3.11, run
+`dart pub global activate skills`, then `dart pub global run skills get`.
 
 ## All of it in one command: `--setup-agent`
 
