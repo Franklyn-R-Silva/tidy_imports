@@ -70,6 +70,7 @@ const agentInstructions = '''
 /// lists and their arguments.
 const mcpInstructions = '''
 tidy_imports knows this Dart project's import graph. For Dart files, use its tools instead of grep, find or mv:
+- In a git worktree, or when the server's folder has no pubspec.yaml, give every call `root`: the project's folder (a pub workspace's root, not a member). Each answer names its folder.
 - What a file imports and what imports it: `file_deps`.
 - How a file reaches another file or folder: `why`.
 - What to read before an edit: `context`, with `budget` in bytes.

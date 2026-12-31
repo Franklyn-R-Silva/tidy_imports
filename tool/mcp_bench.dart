@@ -164,8 +164,7 @@ Future<void> _bench(String binary, Directory root, int count) async {
       final (took, message) =
           await call('tools/call', {'name': tool, 'arguments': arguments});
       final result = message['result'] as Map<String, Object?>;
-      final text =
-          ((result['content'] as List).single as Map)['text'] as String;
+      final text = ((result['content'] as List).first as Map)['text'] as String;
       answer = '${(utf8.encode(text).length / 1024).toStringAsFixed(0)} KB'
           '${result['isError'] == true ? ', isError' : ''}';
       calls.add(took);

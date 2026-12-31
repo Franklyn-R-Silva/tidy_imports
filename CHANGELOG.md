@@ -115,6 +115,14 @@
   The JSON gains `cuts`, one entry for each of `cycles`, at the same index:
   `from`, `to` and `directives`, or `null` for a cycle inside one feature;
   `since.new` has its own `cuts`. An import in a generated file is never the cut
+* Every `--mcp` tool takes an optional `root`, the folder with the
+  `pubspec.yaml` to work on, so an agent in a git worktree or a monorepo says
+  which project a call is about (#434). Without it, `sort_imports` wrote to the
+  checkout the server started in, not to the worktree. `root` may name the
+  server's folder, a worktree of the same repository, or a folder inside one of
+  those; any other is refused, with links and `..` resolved first. Each answer
+  has a second text that names its folder. Without `root`, a call works on the
+  same folder as before
 
 ### Fixes
 

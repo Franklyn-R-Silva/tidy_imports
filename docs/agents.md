@@ -150,6 +150,15 @@ In VS Code, put it in `.vscode/mcp.json`. Its key is `servers`, not the
 }
 ```
 
+The server works on the project in the folder it starts in. In a git worktree
+of that repository, or when that folder has no `pubspec.yaml` (the root of some
+monorepos), the agent passes `root` to every tool: the project's folder, the
+one with its `pubspec.yaml`, absolute or from the folder the server started in.
+Without it, `sort_imports` would sort the main checkout's file and leave the
+worktree's as it is. For a pub workspace, that is the workspace's root: a call
+inside one member sees only that member. Each answer names the folder it is
+about, and [any other folder is refused](ci.md#another-folder-root).
+
 The `mcpServers` form, and what each tool runs, are in
 [an MCP server](ci.md#an-mcp-server---mcp). `--setup-agent` writes it into
 Claude Code's `.mcp.json`; Cursor's `.cursor/mcp.json` and VS Code's file are

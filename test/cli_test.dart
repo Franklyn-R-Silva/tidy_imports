@@ -3399,11 +3399,11 @@ ignored_files:
     /// One session as an MCP client runs it: each of [requests] a line on
     /// stdin, then stdin closed. The answers, one per line of stdout.
     Future<List<Map<String, Object?>>> session(List<Object> requests,
-        {Map<String, String>? environment}) async {
+        {Map<String, String>? environment, String? at}) async {
       final process = await Process.start(
         Platform.resolvedExecutable,
         [cli, '--mcp'],
-        workingDirectory: temp.path,
+        workingDirectory: at ?? temp.path,
         environment: environment,
       );
       final lines = process.stdout
@@ -3436,6 +3436,22 @@ ignored_files:
     Map<String, Object?> document(Map<String, Object?> answer) =>
         jsonDecode((answer['result'] as Map)['content'][0]['text'] as String)
             as Map<String, Object?>;
+
+    /// The folder a tool call says it is about (#434).
+    String folder(Map<String, Object?> answer) =>
+        ((answer['result'] as Map)['content'][1]['text'] as String)
+            .split('\n')
+            .first
+            .replaceFirst('Folder: ', '');
+
+    /// The result of a call with a bad argument: [text], then the folder.
+    Map<String, Object> refused(String text) => {
+          'content': [
+            {'type': 'text', 'text': text},
+            {'type': 'text', 'text': startsWith('Folder: ')},
+          ],
+          'isError': true,
+        };
 
     setUp(() {
       libFile('main.dart').writeAsStringSync(unsorted);
@@ -3559,13 +3575,15 @@ ignored_files:
       expect(tools['file_deps']['inputSchema']['required'], ['paths']);
       expect(tools.values.map((t) => t['inputSchema']['additionalProperties']),
           everyElement(false));
+      expect(tools.values.map((t) => t['inputSchema']['properties'].keys),
+          everyElement(contains('root')));
 
       // The instructions name every tool in backticks, and nothing in
       // backticks that is neither a tool nor an argument: a tool added,
       // renamed or removed cannot leave them behind (#399). Short: a client
       // may load them into every session.
       expect(info['instructions'], mcpInstructions);
-      expect(mcpInstructions.length, lessThan(1500));
+      expect(mcpInstructions.length, lessThan(1700));
       final quoted = RegExp('`([^`]+)`')
           .allMatches(mcpInstructions)
           .map((m) => m[1])
@@ -3606,22 +3624,16 @@ ignored_files:
       expect((document(sneaky)['errors'] as List).single,
           contains('starts with "-"'));
       expect(tools['import_report']['inputSchema']['properties'].keys,
-          ['patterns', 'since', 'feature_depth']);
+          ['patterns', 'since', 'feature_depth', 'root']);
       expect((sneakyReport['result'] as Map)['isError'], true);
       expect((document(sneakyReport)['errors'] as List).single,
           contains('starts with "-"'));
       expect(File('${temp.path}/out.txt').existsSync(), isFalse);
       // A misspelled argument is named, never dropped in silence.
-      expect(typo['result'], {
-        'content': [
-          {
-            'type': 'text',
-            'text': 'file_deps takes no argument "dpeth"; it takes "paths", '
-                '"depth".',
-          }
-        ],
-        'isError': true,
-      });
+      expect(
+          typo['result'],
+          refused('file_deps takes no argument "dpeth"; it takes "paths", '
+              '"depth", "root".'));
 
       // A dry run unless told otherwise: the diff, and nothing moved.
       expect((move['result'] as Map)['isError'], false);
@@ -3631,23 +3643,11 @@ ignored_files:
       expect((document(batch)['moved'] as List).single,
           containsPair('to', 'lib/core/z.dart'));
       expect(libFile('z.dart').existsSync(), isTrue);
-      expect(both['result'], {
-        'content': [
-          {
-            'type': 'text',
-            'text': 'Give "moves", or "from" and "to", not both.',
-          }
-        ],
-        'isError': true,
-      });
+      expect(both['result'],
+          refused('Give "moves", or "from" and "to", not both.'));
       expect(scratch(), scratchBefore, reason: 'the --moves file is deleted');
       // A string ran a dry run, never the move asked for.
-      expect(stringly['result'], {
-        'content': [
-          {'type': 'text', 'text': '"dry_run" must be true or false.'}
-        ],
-        'isError': true,
-      });
+      expect(stringly['result'], refused('"dry_run" must be true or false.'));
 
       expect((sort['result'] as Map)['isError'], false);
       expect(libFile('main.dart').readAsStringSync(), sorted);
@@ -3722,23 +3722,13 @@ ignored_files:
         7, 8, null, null, 9, 10, 15, 5,
       ]);
       // A bad argument is the model's to fix: a result it reads.
-      expect(answers[3]['result'], {
-        'content': [
-          {'type': 'text', 'text': '"paths" must be a list of strings.'}
-        ],
-        'isError': true,
-      });
+      expect(
+          answers[3]['result'], refused('"paths" must be a list of strings.'));
       expect(document(answers[4])['changed'], isEmpty);
-      expect(answers[5]['result'], {
-        'content': [
-          {
-            'type': 'text',
-            'text': '"files" holds a NUL character, which no program argument '
-                'can hold.',
-          }
-        ],
-        'isError': true,
-      });
+      expect(
+          answers[5]['result'],
+          refused('"files" holds a NUL character, which no program argument '
+              'can hold.'));
       expect(libFile('main.dart').readAsStringSync(), unsorted);
       expect((answers[13]['result'] as Map)['protocolVersion'], '2025-11-25');
       expect((answers[13]['result'] as Map)['instructions'], mcpInstructions);
@@ -4056,8 +4046,221 @@ ignored_files:
           contains('lib/features/cart'));
       expect((reported['result'] as Map)['isError'], false);
       expect((wrong['result'] as Map)['isError'], true);
-      expect(((wrong['result'] as Map)['content'] as List).single['text'],
+      expect(((wrong['result'] as Map)['content'] as List).first['text'],
           '"feature_depth" must be a whole number.');
+    });
+
+    group('root (#434)', () {
+      final hasGit = () {
+        try {
+          return Process.runSync('git', ['--version']).exitCode == 0;
+        } on ProcessException {
+          return false;
+        }
+      }();
+
+      /// A project of its own in the folder [name] of [temp], with an unsorted
+      /// lib/main.dart and `Twin` in lib/[twin].dart.
+      String project(String name, {String twin = 'twin'}) {
+        final root = '${temp.path}/$name';
+        Directory('$root/lib').createSync(recursive: true);
+        File('$root/pubspec.yaml').writeAsStringSync('name: demo\n');
+        File('$root/lib/main.dart').writeAsStringSync(unsorted);
+        File('$root/lib/$twin.dart').writeAsStringSync('class Twin {}\n');
+        return root;
+      }
+
+      String real(String path) => Directory(path).resolveSymbolicLinksSync();
+      String mainOf(String root) =>
+          File('$root/lib/main.dart').readAsStringSync();
+      String text(Map<String, Object?> answer) =>
+          (answer['result'] as Map)['content'][0]['text'] as String;
+
+      test('a worktree of the repository, and no other folder outside',
+          () async {
+        final main = project('main', twin: 'one');
+        void git(List<String> args) {
+          final result = Process.runSync(
+              'git',
+              [
+                ...['-c', 'user.name=test', '-c', 'user.email=t@example.com'],
+                ...['-c', 'commit.gpgsign=false', ...args],
+              ],
+              workingDirectory: main);
+          expect(result.exitCode, 0, reason: '${result.stderr}');
+        }
+
+        git(['init', '-q']);
+        git(['commit', '-q', '--no-verify', '--allow-empty', '-m', 'first']);
+        git(['worktree', 'add', '-q', '-b', 'feat', '../wt']);
+        for (final name in ['gone', 'cloned', 'locked']) {
+          git(['worktree', 'add', '-q', '-b', name, '../$name']);
+        }
+        git(['worktree', 'lock', '../locked']);
+        final worktree = project('wt', twin: 'two');
+        project('wt/apps/a');
+        final other = project('other');
+        // Removed by hand and used for something else: git still lists them,
+        // and says that only the first can be pruned.
+        final [gone, cloned, locked] = [
+          for (final name in ['gone', 'cloned', 'locked'])
+            () {
+              Directory('${temp.path}/$name').deleteSync(recursive: true);
+              return project(name);
+            }(),
+        ];
+        git(['init', '-q', '../cloned']);
+
+        final [
+          sort,
+          here,
+          there,
+          again,
+          package,
+          outside,
+          outsideFind,
+          staleGone,
+          staleCloned,
+          staleLocked,
+        ] = await session([
+          call(1, 'sort_imports', {
+            'files': ['lib/main.dart'],
+            'root': worktree,
+          }),
+          call(2, 'find_name', {
+            'names': ['Twin']
+          }),
+          call(3, 'find_name', {
+            'names': ['Twin'],
+            'root': '../wt',
+          }),
+          call(4, 'find_name', {
+            'names': ['Twin']
+          }),
+          call(5, 'check_imports', {'root': '../wt/apps/a'}),
+          call(6, 'sort_imports', {'root': other}),
+          call(7, 'find_name', {
+            'names': ['Twin'],
+            'root': other,
+          }),
+          call(8, 'sort_imports', {'root': gone}),
+          call(9, 'sort_imports', {'root': cloned}),
+          call(10, 'sort_imports', {'root': locked}),
+        ], at: main);
+
+        expect((sort['result'] as Map)['isError'], false);
+        expect(folder(sort), real(worktree));
+        expect(mainOf(worktree), sorted);
+        expect(mainOf(main), unsorted);
+
+        // Each root's own file, and nothing kept from the one before.
+        expect([
+          for (final found in [here, there, again])
+            (document(found)['find'] as List).single['path']
+        ], [
+          'lib/one.dart',
+          'lib/two.dart',
+          'lib/one.dart'
+        ]);
+        expect(real(folder(here)), real(main));
+        expect(folder(there), real(worktree));
+        expect(folder(package), real('$worktree/apps/a'));
+
+        for (final (answer, root) in [
+          (outside, other),
+          (outsideFind, other),
+          (staleGone, gone),
+          (staleCloned, cloned),
+          (staleLocked, locked),
+        ]) {
+          expect((answer['result'] as Map)['isError'], true);
+          expect(
+              text(answer),
+              allOf(
+                  startsWith('"root" is ${real(root)}, which is outside'),
+                  contains('/wt, or a folder inside'),
+                  isNot(contains('could not be listed'))));
+          expect(mainOf(root), unsorted);
+        }
+      }, skip: hasGit ? false : 'git is not on PATH');
+
+      test('a package of a repository with no pubspec.yaml at its root',
+          () async {
+        final shop = project('repo/apps/shop');
+        final [none, deps] = await session([
+          call(1, 'file_deps', {
+            'paths': ['lib/twin.dart']
+          }),
+          call(2, 'file_deps', {
+            'paths': ['lib/twin.dart'],
+            'root': 'apps/shop',
+          }),
+        ], at: '${temp.path}/repo');
+
+        expect((none['result'] as Map)['isError'], true);
+        expect((document(none)['errors'] as List).single,
+            startsWith('pubspec.yaml not found in'));
+        expect((none['result'] as Map)['content'][1]['text'],
+            contains('Pass "root"'));
+        expect((deps['result'] as Map)['isError'], false);
+        expect(
+            (document(deps)['deps'] as List).single['path'], 'lib/twin.dart');
+        expect(folder(deps), real(shop));
+      });
+
+      test('a folder that is missing, no project, or outside is refused',
+          () async {
+        final main = project('main');
+        final other = project('other');
+        Directory('$main/docs').createSync();
+        final [missing, empty, number, noProject, up, none] = await session([
+          call(1, 'sort_imports', {'root': 'nope'}),
+          call(2, 'sort_imports', {'root': ''}),
+          call(3, 'sort_imports', {'root': 7}),
+          call(4, 'sort_imports', {'root': 'docs'}),
+          call(5, 'sort_imports', {'root': 'docs/../../other'}),
+          call(6, 'check_imports', {'root': '.'}),
+        ], at: main);
+
+        for (final answer in [missing, empty, number, noProject, up]) {
+          expect((answer['result'] as Map)['isError'], true);
+        }
+        expect(text(missing), '"root" is "nope", which is not a folder.');
+        expect(text(empty), '"root" is "", which is not a folder.');
+        expect(text(number), '"root" must be a string.');
+        expect((document(noProject)['errors'] as List).single,
+            'pubspec.yaml not found in ${real('$main/docs')}');
+        expect(text(up), startsWith('"root" is ${real(other)}, which is out'));
+        // No repository here (or no git): the refusal says why no worktree is
+        // among the folders it names.
+        expect(
+            text(up),
+            matches(r'could not be listed: '
+                r'(`git worktree list` failed|git could not run): .'));
+        expect(folder(none), real(main));
+        expect(mainOf(main), unsorted);
+        expect(mainOf(other), unsorted);
+      });
+
+      test('a link in the project does not lead out of it', () async {
+        final main = project('main');
+        final other = project('other');
+        try {
+          Link('$main/link').createSync(other);
+        } on FileSystemException {
+          markTestSkipped('this platform does not allow creating a link here');
+          return;
+        }
+        final answer = (await session([
+          call(1, 'sort_imports', {'root': 'link'}),
+        ], at: main))
+            .single;
+
+        expect((answer['result'] as Map)['isError'], true);
+        expect(
+            text(answer), startsWith('"root" is ${real(other)}, which is out'));
+        expect(mainOf(other), unsorted);
+      });
     });
 
     group('the map as a resource (#308)', () {
