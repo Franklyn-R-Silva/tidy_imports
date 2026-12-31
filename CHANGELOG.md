@@ -191,6 +191,15 @@
   tasks of an agent, with and without the MCP server and its `AGENTS.md` block,
   were all answered right: with them, finding tests and importers cost less, and
   finding a declaration, moving a file and checking if one can go cost more
+* The README, the pub.dev description, `--help` and `llms.txt` say what the
+  tool does today, AI agents included: a table by job replaces the README's
+  Features list, and a new section covers agents (#416, #438)
+* The docs no longer present the tool through import_sorter, and its migration
+  guide is gone (#438). The original copyright notice stays in `LICENSE`
+* The tables of flags say that `--find` and `--add-missing` read `dart:` and
+  your dependencies too (#412), and
+  [the agent guide](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/agents.md#what-each-command-tells-the-agent)
+  covers `--suggest-rules` (#438)
 
 ## 3.1.0 (2026-12-10)
 

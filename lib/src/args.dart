@@ -25,7 +25,9 @@ void outputHelp() {
 }
 
 const _help = '''
-A Dart tool that keeps your import statements organised.
+Sort Dart and Flutter imports, and use the import graph behind them: find
+cycles and dead files, find where a name is declared, move files, pick the
+tests a change reaches. For you, your CI and your AI agent.
 
 Usage: dart run tidy_imports [options] [patterns...]
 

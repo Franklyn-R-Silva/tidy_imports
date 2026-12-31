@@ -65,7 +65,7 @@ String? _closestKey(String name, [Set<String> keys = _knownKeys]) {
 }
 
 /// A user-defined import tier that sits between generic `package:` imports
-/// and project imports. See issue import_sorter#81.
+/// and project imports.
 class CustomTier {
   /// The comment label written above the group (without a leading `//`).
   final String name;
@@ -104,7 +104,7 @@ class ForbiddenImport {
 /// Resolved configuration for a tidy_imports run.
 ///
 /// Configuration is read from `tidy_imports.yaml` at the project root if it
-/// exists (issue import_sorter#67), otherwise from the `tidy_imports:` block
+/// exists, otherwise from the `tidy_imports:` block
 /// in `pubspec.yaml`. Command-line flags take precedence over both.
 class TidyConfig {
   /// File-name prefixes treated as test doubles when [testImports] is on.

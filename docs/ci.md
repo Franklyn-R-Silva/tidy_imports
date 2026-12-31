@@ -336,7 +336,7 @@ dart run tidy_imports --exit-if-changed --format=json
 |---|---|
 | `schemaVersion` | `1`. Bumped only when a key changes meaning or goes away; a new key is not a new version |
 | `tool`, `version` | `tidy_imports` and the version `--version` prints |
-| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `extract`, `doctor`, `report`, `deps`, `why`, `context`, `where`, `find`, `uses`, `place`, `affected`, `map` or `setup-agent` |
+| `mode` | `sort`, `check` (`--exit-if-changed`), `dry-run`, `move`, `extract`, `doctor`, `report`, `deps`, `why`, `context`, `where`, `find`, `uses`, `place`, `affected`, `map`, `setup-agent` or `suggest-rules` |
 | `ok` | `true` when the run exits 0. The exit code is the same as without `--format=json` |
 | `changed` | Each file the run changed — or, under `--dry-run` and `--exit-if-changed`, would change — as `{"path"}`, with its `"diff"` under `--diff`: a Dart file, a `pubspec.yaml` under `--sort-pubspec`, a file `--move` rewrote, each file `--extract` wrote, the new one first, the config file `--doctor --apply` or `--suggest-rules --apply` wrote, each file `--setup-agent` writes or would write, always with its `"diff"`. Not yet a file only `dart fix` changed under `--remove-unused` |
 | `unchanged` | A sort, a check or a dry run: how many Dart files were already sorted |

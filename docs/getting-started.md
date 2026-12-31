@@ -3,8 +3,9 @@
 ## Installation
 
 `tidy_imports` is a tool you run *over* your source, never something your app
-imports at runtime. It belongs in **`dev_dependencies`** — put it in
-`dependencies` and you ship a sorting tool inside your app.
+imports at runtime. It needs Dart 3.0 or newer. It belongs in
+**`dev_dependencies`** — put it in `dependencies` and you ship a sorting tool
+inside your app.
 
 ### In a project (recommended)
 

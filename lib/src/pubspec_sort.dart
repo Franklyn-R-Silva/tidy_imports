@@ -3,8 +3,7 @@
 /// Sorts `dependencies`, `dev_dependencies`, and `dependency_overrides` by key
 /// (case-insensitive). This is a line-based sort: each dependency keeps its
 /// nested value lines (e.g. a `git:`/`version:` block) and any comment lines
-/// directly above it, so comments and formatting are preserved. See issue
-/// import_sorter#89.
+/// directly above it, so comments and formatting are preserved.
 ///
 /// Returns the rewritten YAML. If nothing needs reordering, the content is
 /// returned unchanged — byte for byte, so a file without a final newline is

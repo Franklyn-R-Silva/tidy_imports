@@ -1180,7 +1180,7 @@ Future<void> main(List<String> args) async {
     }
   }
 
-  // Optionally sort pubspec.yaml dependency sections (issue import_sorter#89):
+  // Optionally sort pubspec.yaml dependency sections:
   // the root's, and each covered sub-package's under its own config when it
   // has one, so a root run and a run inside the package agree (#74).
   var pubspecsUnsorted = 0;
