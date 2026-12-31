@@ -43,6 +43,19 @@
   missed. `--format=json` gives it in `uses`, and the MCP tool `uses` runs it.
   The block `--setup-agent` writes names it, so run `--setup-agent --apply`
   again after upgrading
+* `--extract <name> <to>` moves one top-level declaration, with its doc comment
+  and annotations, to a file of its own (#312). The new file gets the imports
+  the declaration uses, found with `dart fix` (run `dart pub get` first), the
+  file it left and each file that used the name through it import the new one,
+  and a barrel that exported it exports the new one too, its `show` and `hide`
+  respected. A name several project files declare is refused with the
+  candidates, as by `--uses`, and `<path>:<Name>` picks one (#403). It is
+  refused too when it shares a private name with its file, when the file has
+  parts or when `<to>` exists, and a refusal or a failed write leaves the
+  project as it was. `--dry-run`, `--diff` and `--format=json` (`extract`,
+  `ambiguous`, `candidates`) work, and the MCP tool `extract_declaration` runs
+  it, a dry run unless `dry_run` is false. The block `--setup-agent` writes
+  names it, so run `--setup-agent --apply` again after upgrading
 * `--suggest-rules` proposes the `forbidden_imports` rules the project
   already keeps (#310): each pair of layers (folders named `data`, `domain`,
   `presentation`, `application`, `infrastructure`, `ui` or `bloc`) with 3
@@ -92,6 +105,9 @@
   not read, such as one of a package outside the folders scanned, where it
   said `0 tests` as if it had looked (#425). The warning is in `warnings` in
   JSON, and the exit code stays 0
+* An import `--find`, `--where --from`, `--add-missing` or `--move` writes for a
+  file with a `'` or a `$` in its path compiles: they are written `%27` and
+  `%24`, which Dart decodes
 
 ### Docs
 

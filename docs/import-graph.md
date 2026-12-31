@@ -832,8 +832,9 @@ in place of the path:
 dart run tidy_imports --uses lib/features/cart/failure.dart:Failure
 ```
 
-A name no project file declares, one from `dart:` or a package included, is
-exit 1 too. A name no other file mentions is an answer: exit 0 and an empty list.
+[`--extract`](getting-started.md#moving-one-declaration-to-its-own-file---extract)
+follows the same rule. A name no project file declares, one from `dart:` or a
+package included, is exit 1 too. A name no other file mentions is an answer: exit 0 and an empty list.
 
 These are the files that mention the name, not exact references: it reads the
 text, not the types. It misses a use through an extension member, a `typedef`

@@ -141,6 +141,18 @@ void main() {
           'package:app/util.dart');
     });
 
+    test('importUri writes a quote and a dollar escaped, and reads them back',
+        () {
+      for (final (from, uri) in [
+        ('lib/a.dart', 'it%27s/%24b.dart'),
+        ('test/a_test.dart', 'package:app/it%27s/%24b.dart'),
+      ]) {
+        const target = r"lib/it's/$b.dart";
+        expect(importUri(from, target, packageName: 'app'), uri);
+        expect(resolveUri(uri, from: from, packageName: 'app'), target);
+      }
+    });
+
     test('importUri gives no URI from lib/ to a file outside every lib/ (#278)',
         () {
       String? uri(String file, String target) => importUri(file, target,

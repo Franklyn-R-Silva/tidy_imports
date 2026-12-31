@@ -3529,6 +3529,7 @@ ignored_files:
         'place_file',
         'project_map',
         'affected_tests',
+        'extract_declaration',
         'move_files',
       ]);
       expect(tools['move_files']['annotations'],
@@ -3955,6 +3956,33 @@ ignored_files:
       expect(document(several)['candidates'], hasLength(2));
       expect((one['result'] as Map)['isError'], false);
       expect((document(one)['uses'] as Map)['files'], isEmpty);
+    });
+
+    test('extract_declaration is a dry run, and refuses with the candidates',
+        () async {
+      File('${temp.path}/lib/one.dart')
+          .writeAsStringSync('class Twin {}\n\nclass One {}\n');
+      File('${temp.path}/lib/two.dart').writeAsStringSync('class Twin {}\n');
+      final to = File('${temp.path}/lib/new.dart');
+      final [several, dry] = await session([
+        call(1, 'extract_declaration', {'name': 'Twin', 'to': 'lib/new.dart'}),
+        call(2, 'extract_declaration', {'name': 'One', 'to': 'lib/new.dart'}),
+      ]);
+
+      expect((several['result'] as Map)['isError'], true);
+      expect(document(several)['ambiguous'], true);
+      expect(document(several)['candidates'], hasLength(2));
+      expect((dry['result'] as Map)['isError'], false);
+      expect((document(dry)['changed'] as List).first['diff'],
+          contains('+class One {}'));
+      expect(to.existsSync(), isFalse);
+
+      final [real] = await session([
+        call(3, 'extract_declaration',
+            {'name': 'One', 'to': 'lib/new.dart', 'dry_run': false}),
+      ]);
+      expect((real['result'] as Map)['isError'], false);
+      expect(to.readAsStringSync(), 'class One {}\n');
     });
 
     test('place_file answers with --place\'s document (#302)', () async {
@@ -6501,6 +6529,468 @@ User  class  lib/core/user.dart:3
         expect(result.stderr, contains(error));
       });
     }
+  });
+
+  group('--extract (#312, #403)', () {
+    File at(String path, [String? content]) {
+      final file = File('${temp.path}/$path');
+      if (content != null) {
+        file
+          ..createSync(recursive: true)
+          ..writeAsStringSync(content);
+      }
+      return file;
+    }
+
+    /// Every file of the project, to compare before and after.
+    Map<String, String> snapshot() => {
+          for (final entity in temp.listSync(recursive: true))
+            if (entity is File)
+              files.toPosix(entity.path): entity.readAsStringSync(),
+        };
+
+    const page = 'lib/cart/page.dart';
+    setUp(() {
+      at('.dart_tool/package_config.json',
+          '{"configVersion": 2, "packages": []}');
+      at(page, '''
+// Dart imports:
+import 'dart:async';
+import 'dart:io';
+
+// Project imports:
+import '../core/json.dart';
+import '../core/money.dart';
+
+const kTax = 2;
+
+/// An item.
+@Deprecated('soon')
+class Item {
+  Item(this._count);
+
+  final int _count;
+  Timer? timer;
+
+  Money get total => Money(_count);
+}
+
+/// The page.
+class Page {
+  final items = <Item>[];
+  File? file;
+  Json? json;
+}
+''');
+      at('lib/core/money.dart',
+          'class Money {\n  Money(this.v);\n\n  final int v;\n}\n');
+      at('lib/core/json.dart', 'class Json {}\n');
+    });
+
+    test('moves the declaration with the imports it uses', () {
+      final result = run(['--extract', 'Item', 'lib/cart/src/item.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stderr, isEmpty);
+      expect(at('lib/cart/src/item.dart').readAsStringSync(), '''
+// Dart imports:
+import 'dart:async';
+
+// Project imports:
+import '../../core/money.dart';
+
+/// An item.
+@Deprecated('soon')
+class Item {
+  Item(this._count);
+
+  final int _count;
+  Timer? timer;
+
+  Money get total => Money(_count);
+}
+''');
+      expect(at(page).readAsStringSync(), '''
+// Dart imports:
+import 'dart:async';
+import 'dart:io';
+
+// Project imports:
+import '../core/json.dart';
+import '../core/money.dart';
+import 'src/item.dart';
+
+const kTax = 2;
+
+/// The page.
+class Page {
+  final items = <Item>[];
+  File? file;
+  Json? json;
+}
+''');
+      expect(result.stdout, contains('Created lib/cart/src/item.dart'));
+      expect(result.stdout, contains('rewrote 1 file\n'));
+    });
+
+    test('fixes the files that use the name, and the barrels', () {
+      String import(String line) => '// Project imports:\n$line\n';
+      at('lib/all.dart', "export 'cart/page.dart';\n");
+      at('lib/some.dart', "export 'cart/page.dart' show Page, Item;\n");
+      at('lib/none.dart', "export 'cart/page.dart' hide Item;\n");
+      at('lib/prefixed.dart',
+          "import 'package:demo/cart/page.dart' as c;\n\nc.Item? a;\nc.Page? b;\n");
+      at('lib/shown.dart', "import 'cart/page.dart' show Item;\n\nItem? a;\n");
+      const other = "import 'cart/page.dart';\n\nPage? a; // Item\n";
+      at('lib/other.dart', other);
+      const own = "import 'cart/page.dart';\n\nclass Item {}\n\nPage? a;\n";
+      at('lib/own.dart', own);
+      // Its part uses the name, and only the library can import.
+      at('lib/parted.dart',
+          "import 'cart/page.dart';\n\npart 'parted_a.dart';\n");
+      at('lib/parted_a.dart', "part of 'parted.dart';\n\nItem? a;\n");
+      // Through a barrel, so nothing to change; it is not even sorted.
+      const through = "import 'package:demo/all.dart';\nimport 'dart:io';\n\n"
+          'Item? a;\n';
+      at('test/through_test.dart', through);
+      // CRLF and a byte order mark survive.
+      at('test/direct_test.dart', '').writeAsBytesSync([
+        0xEF, 0xBB, 0xBF, //
+        ...utf8.encode(
+            "import 'package:demo/cart/page.dart';\r\n\r\nItem? a;\r\n"),
+      ]);
+
+      final result = run(['--extract', '$page:Item', 'lib/cart/item.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(at('lib/all.dart').readAsStringSync(),
+          "export 'cart/page.dart';\nexport 'cart/item.dart';\n");
+      expect(at('lib/some.dart').readAsStringSync(),
+          "export 'cart/page.dart' show Page;\nexport 'cart/item.dart' show Item;\n");
+      expect(
+          at('lib/none.dart').readAsStringSync(), "export 'cart/page.dart';\n");
+      expect(
+          at('lib/prefixed.dart').readAsStringSync(),
+          '${import("import 'package:demo/cart/item.dart' as c;\n"
+              "import 'package:demo/cart/page.dart' as c;")}'
+          '\nc.Item? a;\nc.Page? b;\n');
+      expect(at('lib/shown.dart').readAsStringSync(),
+          '${import("import 'cart/item.dart' show Item;")}\nItem? a;\n');
+      expect(at('lib/other.dart').readAsStringSync(), other);
+      expect(at('lib/own.dart').readAsStringSync(), own);
+      expect(at('lib/parted.dart').readAsStringSync(),
+          contains("import 'cart/item.dart';\nimport 'cart/page.dart';\n"));
+      expect(at('test/through_test.dart').readAsStringSync(), through);
+      expect(at('test/direct_test.dart').readAsBytesSync(), [
+        0xEF, 0xBB, 0xBF, //
+        ...utf8.encode('// Project imports:\r\n'
+            "import 'package:demo/cart/item.dart';\r\n"
+            "import 'package:demo/cart/page.dart';\r\n\r\nItem? a;\r\n"),
+      ]);
+    });
+
+    test('imports the file it left when it uses what stayed, and warns', () {
+      at('lib/tax.dart',
+          'const kTax = 2;\n\nclass Item {\n  int tax = kTax;\n}\n\nItem? a;\n');
+
+      final result = run(['--extract', 'lib/tax.dart:Item', 'lib/item.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(at('lib/item.dart').readAsStringSync(),
+          startsWith("// Project imports:\nimport 'tax.dart';\n\nclass Item"));
+      expect(at('lib/tax.dart').readAsStringSync(),
+          "// Project imports:\nimport 'item.dart';\n\nconst kTax = 2;\n\nItem? a;\n");
+      expect(
+          result.stderr,
+          matches('^Warning: after the extraction, lib/.* would be an import '
+              r'cycle\.\n$'));
+    });
+
+    test('an extension goes to every file that got it, with a warning', () {
+      at('lib/x.dart',
+          'extension IntX on int {\n  int get twice => this * 2;\n}\n');
+      at('lib/a.dart', "import 'x.dart';\n\nfinal a = 1.twice;\n");
+
+      final result = run(['--extract', 'IntX', 'lib/int_x.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(at('lib/a.dart').readAsStringSync(), contains("'int_x.dart'"));
+      expect(result.stderr, startsWith('Warning: IntX is an extension'));
+    });
+
+    test('--dry-run --diff writes nothing, and git applies what it shows', () {
+      at('lib/shown.dart', "import 'cart/page.dart' show Item;\n\nItem? a;\n");
+      final before = snapshot();
+      const args = ['--extract', 'Item', 'lib/item.dart'];
+
+      final dry = run([...args, '--dry-run', '--diff', '--format=json']);
+
+      expect(dry.exitCode, 0, reason: '${dry.stderr}');
+      expect(snapshot(), before);
+      final json = jsonDecode(dry.stdout as String) as Map;
+      expect(json['mode'], 'extract');
+      expect(json['ok'], true);
+      expect(json['ambiguous'], false);
+      expect(json['extract'], {
+        'name': 'Item',
+        'kind': 'class',
+        'from': page,
+        'line': 13,
+        'to': 'lib/item.dart',
+      });
+      final changed = json['changed'] as List;
+      expect([for (final file in changed) file['path']],
+          ['lib/item.dart', page, 'lib/shown.dart']);
+
+      // What the run writes is what the diff says.
+      expect(run(args).exitCode, 0);
+      final after = snapshot();
+      at('lib/item.dart').deleteSync();
+      before.forEach((path, text) => File(path).writeAsStringSync(text));
+      final patch = at('all.patch',
+          [for (final file in changed) file['diff'] as String].join());
+      // Git for Windows writes CRLF unless told not to.
+      final applied = Process.runSync(
+          'git', ['-c', 'core.autocrlf=false', 'apply', patch.path],
+          workingDirectory: temp.path);
+      expect(applied.exitCode, 0, reason: '${applied.stderr}');
+      patch.deleteSync();
+      expect(snapshot(), after);
+    });
+
+    test('refuses a name several files declare, and <path>:<Name> picks', () {
+      at('lib/features/cart/failure.dart', 'class Failure {}\n');
+      at('lib/features/auth/failure.dart', '\nenum Failure { a }\n');
+      final before = snapshot();
+
+      final result =
+          run(['--extract', 'Failure', 'lib/x.dart', '--format=json']);
+
+      expect(result.exitCode, 1);
+      expect(snapshot(), before);
+      final json = jsonDecode(result.stdout as String) as Map;
+      expect(json['extract'], isNull);
+      expect(json['changed'], isEmpty);
+      expect(json['ambiguous'], true);
+      expect(json['candidates'], [
+        {'path': 'lib/features/auth/failure.dart', 'line': 2, 'kind': 'enum'},
+        {'path': 'lib/features/cart/failure.dart', 'line': 1, 'kind': 'class'},
+      ]);
+      expect(json['errors'], [
+        '2 project files declare Failure. Pick one: --extract '
+            'lib/features/auth/failure.dart:Failure lib/x.dart'
+      ]);
+      expect(
+          result.stderr,
+          contains(
+              '  lib/features/cart/failure.dart:1  class  in lib/features\n'));
+
+      final picked = run([
+        '--extract',
+        'package:demo/features/cart/failure.dart:Failure',
+        'lib/x.dart',
+      ]);
+      expect(picked.exitCode, 0, reason: '${picked.stderr}');
+      expect(at('lib/x.dart').readAsStringSync(), 'class Failure {}\n');
+      expect(at('lib/features/auth/failure.dart').readAsStringSync(),
+          '\nenum Failure { a }\n');
+    });
+
+    for (final (args, error) in [
+      (['Nope', 'lib/x.dart'], 'no project file declares Nope at its top'),
+      (['Completer', 'lib/x.dart'], 'it comes from dart:async, and --extract'),
+      (['_Item', 'lib/x.dart'], '_Item is private'),
+      (['Item', page], '$page already exists'),
+      (['Item', '../x.dart'], '../x.dart is outside it'),
+      (['Item', 'lib/x'], 'does not end in .dart'),
+      (['Item', 'lib/.x/x.dart'], 'a hidden folder'),
+      (['Item', 'packages/one/lib/x.dart'], 'in package one'),
+      (['Helped', 'lib/x.dart'], 'lib/helped.dart has the private name _help'),
+      (['Parted', 'lib/x.dart'], 'lib/parted.dart has a part'),
+      (['InPart', 'lib/x.dart'], 'lib/parted.dart has a part'),
+      (['Made', 'lib/x.dart'], 'lib/made.dart is generated'),
+      (
+        ['Io', 'lib/x.dart'],
+        'lib/io_user.dart:1 reaches lib/io.dart with a '
+            'conditional directive'
+      ),
+      (['Money', 'test/x.dart'], 'test/x.dart is outside every lib/'),
+    ]) {
+      test('refuses ${args.join(' ')} and writes nothing', () {
+        at('packages/one/pubspec.yaml', 'name: one\n');
+        at('lib/helped.dart',
+            'int _help() => 1;\n\nclass Helped {\n  int a = _help();\n}\n');
+        at('lib/parted.dart', "part 'in.dart';\n\nclass Parted {}\n");
+        at('lib/in.dart', "part of 'parted.dart';\n\nclass InPart {}\n");
+        at('lib/made.dart',
+            '// GENERATED CODE - DO NOT MODIFY BY HAND\n\nclass Made {}\n');
+        at('lib/io.dart', 'class Io {}\n');
+        at('lib/io_user.dart',
+            "import 'web.dart' if (dart.library.io) 'io.dart';\n\nIo? a;\n");
+        final before = snapshot();
+
+        final result = run(['--extract', ...args]);
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, isEmpty);
+        expect(result.stderr, startsWith('Error: '));
+        expect(result.stderr, contains(error));
+        expect(snapshot(), before);
+      });
+    }
+
+    test('refuses a file it cannot write, and leaves the rest as it was', () {
+      final locked = at(
+          'lib/shown.dart', "import 'cart/page.dart' show Item;\n\nItem? a;\n");
+      setReadOnly(locked, true);
+      addTearDown(() => setReadOnly(locked, false));
+      try {
+        locked.openSync(mode: FileMode.append).closeSync();
+        markTestSkipped('a read-only file does not stop this user');
+        return;
+      } on FileSystemException {
+        // Read-only, as the test needs.
+      }
+      final before = snapshot();
+
+      for (final dryRun in [
+        ['--dry-run'],
+        <String>[]
+      ]) {
+        final result =
+            run(['--extract', 'Item', 'lib/new/item.dart', ...dryRun]);
+
+        expect(result.exitCode, 1);
+        expect(
+            result.stderr, startsWith('Error: could not write lib/shown.dart'));
+        expect(result.stderr, contains('nothing was written'));
+        expect(snapshot(), before);
+        expect(Directory('${temp.path}/lib/new').existsSync(), isFalse);
+      }
+    });
+
+    test('refuses a new file under a file, in a dry run too', () {
+      final before = snapshot();
+      for (final dryRun in [
+        ['--dry-run'],
+        <String>[]
+      ]) {
+        final result = run(
+            ['--extract', 'Item', 'lib/core/json.dart/item.dart', ...dryRun]);
+
+        expect(result.exitCode, 1);
+        expect(result.stderr, contains('could not write lib/core/json.dart/'));
+        expect(result.stderr, contains('nothing was written'));
+        expect(snapshot(), before);
+      }
+    });
+
+    test('says once that a folder cannot be written, and writes nothing', () {
+      final folder = Directory('${temp.path}/lib/locked')..createSync();
+      Process.runSync('chmod', ['555', folder.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', folder.path]));
+      final before = snapshot();
+
+      final result = run(['--extract', 'Item', 'lib/locked/item.dart']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr, startsWith('Error: could not write lib/locked/'));
+      expect('Error:'.allMatches('${result.stderr}'), hasLength(1));
+      expect(snapshot(), before);
+    },
+        // Windows has no chmod, and root writes to a 555 folder anyway.
+        skip: Platform.isWindows ||
+            Process.runSync('id', ['-u']).stdout.toString().trim() == '0');
+
+    test('hides the name from the imports the file won over', () {
+      // Its own declaration hid the package's and the other file's.
+      Directory('${temp.path}/ui/lib/src').createSync(recursive: true);
+      at('ui/lib/ui.dart', "export 'src/badge.dart';\n");
+      at('ui/lib/src/badge.dart', 'class Badge {}\n\nclass Card {}\n');
+      at(
+          '.dart_tool/package_config.json',
+          '{"configVersion": 2, "packages": '
+              '[{"name": "ui", "rootUri": "../ui", "packageUri": "lib/"}]}');
+      at('lib/other.dart', 'class Badge {}\n\nclass Other {}\n');
+      // This one gives the file's own, which is no conflict.
+      at('lib/all.dart', "export 'badges.dart';\n");
+      at('lib/badges.dart', '''
+import 'package:ui/ui.dart';
+
+import 'all.dart';
+import 'other.dart' hide Other;
+
+class Badge {
+  Card? card;
+}
+
+class Card {}
+
+Badge? a;
+''');
+
+      final result =
+          run(['--extract', 'lib/badges.dart:Badge', 'lib/badge.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(at('lib/badges.dart').readAsStringSync(), '''
+// Package imports:
+import 'package:ui/ui.dart' hide Badge;
+
+// Project imports:
+import 'all.dart';
+import 'badge.dart';
+import 'other.dart' hide Other, Badge;
+
+class Card {}
+
+Badge? a;
+''');
+      final badge = at('lib/badge.dart').readAsStringSync();
+      expect(badge, contains("import 'badges.dart';\n"));
+      expect(badge, isNot(contains("ui.dart';")));
+      final analyzed = Process.runSync(Platform.resolvedExecutable,
+          ['analyze', 'lib/badge.dart', 'lib/badges.dart'],
+          workingDirectory: temp.path);
+      // What only the declaration used stays behind, a warning.
+      expect(analyzed.stdout,
+          allOf(contains('issues found'), isNot(contains('error - '))),
+          reason: '${analyzed.stderr}');
+    });
+
+    test('hides the name from an export of the file, used there or not', () {
+      // Its own declaration won over the export, for whoever imports the file.
+      at('lib/old.dart', 'class Tag {}\n\nclass Old {}\n');
+      at('lib/tags.dart', "export 'old.dart';\n\nclass Tag {}\n");
+      at('lib/tagged.dart', "import 'tags.dart';\n\nTag? a;\nOld? b;\n");
+
+      final result = run(['--extract', 'lib/tags.dart:Tag', 'lib/tag.dart']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(at('lib/tags.dart').readAsStringSync(),
+          "export 'old.dart' hide Tag;\n");
+      expect(at('lib/tagged.dart').readAsStringSync(),
+          contains("import 'tag.dart';\nimport 'tags.dart';\n"));
+    });
+
+    test('a quote or a dollar in a path is escaped in the imports', () {
+      at(r"lib/it's/$page.dart",
+          'class Sheet {}\n\nclass Leaf {\n  Sheet? sheet;\n}\n');
+
+      final result = run(['--extract', 'Leaf', "lib/it's/leaf.dart"]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(at("lib/it's/leaf.dart").readAsStringSync(),
+          contains("import '%24page.dart';\n"));
+    });
+
+    test('takes exactly a name and a file', () {
+      final result = run(['--extract', 'Item']);
+
+      expect(result.exitCode, 1);
+      expect(result.stderr,
+          startsWith('Error: --extract takes a name and the new file'));
+    });
   });
 
   group('--affected (#141)', () {

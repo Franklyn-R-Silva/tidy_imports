@@ -206,6 +206,19 @@ Run modes
                                  one <from> <to> pair a line, # for a
                                  comment, or a --move line --report prints.
                                  - reads them from stdin.
+      --extract <name> <to>      Move one top-level declaration, with its doc
+                                 comment and annotations, to the new Dart file
+                                 <to>, with the imports it uses. The file it
+                                 was in, the files that use it through that
+                                 one and the barrels that export it are fixed,
+                                 and the files it touched sorted. Exit 1, and
+                                 nothing written, when several project files
+                                 declare the name (pick one with
+                                 <path>:<Name>), when it uses a private name
+                                 of its file, when the file has parts or when
+                                 <to> exists. Runs `dart fix` to find the
+                                 imports it needs (dart pub get). With
+                                 --dry-run (and --diff), it writes nothing.
       --deps <path>...           For each Dart file: the project files it
                                  imports and the packages, the files that
                                  import it, the tests that reach it at any
@@ -265,9 +278,9 @@ Run modes
                                  out of date.
       --mcp                      Serve the sort, the check, --report, --deps,
                                  --why, --where, --find, --uses,
-                                 --add-missing, --place, --map, --affected and
-                                 --move as MCP tools on stdin and stdout, for
-                                 an AI agent.
+                                 --add-missing, --place, --map, --affected,
+                                 --extract and --move as MCP tools on stdin
+                                 and stdout, for an AI agent.
                                  Each tool answers with its mode's
                                  --format=json document. The --map Markdown
                                  is a resource too, tidy-imports://map.
@@ -325,6 +338,7 @@ Examples
   dart run tidy_imports --move lib/auth/user.dart lib/core/user.dart
   dart run tidy_imports --move lib/features/auth lib/features/account
   dart run tidy_imports --moves moves.txt --dry-run --diff
+  dart run tidy_imports --extract CartItem lib/features/cart/cart_item.dart
   dart run tidy_imports --affected --since=origin/main  # tests to run
   dart run tidy_imports --why lib/domain/user.dart lib/data/
   dart run tidy_imports --find UserRepository --from lib/main.dart

@@ -953,6 +953,23 @@ List<String> importUris(List<String> lines) => [
           ..._directiveTargets(body),
     ];
 
+/// The `import` directives in [lines], each as its lines, under the
+/// `// ignore:` ones right above it: what `--extract` copies (#312).
+List<List<String>> importDirectives(List<String> lines) => [
+      for (final (start, body) in _fileDirectives(lines))
+        if (_leadingCode(body.first).startsWith('import'))
+          [
+            ...lines
+                .take(start)
+                .toList()
+                .reversed
+                .takeWhile(_isIgnorePragma)
+                .toList()
+                .reversed,
+            ...body,
+          ],
+    ];
+
 /// The URIs of the `export` directives in [lines] that pass [name] on: none
 /// of their `show` lists leaves it out, and no `hide` names it. The project
 /// files a barrel re-exports [name] from (#296).
@@ -983,16 +1000,17 @@ bool _passesOn(List<String> body, String name) {
 }
 
 /// The directive [body] with its comments, strings and `if (…)` conditions
-/// blanked: its keywords and the names after them, on the lines they are on.
+/// blanked: its keywords and the names after them, each where it was.
 String _clauses(List<String> body) {
   final mask = _CommentMask();
   return body
       .map(mask.mask)
       .join('\n')
-      .replaceAll(_stringLiteral, ' ')
-      .replaceAllMapped(
-          _condition, (m) => m[0]!.replaceAll(RegExp(r'[^\n]'), ' '));
+      .replaceAllMapped(_stringLiteral, _blank)
+      .replaceAllMapped(_condition, _blank);
 }
+
+String _blank(Match match) => match[0]!.replaceAll(RegExp(r'[^\n]'), ' ');
 
 /// The `import` and `export` directives in [lines] that let [name] through,
 /// each with its URIs, whether it is an `export`, its `as` prefix, and the
@@ -1033,6 +1051,139 @@ List<int> mentions(List<String> lines, String name, Set<String?> prefixes) {
   return _linesWith(_mention(name, prefixes), code.join('\n'));
 }
 
+/// [lines], a file whose directives reach the one `--extract` takes [name]
+/// from, once the name is in a file of its own (#312): [target] gives the URI
+/// of that file for a URI of the source file, and null for any other.
+///
+/// Each `export` that passes the name on, and each `import` that does and is
+/// used for it, gets one beside it for the new file, with the same prefix, and
+/// with a `show` when it had one. [uses] says whether the file needs the name
+/// from an import with that prefix (null for none); a `show` that names it
+/// always counts. The name leaves the `show` or `hide` it was in, and a
+/// directive that showed nothing else is aimed at the new file instead.
+///
+/// One with no second directive to write, a conditional or a deferred one, is
+/// left as it is and goes to [refuse], with its line and which it is.
+List<String> followExtracted(
+  List<String> lines,
+  String name, {
+  required String? Function(String uri) target,
+  required bool Function(String? prefix) uses,
+  required void Function(int line, String kind) refuse,
+}) {
+  final out = [...lines];
+  // Last first, as in [rewriteUris].
+  for (final (start, body) in _fileDirectives(lines).toList().reversed) {
+    final lead = _leadingCode(body.first);
+    final uris = _directiveTargets(body);
+    final uri = uris.map(target).whereType<String>().firstOrNull;
+    if (lead.startsWith('part') || uri == null) continue;
+    final clauses = _clauses(body);
+    final prefix = _prefix.firstMatch(clauses)?[1];
+    final named = _mention(name).hasMatch(clauses);
+    final isExport = lead.startsWith('export');
+    final gives = _passesOn(body, name) && (isExport || named || uses(prefix));
+    final deferred = RegExp(r'\bdeferred\s+as\b').hasMatch(clauses);
+    if (uris.length > 1 || deferred) {
+      if (gives) refuse(start + 1, deferred ? 'deferred' : 'conditional');
+      continue;
+    }
+    if (!gives && !named) continue;
+    final kept = _withoutName(body, clauses, name);
+    if (kept == null) {
+      if (gives) _putBack(out, start, body, _rewriteLines(body, target)!);
+      continue;
+    }
+    // What follows the directive's `;`: code there goes below the new one, or
+    // the new one would be below a declaration. A comment stays.
+    final rest = out[start + body.length - 1].substring(body.last.length);
+    _putBack(out, start, body, kept);
+    if (!gives) continue;
+    final quote = _uriPattern.firstMatch(body.join('\n'))![0]![0];
+    final added = '${isExport ? 'export' : 'import'} $quote$uri$quote'
+        '${prefix == null ? '' : ' as $prefix'}'
+        '${named ? ' show $name' : ''};';
+    final last = start + kept.length - 1;
+    if (_leadingCode(rest).trim().isEmpty) {
+      out.insert(last + 1, '$added${rest.endsWith('\r') ? '\r' : ''}');
+    } else {
+      out[last] = out[last].substring(0, out[last].length - rest.length);
+      out.insert(last + 1, '$added$rest');
+    }
+  }
+  return out;
+}
+
+/// [lines] with [name] hidden from each `export`, and with [imports] from each
+/// import with no prefix, that passes it on and has a URI that [gives] it: a
+/// declaration of the file won over both, and once `--extract` has it in a file
+/// of its own, the two would be ambiguous, here or in whoever imports this one.
+List<String> hideName(
+  List<String> lines,
+  String name,
+  bool Function(String uri) gives, {
+  bool imports = true,
+}) {
+  final out = [...lines];
+  // Last first, as in [rewriteUris].
+  for (final (start, body) in _fileDirectives(lines).toList().reversed) {
+    final clauses = _clauses(body);
+    final lead = _leadingCode(body.first);
+    if (lead.startsWith('part') ||
+        lead.startsWith('import') && (!imports || _prefix.hasMatch(clauses)) ||
+        !_passesOn(body, name) ||
+        !_directiveTargets(body).any(gives)) {
+      continue;
+    }
+    final shown = _mention(name).hasMatch(clauses)
+        ? _withoutName(body, clauses, name)
+        : null;
+    final last = _combinator.allMatches(clauses).lastOrNull;
+    final hides = last?[1] == 'hide';
+    final at = hides ? last!.end : clauses.lastIndexOf(';');
+    _putBack(
+        out,
+        start,
+        body,
+        shown ??
+            body
+                .join('\n')
+                .replaceRange(at, at, hides ? ', $name' : ' hide $name')
+                .split('\n'));
+  }
+  return out;
+}
+
+/// The directive [body], whose [clauses] are [_clauses]'s, with [name] out of
+/// its `show` and `hide` lists, or null when a `show` had nothing else.
+List<String>? _withoutName(List<String> body, String clauses, String name) {
+  var text = body.join('\n');
+  for (final list in _combinator.allMatches(clauses).toList().reversed) {
+    final from = list.end - list[2]!.length;
+    final names = RegExp(r'[\w$]+').allMatches(list[2]!).toList();
+    final at = names.indexWhere((match) => match[0] == name);
+    if (at < 0) continue;
+    if (names.length == 1) {
+      if (list[1] == 'show') return null;
+      // The line break of a `//` above stays, or the `;` would be in it.
+      final before = text.substring(0, list.start).trimRight();
+      final start =
+          before.split('\n').last.contains('//') ? list.start : before.length;
+      text = text.replaceRange(start, list.end, '');
+    } else {
+      // With the comma after it, or before it when it is the last.
+      final last = at + 1 == names.length;
+      text = text.replaceRange(
+          from + (last ? names[at - 1].end : names[at].start),
+          from + (last ? names[at].end : names[at + 1].start),
+          '');
+    }
+  }
+  return text.split('\n');
+}
+
+final _combinator = RegExp(r'\b(show|hide)\s+([\w$]+(?:\s*,\s*[\w$]+)*)');
+
 /// Matches [name] as `mentions` reads it. A `...` before it is a spread, not a
 /// member access.
 RegExp _mention(String name, [Set<String?> prefixes = const {null}]) {
@@ -1063,6 +1214,10 @@ List<int> _linesWith(RegExp pattern, String text) {
 /// stay. Each line keeps its length. What the declaration reader reads (#296).
 /// A `#!` script line, which Dart allows only first, is blanked too.
 List<String> topLevelCode(List<String> lines) => _code(lines, nested: false);
+
+/// [lines] with all but their code blanked to spaces: comments and strings,
+/// though not what a string interpolates.
+List<String> allCode(List<String> lines) => _code(lines, nested: true);
 
 /// [topLevelCode], or with [nested] all the code: what is inside brackets and
 /// what a string interpolates too.
@@ -1101,22 +1256,29 @@ List<String> addImports(List<String> lines, List<String> imports) {
     } else {
       at = code.indexWhere((line) => line.trim().isNotEmpty);
       if (at < 0) at = lines.length;
-      // Whether each line begins outside a `/* */`, where a blank line is
-      // one between the header and the declaration.
-      final scanner = _SourceScanner();
-      final inCode = <bool>[];
-      for (final (index, line) in lines.indexed) {
-        inCode.add(scanner.startsInCode);
-        if (index > 0 || !line.startsWith('#!')) scanner.consume(line);
-      }
-      final floor = lines.firstOrNull?.startsWith('#!') ?? false ? 1 : 0;
-      while (
-          at > floor && (lines[at - 1].trim().isNotEmpty || !inCode[at - 1])) {
-        at--;
-      }
+      at = commentsAbove(lines, at);
     }
   }
   return [...lines.take(at), ...imports, ...lines.skip(at)];
+}
+
+/// The first of the comment lines right above line [at] of [lines], or [at]
+/// when there is none. A blank line parts a comment from what is below it, and
+/// nothing above line [floor] is read, nor a `#!` line.
+int commentsAbove(List<String> lines, int at, [int floor = 0]) {
+  // Whether each line begins outside a `/* */`, where a blank line is one
+  // between the comment and the declaration.
+  final scanner = _SourceScanner();
+  final inCode = <bool>[];
+  for (final (index, line) in lines.indexed) {
+    inCode.add(scanner.startsInCode);
+    if (index > 0 || !line.startsWith('#!')) scanner.consume(line);
+  }
+  if (floor == 0 && lines.isNotEmpty && lines.first.startsWith('#!')) floor = 1;
+  while (at > floor && (lines[at - 1].trim().isNotEmpty || !inCode[at - 1])) {
+    at--;
+  }
+  return at;
 }
 
 /// Whether [lines] only export: one `export` directive at least, and no code
@@ -1223,22 +1385,44 @@ List<String> rewriteForMoves(
     return rewritten;
   }
 
+  return rewriteUris(lines, retarget);
+}
+
+/// [lines] with each URI of their directives passed through [rewrite], which
+/// returns the new one, or null to keep it as written.
+List<String> rewriteUris(
+  List<String> lines,
+  String? Function(String uri) rewrite,
+) {
   final out = [...lines];
   // Last first: a rewrite then never shifts a directive still to come on its
   // line (#256).
   for (final (start, body) in _fileDirectives(lines).toList().reversed) {
-    final rewritten = _rewriteLines(body, retarget);
-    if (rewritten == null) continue;
-    final last = start + body.length - 1;
-    // What the body masks or cuts out goes back: the end of a `/* */` on the
-    // first line (#197), and whatever follows the `;` on the last (#256).
-    final head = body.first.length - body.first.trimLeft().length;
-    rewritten.first =
-        out[start].substring(0, head) + rewritten.first.substring(head);
-    rewritten.last += out[last].substring(body.last.length);
-    out.replaceRange(start, last + 1, rewritten);
+    final rewritten = _rewriteLines(body, rewrite);
+    if (rewritten != null) _putBack(out, start, body, rewritten);
   }
   return out;
+}
+
+/// Puts [rewritten] in [out] in place of the directive [body], which
+/// [_fileDirectives] read at [start]. What the body masks or cuts out goes
+/// back: the end of a `/* */` on the first line (#197), and whatever follows
+/// the `;` on the last (#256).
+void _putBack(
+  List<String> out,
+  int start,
+  List<String> body,
+  List<String> rewritten,
+) {
+  final last = start + body.length - 1;
+  final head = body.first.length - body.first.trimLeft().length;
+  out.replaceRange(start, last + 1, [
+    for (final (i, line) in rewritten.indexed)
+      (i == 0 ? out[start].substring(0, head) + line.substring(head) : line) +
+          (i == rewritten.length - 1
+              ? out[last].substring(body.last.length)
+              : ''),
+  ]);
 }
 
 /// The URI [file] writes to reach the project file [target], both
@@ -1281,11 +1465,18 @@ String? importUri(
         resolveUri(uri,
                 from: file, packageName: packageName, packages: packages) ==
             target) {
-      return uri;
+      return quotable(uri);
     }
   }
-  return _relativePath(file, target);
+  final path = _relativePath(file, target);
+  return path == null ? null : quotable(path);
 }
+
+/// [uri] as it goes between quotes in Dart source: a `'` would end the string,
+/// and a `$` begin an interpolation, which no directive allows. Dart decodes
+/// both before it looks for the file.
+String quotable(String uri) =>
+    uri.replaceAll("'", '%27').replaceAll(r'$', '%24');
 
 /// Every `import`, `export`, `part` and `part of` directive in [lines] that
 /// begins in code, with the `// ignore:` lines above it skipped: the index of

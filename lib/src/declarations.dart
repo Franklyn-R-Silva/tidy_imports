@@ -1,3 +1,6 @@
+// Dart imports:
+import 'dart:math';
+
 // Project imports:
 import 'sort.dart';
 
@@ -22,29 +25,61 @@ typedef Declaration = ({String name, String kind, int line});
 ({List<Declaration> declarations, bool isPart}) topLevelDeclarations(
   List<String> lines,
 ) {
-  final declarations = <Declaration>[];
   final seen = <String>{};
-  var isPart = false;
+  final statements = topLevelStatements(lines);
+  return (
+    declarations: [
+      for (final statement in statements)
+        for (final declaration in statement.names)
+          if (!declaration.name.startsWith('_') && seen.add(declaration.name))
+            declaration,
+    ],
+    isPart: statements.any((s) =>
+        s.words.length > 1 && s.words[0] == 'part' && s.words[1] == 'of'),
+  );
+}
+
+/// A place in the source: a line and a column, both from 0.
+typedef Place = ({int line, int column});
+
+/// One top-level declaration or directive as [topLevelStatements] reads it:
+/// its [words] past its annotations, the [names] it declares, private ones
+/// too, and where it begins, annotations included, where the `{` of its body
+/// is, if it has one, and where it ends, past its last character.
+typedef Statement = ({
+  List<String> words,
+  List<Declaration> names,
+  Place start,
+  Place? open,
+  Place end,
+});
+
+/// Each top-level declaration and directive of [lines], in source order, read
+/// as [topLevelDeclarations] says.
+List<Statement> topLevelStatements(List<String> lines) {
+  final statements = <Statement>[];
+  var names = <Declaration>[];
   // The tokens of one declaration, each with its line.
   var statement = <(String, int)>[];
+  Place? first;
+  Place? open;
   // After an `=` or a `=>`, a `}` closes an expression, not the declaration.
   var expression = false;
 
   void declare(int at, String kind) {
     if (at < 0 || at >= statement.length) return;
     final (name, line) = statement[at];
-    if (_identifier.hasMatch(name) && !name.startsWith('_') && seen.add(name)) {
-      declarations.add((name: name, kind: kind, line: line));
+    if (_identifier.hasMatch(name)) {
+      names.add((name: name, kind: kind, line: line));
     }
   }
 
-  void end() {
+  void end(Place last) {
     final words = [for (final (word, _) in statement) word];
-    final start = _afterModifiers(words, _afterAnnotations(words));
+    final head = _afterAnnotations(words);
+    final start = _afterModifiers(words, head);
     String? at(int i) => i < words.length ? words[i] : null;
     switch (at(start)) {
-      case 'part' when at(start + 1) == 'of':
-        isPart = true;
       case 'import' || 'export' || 'part' || 'library' || null:
         break;
       case 'class' || 'enum':
@@ -68,7 +103,16 @@ typedef Declaration = ({String name, String kind, int line});
       default:
         _declareMembers(words, start, declare);
     }
+    statements.add((
+      words: words.sublist(min(head, words.length)),
+      names: names,
+      start: first!,
+      open: open,
+      end: last,
+    ));
+    names = [];
     statement = [];
+    first = open = null;
     expression = false;
   }
 
@@ -76,12 +120,20 @@ typedef Declaration = ({String name, String kind, int line});
     for (final match in _token.allMatches(line)) {
       final token = match[0]!;
       statement.add((token, index + 1));
+      first ??= (line: index, column: match.start);
       if (token == '=' || token == '=>') expression = true;
-      if (token == ';' || token == '}' && !expression) end();
+      if (token == '{' && !expression) {
+        open ??= (line: index, column: match.start);
+      }
+      if (token == ';' || token == '}' && !expression) {
+        end((line: index, column: match.end));
+      }
     }
   }
-  if (statement.isNotEmpty) end();
-  return (declarations: declarations, isPart: isPart);
+  if (statement.isNotEmpty) {
+    end((line: lines.length - 1, column: lines.last.length));
+  }
+  return statements;
 }
 
 /// Declares the function, getter, setter or variables of the top-level

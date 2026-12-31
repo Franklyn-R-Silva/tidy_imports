@@ -103,6 +103,8 @@ lib/
     graph_export.dart     # Mermaid / DOT / JSON / SARIF rendering of the graph; GitHub annotations
     dependencies.dart     # pubspec.yaml audit: unused, dev-only and test-only dependencies
     doctor.dart           # --doctor: the config against analysis_options.yaml
+    declarations.dart     # What a file declares at its top level, read from the text
+    extract.dart          # Taking one declaration out of its file, for --extract
     edit_distance.dart    # The closest name, for a misspelled key or path
     version.dart          # Version constant (bumped by hand, checked by CI)
 test/                     # See "Tests" below
@@ -127,6 +129,7 @@ Where a test goes depends on what you touched:
 - `test/directives_test.dart` — directive shapes, comments, strings, exports
 - `test/features_test.dart` — custom tiers, config loading, pubspec sorting
 - `test/graph_test.dart` — the import graph and its exports
+- `test/extract_test.dart` — taking a declaration out of a file, for `--extract`
 - `test/dependencies_test.dart` — the dependency audit
 - `test/doctor_test.dart` — `--doctor` and `--apply`
 - `test/diff_test.dart` — the unified diff behind `--diff`

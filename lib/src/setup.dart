@@ -18,6 +18,9 @@ const agentInstructions = '''
   `<from> <to>` pair a line in a file and run `--moves <file>`.
   Never use `mv` or `git mv`: they leave every import of the file broken.
   Add `--dry-run --diff` to see what it would change first.
+- To move one class, function or other top-level declaration to a new file, run
+  `dart run tidy_imports --extract <Name> <to>`. Do not cut and paste it: every
+  import of it would need a fix by hand.
 - To see what a Dart file imports and what imports it, run
   `dart run tidy_imports --deps <file>`. Do not grep for it.
 - To see how one file reaches another file or folder, such as the chain behind
@@ -70,6 +73,7 @@ tidy_imports knows this Dart project's import graph. For Dart files, use its too
 - Before you rename or change a top-level name, the files that use it and their tests: `uses`. Do not grep for it.
 - The import line for a project file: `where`, with `from`.
 - To move or rename a Dart file or folder: `move_files`, never mv or git mv. It is a dry run unless `dry_run` is false.
+- To split a file, one top-level declaration to a new one: `extract_declaration`. A dry run too.
 - The tests a change reaches: `affected_tests` with `since` set to HEAD, or to the branch base once you have committed.
 - A name the analyzer says is undefined: `add_missing_imports`.
 - Before creating a Dart file: `place_file`. Before deleting one: `import_report`, and delete it only if it is listed under the files no entry point reaches.

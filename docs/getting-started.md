@@ -44,6 +44,7 @@ dart run tidy_imports --exit-if-changed                # CI: fail if anything is
 dart run tidy_imports --doctor                         # which options your lints want
 dart run tidy_imports --report                         # what the imports say about the project
 dart run tidy_imports --move lib/a.dart lib/b/a.dart   # move a file, fix what points at it
+dart run tidy_imports --extract CartItem lib/cart_item.dart  # split a file, fix what used it
 ```
 
 The command always works on the project in the **current directory**: run it
@@ -252,6 +253,93 @@ of the batch.
 
 It moves no glob, and rewrites no path inside YAML or other files: a
 `flutter: assets:` entry in `pubspec.yaml` keeps its old path.
+
+## Moving one declaration to its own file: `--extract`
+
+Taking a class out of a big file by hand breaks the build until the last
+import is fixed. `--extract <name> <to>` does it in one step:
+
+```sh
+dart run tidy_imports --extract CartItem lib/features/cart/cart_item.dart
+```
+
+```diff
+ // lib/features/cart/cart_item.dart (new)
++import '../../core/money.dart';
++
++/// One line of the cart.
++class CartItem { … }
+
+ // lib/features/cart/cart_page.dart
+ import '../../core/money.dart';
++import 'cart_item.dart';
+-/// One line of the cart.
+-class CartItem { … }
+
+ // lib/features/cart/cart.dart
+ export 'cart_page.dart';
++export 'cart_item.dart';
+```
+
+- The declaration moves with its doc comment, its annotations and the comments
+  right above it. A getter and its setter move together.
+- `<to>` gets the imports the declaration uses, and an import of the file it
+  left when it uses something there. `dart fix` finds the unused ones, in a
+  temporary folder, so run `dart pub get` first: a package it cannot resolve
+  keeps its import.
+- The file it left imports `<to>` if it still mentions the name, and so does
+  each file that used the name through it, with the same `as` prefix. A `show`
+  that named it is split in two.
+- A file's own declaration wins over an imported one of the same name, such as
+  your `Badge` over Material's. Once the two are in different files they would
+  be ambiguous, so the other import, or an export of that file, gets a `hide
+  Badge`. This needs `dart pub get` too, for a package's names.
+- A barrel that exports the file exports `<to>` too, so whoever imports the
+  barrel, in another package included, sees no change. Its `show` and `hide`
+  hold: a barrel that did not pass the name on does not start to.
+- The files it changed are then sorted with your usual options, as after a
+  move. `--dry-run` writes nothing, and `--diff` shows each change.
+
+**Several files declare the name:** it moves none of them, lists them on stderr
+with their line, kind and feature, and exits 1. Pick one with `<path>:<Name>`,
+where a `package:` URI works in place of the path, as for
+[`--uses`](import-graph.md#the-files-that-use-a-name---uses):
+
+```sh
+dart run tidy_imports --extract lib/features/cart/failure.dart:Failure lib/core/failure.dart
+```
+
+It also refuses, with exit 1 and nothing written, when:
+
+- no project file declares the name; the error says when it comes from `dart:`
+  or a package;
+- the declaration and its file share a private name (`_helper`, or an `_id`
+  that one reads or overrides of the other), which only one file can see. A
+  `StatefulWidget` whose state is private is one of these;
+- the declaration may use a member of a private or unnamed extension of its
+  file, which no other file sees;
+- the file has `part`s, is a part, or is generated;
+- `<to>` exists, or is outside the project or in another package;
+- one of the two is `sealed`, `final`, `base` or `interface` and the other a
+  subtype Dart allows only in the same file;
+- one statement declares the name with others (`int a = 1, b = 2;`), or a file
+  reaches it with a conditional or a `deferred` import;
+- a file it has to change cannot be written. A write that fails halfway puts
+  back the ones before it.
+
+A new import cycle, or an import a
+[`forbidden_imports`](import-graph.md#imports-a-rule-forbids) rule forbids, is a
+warning: two halves that use each other are a cycle, and it compiles.
+
+It reads the text, not the types. A file that has anything else of the same
+name, such as a named argument, gets an import it does not need. The imports
+only the declaration used stay behind in its old file, and a file that imported
+the old file for this name alone still does: [`--remove-unused`](cleanup.md)
+takes all of these out. It does not shorten a `show`: when each half uses other
+names of `import 'x.dart' show A, B;`, both keep the whole list, and the
+analyzer reports `unused_shown_name` until you trim it. For an extension, whose
+members are used without its name, every file that got it imports `<to>`, with a
+warning. It moves one declaration a run.
 
 ## Finding a file, and the import that reaches it
 

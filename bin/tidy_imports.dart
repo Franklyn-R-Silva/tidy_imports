@@ -19,6 +19,7 @@ import 'package:tidy_imports/src/dependencies.dart';
 import 'package:tidy_imports/src/diff.dart';
 import 'package:tidy_imports/src/doctor.dart';
 import 'package:tidy_imports/src/edit_distance.dart';
+import 'package:tidy_imports/src/extract.dart';
 import 'package:tidy_imports/src/files.dart' as files;
 import 'package:tidy_imports/src/graph.dart';
 import 'package:tidy_imports/src/graph_export.dart';
@@ -84,6 +85,7 @@ Future<void> main(List<String> args) async {
     ..addFlag('apply', negatable: false)
     ..addFlag('move', negatable: false)
     ..addOption('moves', valueHelp: 'file')
+    ..addFlag('extract', negatable: false)
     ..addFlag('deps', negatable: false)
     ..addOption('depth', valueHelp: 'n|all')
     ..addOption('where', valueHelp: 'uri-or-path')
@@ -225,6 +227,12 @@ Future<void> main(List<String> args) async {
       '--move takes two paths, the file or folder and where it goes: '
       '--move lib/a.dart lib/b.dart.',
     );
+    exit(1);
+  }
+  final extract = argResults['extract'] == true;
+  if (extract && argResults.rest.length != 2) {
+    _error('--extract takes a name and the new file it goes to: --extract '
+        'CartItem lib/cart_item.dart.');
     exit(1);
   }
   final deps = argResults['deps'] == true;
@@ -443,6 +451,9 @@ Future<void> main(List<String> args) async {
         options: options, libRelativePath: libRelativePath);
   }
 
+  // Under --move and --extract they are paths and a name, not patterns.
+  final patterns = move || extract ? const <String>[] : argResults.rest;
+
   final sortFile = sorterFor(config);
   final ignoredFiles = config.ignoredFiles;
 
@@ -470,8 +481,7 @@ Future<void> main(List<String> args) async {
     } else if (stdinPath == null) {
       dartFiles = files.dartFiles(
         currentPath,
-        // Under --move they are paths, not patterns.
-        move ? const [] : argResults.rest,
+        patterns,
         includeFiles: config.includeFiles,
         members: members,
       );
@@ -718,8 +728,7 @@ Future<void> main(List<String> args) async {
   // leave (#324). shortcut: a regex pattern gets them only from a package the
   // narrowed walk reached; seed it from the whole walk, as named files are, if
   // someone narrows a run that way.
-  final narrow =
-      files.filePatterns(currentPath, move ? const [] : argResults.rest);
+  final narrow = files.filePatterns(currentPath, patterns);
   final included = <String, File>{};
   // A file they bring in may sit in a package below, whose config counts too.
   final reached = dartFiles.keys.toList();
@@ -728,11 +737,7 @@ Future<void> main(List<String> args) async {
   // read when a root run reads it: when a walk, the whole one or a package's
   // include_files, reaches a file of its (#326).
   final named = [
-    for (final arg in stdinPath != null
-        ? [stdinPath]
-        : move
-            ? const <String>[]
-            : argResults.rest)
+    for (final arg in stdinPath != null ? [stdinPath] : patterns)
       if (files.projectRelative(currentPath, arg, mustExist: stdinPath == null)
           case final relative?)
         '$currentPath/$relative',
@@ -932,6 +937,25 @@ Future<void> main(List<String> args) async {
       runFiles: dartFiles,
       ignoreMatchers: ignoreMatchers,
       forbiddenImports: config.forbiddenImports,
+      sortContent: sortContent,
+      dryRun: dryRun,
+      showDiff: showDiff,
+    ));
+  }
+
+  if (extract) {
+    exit(_extract(
+      currentPath,
+      packageName,
+      argResults.rest.first,
+      argResults.rest.last,
+      includeFiles: config.includeFiles,
+      members: members,
+      runFiles: dartFiles,
+      ignoreMatchers: ignoreMatchers,
+      forbiddenImports: config.forbiddenImports,
+      featureDepth: featureDepth,
+      package: importForm(config),
       sortContent: sortContent,
       dryRun: dryRun,
       showDiff: showDiff,
@@ -1303,6 +1327,14 @@ const _modes = <_Mode>[
     takes: {..._sortOptions, ..._configOptions, 'dry-run', 'diff'},
   ),
   (
+    flag: 'extract',
+    does: 'moves one declaration to a file of its own',
+    json: 'extract',
+    files: true,
+    formats: {'text', 'json'},
+    takes: {..._sortOptions, ..._configOptions, 'dry-run', 'diff'},
+  ),
+  (
     flag: 'deps',
     does: 'lists what a file imports and what imports it',
     json: 'deps',
@@ -1581,8 +1613,8 @@ Map<String, Object?> _newDocument(
       if (name == 'deps') 'deps': [],
       if (name == 'where') 'where': null,
       if (name == 'find') 'find': [],
-      if (name == 'uses') ...{
-        'uses': null,
+      if (name == 'uses' || name == 'extract') ...{
+        name: null,
         'ambiguous': false,
         'candidates': [],
       },
@@ -1716,9 +1748,13 @@ String _unlistable(String currentPath, FileSystemException e) =>
 /// methods and all — and the analyzer that ships with the SDK already does it
 /// correctly. Reimplementing it on top of text matching would remove imports
 /// that are in use.
+///
+/// [quiet] prints only what went wrong: `--extract` runs it on a folder of its
+/// own (#312).
 ({int exitCode, bool proposed}) _removeUnusedImports(
   String projectPath, {
   required bool readOnly,
+  bool quiet = false,
 }) {
   final dart = _dartExecutable();
   final args = [
@@ -1727,22 +1763,24 @@ String _unlistable(String currentPath, FileSystemException e) =>
     '--code=unused_import',
   ];
 
-  stdout.writeln(
-    '┏━━ ${readOnly ? 'Checking for' : 'Removing'} unused imports '
-    '(${[dart.split(Platform.pathSeparator).last, ...args].join(' ')})',
-  );
+  if (!quiet) {
+    stdout.writeln(
+      '┏━━ ${readOnly ? 'Checking for' : 'Removing'} unused imports '
+      '(${[dart.split(Platform.pathSeparator).last, ...args].join(' ')})',
+    );
+  }
 
   final ProcessResult result;
   try {
     result = Process.runSync(dart, args, workingDirectory: projectPath);
   } on ProcessException catch (e) {
     _error('could not run `dart fix`: ${e.message}');
-    stderr.writeln('--remove-unused needs the Dart SDK on PATH.');
+    stderr.writeln('It needs the Dart SDK on PATH.');
     return (exitCode: 1, proposed: false);
   }
 
   final output = '${result.stdout}'.trim();
-  if (output.isNotEmpty) stdout.writeln(output);
+  if (output.isNotEmpty && !quiet) stdout.writeln(output);
 
   if (result.exitCode != 0) {
     stderr.writeln('${result.stderr}'.trim());
@@ -3566,6 +3604,99 @@ int _find(
   return code;
 }
 
+/// The name in [query], which `--uses` and `--extract` take as `<Name>` or
+/// `<path>:<Name>` (#403), or null once an error says what is wrong with it.
+String? _askedName(String query, {required String flag}) {
+  final colon = query.lastIndexOf(':');
+  final name = query.substring(colon + 1);
+  if (colon == 0 || !RegExp(r'^[A-Za-z_$][\w$]*$').hasMatch(name)) {
+    _error('$flag takes a top-level name, $flag UserRepository, or the file '
+        'that declares it too, $flag lib/core/user.dart:User, and got '
+        '"$query".');
+    return null;
+  }
+  if (name.startsWith('_')) {
+    _error('$name is private, and $flag reads public names only.');
+    return null;
+  }
+  return name;
+}
+
+/// The one rule for a mode that acts on a name (#403): the file that declares
+/// [name], and its declaration there, when one library of the project does, or
+/// the one [query] picks as `<path>:<Name>`. Null once an error says why there
+/// is none: no project file declares it, or several do, which are listed and
+/// go into the document's `candidates`. It never guesses. [then] is what
+/// follows the name on the command line of [flag].
+(String, Declaration)? _oneLibrary(
+  String currentPath,
+  String packageName,
+  String query,
+  String name, {
+  required ImportGraph graph,
+  required Map<String, ({List<Declaration> declarations, bool isPart})>
+      declared,
+  required int featureDepth,
+  required String flag,
+  String then = '',
+}) {
+  final importers = graph.importers;
+  String library(String file) => _libraryOf(file, declared, importers);
+
+  final all = [
+    for (final MapEntry(key: file, value: (:declarations, isPart: _))
+        in declared.entries)
+      for (final declaration in declarations)
+        if (declaration.name == name) (file, declaration),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  var found = all;
+  final colon = query.lastIndexOf(':');
+  if (colon > 0) {
+    final arg = query.substring(0, colon);
+    final path = _graphPath(currentPath, packageName, graph, arg);
+    if (path == null || !declared.containsKey(path)) {
+      _error('$arg is not a Dart file in the import graph. $flag takes a '
+          'path from the project root, such as lib/core/user.dart:$name, or a '
+          'package: URI.');
+      return null;
+    }
+    found = [
+      for (final hit in all)
+        if (hit.$1 == path || library(hit.$1) == path) hit,
+    ];
+    if (found.isEmpty) {
+      _error('$path does not declare $name at its top level.');
+      return null;
+    }
+  }
+  if (found.isEmpty) {
+    final hits = _dependencyIndex(currentPath, graph.packages).lookup(name);
+    _error('no project file declares $name at its top level'
+        '${hits.isEmpty ? '.' : ': it comes from '
+            '${hits.map((hit) => hit.uri).join(', ')}, and $flag reads the '
+            'names of the project only.'}');
+    return null;
+  }
+  // By library: a getter and its setter in a part of its file are one name.
+  if ({for (final (file, _) in found) library(file)}.length > 1) {
+    _json?['ambiguous'] = true;
+    _error('${found.length} project files declare $name. Pick one: $flag '
+        '${found.first.$1}:$name$then');
+    for (final (file, declaration) in found) {
+      _add('candidates', {
+        'path': file,
+        'line': declaration.line,
+        'kind': declaration.kind,
+      });
+      final feature = graph.featureOf(file, featureDepth);
+      stderr.writeln('  $file:${declaration.line}  ${declaration.kind}'
+          '${feature == null ? '' : '  in $feature'}');
+    }
+    return null;
+  }
+  return found.first;
+}
+
 /// `--uses` (#309): the files that mention the top-level name [query] and get
 /// it from the project file that declares it, through an import, straight or
 /// by the exports of a barrel, each with the lines that do, and the tests that
@@ -3584,18 +3715,8 @@ int _uses(
   required List<String> members,
   required int featureDepth,
 }) {
-  final colon = query.lastIndexOf(':');
-  final name = query.substring(colon + 1);
-  if (colon == 0 || !RegExp(r'^[A-Za-z_$][\w$]*$').hasMatch(name)) {
-    _error('--uses takes a top-level name, --uses UserRepository, or the file '
-        'that declares it too, --uses lib/core/user.dart:User, and got '
-        '"$query".');
-    return 1;
-  }
-  if (name.startsWith('_')) {
-    _error('$name is private, and --uses reads public names only.');
-    return 1;
-  }
+  final name = _askedName(query, flag: '--uses');
+  if (name == null) return 1;
   final Map<String, File> scanned;
   try {
     scanned = _importers(currentPath, includeFiles, members);
@@ -3611,58 +3732,13 @@ int _uses(
   final importers = graph.importers;
   String library(String file) => _libraryOf(file, declared, importers);
 
-  final all = [
-    for (final MapEntry(key: file, value: (:declarations, isPart: _))
-        in declared.entries)
-      for (final declaration in declarations)
-        if (declaration.name == name) (file, declaration),
-  ]..sort((a, b) => a.$1.compareTo(b.$1));
-  var found = all;
-  if (colon > 0) {
-    final arg = query.substring(0, colon);
-    final path = _graphPath(currentPath, packageName, graph, arg);
-    if (path == null || !directives.containsKey(path)) {
-      _error('$arg is not a Dart file in the import graph. --uses takes a '
-          'path from the project root, such as lib/core/user.dart:$name, or a '
-          'package: URI.');
-      return 1;
-    }
-    found = [
-      for (final hit in all)
-        if (hit.$1 == path || library(hit.$1) == path) hit,
-    ];
-    if (found.isEmpty) {
-      _error('$path does not declare $name at its top level.');
-      return 1;
-    }
-  }
-  if (found.isEmpty) {
-    final hits = _dependencyIndex(currentPath, graph.packages).lookup(name);
-    _error('no project file declares $name at its top level'
-        '${hits.isEmpty ? '.' : ': it comes from '
-            '${hits.map((hit) => hit.uri).join(', ')}, and --uses reads the '
-            'names of the project only.'}');
-    return 1;
-  }
-  // By library: a getter and its setter in a part of its file are one name.
-  if ({for (final (file, _) in found) library(file)}.length > 1) {
-    _json?['ambiguous'] = true;
-    _error('${found.length} project files declare $name. Pick one: --uses '
-        '${found.first.$1}:$name');
-    for (final (file, declaration) in found) {
-      _add('candidates', {
-        'path': file,
-        'line': declaration.line,
-        'kind': declaration.kind,
-      });
-      final feature = graph.featureOf(file, featureDepth);
-      stderr.writeln('  $file:${declaration.line}  ${declaration.kind}'
-          '${feature == null ? '' : '  in $feature'}');
-    }
-    return 1;
-  }
-
-  final (file, declaration) = found.first;
+  final found = _oneLibrary(currentPath, packageName, query, name,
+      graph: graph,
+      declared: declared,
+      featureDepth: featureDepth,
+      flag: '--uses');
+  if (found == null) return 1;
+  final (file, declaration) = found;
   final path = library(file);
   if (declaration.kind == 'extension') {
     _warn('$name is an extension: a file that only calls its members does not '
@@ -3670,7 +3746,11 @@ int _uses(
   }
   // A library that declares the name means its own, whatever it imports, and
   // passes on no other.
-  final declaring = {for (final (other, _) in all) library(other)};
+  final declaring = {
+    for (final MapEntry(key: other, value: (:declarations, isPart: _))
+        in declared.entries)
+      if (declarations.any((d) => d.name == name)) library(other),
+  };
   bool gives(String from, List<String> uris, String target) => uris.any((uri) =>
       resolveUri(uri,
           from: from, packageName: packageName, packages: graph.packages) ==
@@ -5563,25 +5643,16 @@ int _move(
   // A move keeps every edge, but an import that pointed at nothing can now
   // reach a moved file, and forbidden_imports read paths. What the move would
   // add is refused, what is there already is not (#140).
-  final rules = [for (final rule in forbiddenImports) rule.compile()];
   final back = {for (final e in dartMoves.entries) e.value: e.key};
-  String old(String path) => back[path] ?? path;
-  final before = ImportGraph.build(was, packageName, packages: packages);
-  final after = ImportGraph.build(will, packageName, packages: packages);
-  String key(Iterable<String> group) => (group.toList()..sort()).join('\n');
-  final cycles = {for (final group in before.cycles()) key(group)};
-  final forbidden = {for (final (a, b) in before.forbidden(rules)) '$a\n$b'};
   final added = [
     ...unreachable,
-    for (final group in after.cycles())
-      if (!cycles.contains(key(group.map(old))))
-        'after the move, ${[
-          ...after.cycleWalk(group),
-          group.first
-        ].join(' → ')} would be an import cycle.',
-    for (final (a, b) in after.forbidden(rules))
-      if (!forbidden.contains('${old(a)}\n${old(b)}'))
-        'after the move, $a → $b would break a forbidden_imports rule.',
+    ..._addedProblems(
+      ImportGraph.build(was, packageName, packages: packages),
+      ImportGraph.build(will, packageName, packages: packages),
+      forbiddenImports,
+      old: (path) => back[path] ?? path,
+      what: 'move',
+    ),
   ];
   if (added.isNotEmpty) {
     for (final problem in added) {
@@ -5617,28 +5688,13 @@ int _move(
   if (dryRun) {
     for (final (from, to, folder) in moves) {
       final source = File('$currentPath/$from').parent.path;
-      var above = File('$currentPath/$to').parent;
-      while (FileSystemEntity.typeSync(above.path) ==
-          FileSystemEntityType.notFound) {
-        above = above.parent;
-      }
-      if (!FileSystemEntity.isDirectorySync(above.path)) {
-        fail('could not move $from to $to: '
-            '${_relative(currentPath, above.path)} is not a folder, so nothing '
-            'was moved.');
-      }
-      if (Platform.isWindows) continue;
-      for (final dir in [
+      final why = _blocked(currentPath, to, [
         source,
-        above.path,
         if (folder && source != File('$currentPath/$to').parent.path)
           '$currentPath/$from',
-      ]) {
-        if ((FileStat.statSync(dir).mode & 0x92) == 0) {
-          final name = _relative(currentPath, dir);
-          fail('could not move $from to $to: ${name.isEmpty ? '.' : name} '
-              'cannot be written, so nothing was moved.');
-        }
+      ]);
+      if (why != null) {
+        fail('could not move $from to $to: $why, so nothing was moved.');
       }
     }
   }
@@ -5757,6 +5813,546 @@ int _move(
     return 1;
   }
   return 0;
+}
+
+/// What stops a file from being put at the new path [to], read without writing:
+/// a file where it needs a folder, or a folder no one may write to, one of
+/// [others] included. Null when nothing does. Windows' read-only attribute
+/// does not stop it, so there only the first is looked for.
+String? _blocked(String currentPath, String to,
+    [List<String> others = const []]) {
+  var above = File('$currentPath/$to').parent;
+  while (
+      FileSystemEntity.typeSync(above.path) == FileSystemEntityType.notFound) {
+    above = above.parent;
+  }
+  if (!FileSystemEntity.isDirectorySync(above.path)) {
+    return '${_relative(currentPath, above.path)} is not a folder';
+  }
+  if (Platform.isWindows) return null;
+  for (final dir in [...others, above.path]) {
+    if ((FileStat.statSync(dir).mode & 0x92) == 0) {
+      final name = _relative(currentPath, dir);
+      return '${name.isEmpty ? '.' : name} cannot be written';
+    }
+  }
+  return null;
+}
+
+/// The import cycles and the breaks of [forbiddenImports] in the graph [after]
+/// a change that the graph [before] it did not have, one sentence each. [old]
+/// gives the path a file had, and [what] names the change.
+List<String> _addedProblems(
+  ImportGraph before,
+  ImportGraph after,
+  List<ForbiddenImport> forbiddenImports, {
+  required String Function(String path) old,
+  required String what,
+}) {
+  final rules = [for (final rule in forbiddenImports) rule.compile()];
+  String key(Iterable<String> group) =>
+      (group.toSet().toList()..sort()).join('\n');
+  final cycles = {for (final group in before.cycles()) key(group)};
+  final forbidden = {for (final (a, b) in before.forbidden(rules)) '$a\n$b'};
+  return [
+    for (final group in after.cycles())
+      if (!cycles.contains(key(group.map(old))))
+        'after the $what, ${[
+          ...after.cycleWalk(group),
+          group.first
+        ].join(' → ')} would be an import cycle.',
+    for (final (a, b) in after.forbidden(rules))
+      if (!forbidden.contains('${old(a)}\n${old(b)}'))
+        'after the $what, $a → $b would break a forbidden_imports rule.',
+  ];
+}
+
+/// `--extract` (#312): moves the top-level declaration [query] names, picked
+/// by the rule `--uses` follows (#403), to the new file [toArg], with the
+/// imports it needs. Each file that used the name through the one it was in
+/// imports the new file too, and each barrel that passed the name on exports
+/// it. Then sorts what it touched, as [_move] does. Returns the exit code.
+///
+/// Everything is read and decided before the first write, `dart fix` included,
+/// which looks for the unused imports in a folder of its own, and a write that
+/// fails puts back the ones before it. A cycle or a [forbiddenImports] break
+/// the new file adds is a warning: the code still compiles, and the import
+/// graph is not what was asked about.
+int _extract(
+  String currentPath,
+  String packageName,
+  String query,
+  String toArg, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required Map<String, File> runFiles,
+  required List<RegExp> ignoreMatchers,
+  required List<ForbiddenImport> forbiddenImports,
+  required int featureDepth,
+  required bool? package,
+  required ({sort.ImportSortData result, String output})? Function(
+    String filePath,
+    String rawContent,
+  ) sortContent,
+  required bool dryRun,
+  required bool showDiff,
+}) {
+  Never fail(String why) {
+    _error(why);
+    exit(1);
+  }
+
+  final name = _askedName(query, flag: '--extract');
+  if (name == null) return 1;
+  final to = files.projectRelative(currentPath, toArg, mustExist: false);
+  if (to == null) {
+    fail('--extract writes a file inside the project, and $toArg is outside '
+        'it.');
+  }
+  if (!to.endsWith('.dart')) {
+    fail('--extract writes a Dart file, and $to does not end in .dart.');
+  }
+  if (FileSystemEntity.typeSync('$currentPath/$to', followLinks: false) !=
+      FileSystemEntityType.notFound) {
+    fail('$to already exists, and --extract never writes over it.');
+  }
+  if (!files.reaches(currentPath, to)) {
+    fail('$to goes through a link, a hidden folder or a package\'s build/, '
+        'where no run looks for it, so --extract does not put a file there.');
+  }
+
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    fail(_unlistable(currentPath, e));
+  }
+  final declared = <String, ({List<Declaration> declarations, bool isPart})>{};
+  final read = _readGraph(currentPath, packageName, scanned, members,
+      apps: true, declarations: declared);
+  if (read == null) return 1;
+  final (:graph, :directives, mains: _, :packages) = read;
+  final importers = graph.importers;
+  final found = _oneLibrary(currentPath, packageName, query, name,
+      graph: graph,
+      declared: declared,
+      featureDepth: featureDepth,
+      flag: '--extract',
+      then: ' $to');
+  if (found == null) return 1;
+  final (file, declaration) = found;
+  final source = _libraryOf(file, declared, importers);
+
+  // Each file to write -> the bytes and the text it has, and the new text.
+  final changes = <String, ({List<int> bytes, String before, String after})>{};
+  ({List<int> bytes, String text}) load(String path) {
+    try {
+      final bytes = File('$currentPath/$path').readAsBytesSync();
+      return (bytes: bytes, text: utf8.decode(bytes));
+    } on FileSystemException catch (e) {
+      fail('could not read $path: ${e.osError?.message ?? e.message}');
+    } on FormatException catch (e) {
+      fail('could not read $path: ${e.message}');
+    }
+  }
+
+  final (:bytes, :text) = load(source);
+  final eol = text.contains('\r\n') ? '\r\n' : '\n';
+  final lines = text.replaceAll('\r\n', '\n').split('\n');
+  if (declared[source]!.isPart || sort.partUris(lines).isNotEmpty) {
+    fail('$source has a part, and --extract only takes a declaration from a '
+        'file with none: the parts may use it, or share its private names.');
+  }
+  if (sort.isGenerated(lines)) {
+    fail('$source is generated: its generator would write $name back.');
+  }
+  // Its importers would name a package their pubspec does not depend on.
+  final names = <String, String?>{};
+  final home =
+      _owningPackage(currentPath, '$currentPath/$source', packageName, names);
+  final away =
+      _owningPackage(currentPath, '$currentPath/$to', packageName, names);
+  if (home.root != away.root) {
+    fail('$source is in package ${home.name}, and $to would be in package '
+        '${away.name}. --extract does not move code across packages.');
+  }
+  final (:taken, :rest, :refusal) = extractDeclaration(lines, name);
+  if (refusal != null) fail('$source $refusal.');
+
+  // The import a file writes to reach another, between the two halves.
+  String link(String from, String target) =>
+      _importLine(from, target,
+          directives: directives,
+          graph: graph,
+          packageName: packageName,
+          package: package) ??
+      (fail('$target is outside every lib/, so no import in $from, under '
+          'lib/, reaches it.'));
+
+  // What a file declares wins over what it imports. Between the two halves it
+  // is an import too, so another import that gives the same name hides it. One
+  // of a `dart:` declaration loses to any other, so none is looked for there.
+  final libraries = _libraryFolders(
+      currentPath, packageName, packages, _packageConfig(home.root).dirs);
+  String? resolve(String from, String uri) =>
+      resolveLibrary(uri, from: from, packages: libraries, sdk: const {});
+  List<String> hide(List<String> lines, String name, {bool imports = true}) =>
+      sort.hideName(lines, name, imports: imports, (uri) {
+        final from = '$currentPath/$source';
+        final library = resolve(from, uri);
+        final found = library == null
+            ? null
+            : _libraryReader.reach(library, name, resolve);
+        return found != null && found.file != from;
+      });
+
+  // The new file: the imports the declaration uses, then the declaration.
+  final needed = neededFrom(rest, taken);
+  final copied = _usedImports(currentPath, home.root, packageName, packages,
+      source: source,
+      imports: [
+        for (final directive in sort.importDirectives(lines))
+          needed
+              .where((name) => sort.mentions(taken, name, {null}).isNotEmpty)
+              .fold(directive, hide),
+      ],
+      taken: taken,
+      needed: needed);
+  if (copied == null) return 1;
+  final head = sort.rewriteForMoves(
+    [for (final directive in copied.imports) ...directive],
+    file: source,
+    moves: {source: to},
+    packageName: packageName,
+    packages: packages,
+    unreachable: (target) => fail('$name uses $target, which is outside every '
+        'lib/, and no import in $to, under lib/, reaches it.'),
+  );
+  if (copied.source) head.add(link(to, source));
+  final created = [...head, if (head.isNotEmpty) '', ...taken, ''].join(eol);
+
+  // An extension is used by its members, with no mention of its name.
+  final unnamed = declaration.kind == 'extension';
+  if (unnamed) {
+    _warn('$name is an extension, and a file that only calls its members does '
+        'not name it, so each file that got it from $source imports $to, used '
+        'or not.');
+  }
+  final mentioned = sort.mentions(rest, name, {null}).isNotEmpty;
+  final left = hide(rest, name, imports: mentioned);
+  changes[source] = (
+    bytes: bytes,
+    before: text,
+    after: (unnamed || mentioned
+            ? sort.addImports(left, [link(source, to)])
+            : left)
+        .join(eol),
+  );
+  _sayUnreadable();
+
+  // The other files of each library that gets the name: its parts.
+  final parts = <String, List<String>>{};
+  for (final part in declared.keys) {
+    final library = _libraryOf(part, declared, importers);
+    if (library != part) (parts[library] ??= []).add(part);
+  }
+  for (final other in [...?importers[source]]..sort()) {
+    if (other == source) continue;
+    final before = _lines(currentPath, other);
+    if (before == null) fail('could not read $other.');
+    final library = [other, ...?parts[other]];
+    // A library that declares the name means its own.
+    final own = library
+        .any((path) => declared[path]!.declarations.any((d) => d.name == name));
+    String? target(String uri) {
+      if (resolveUri(uri,
+              from: other, packageName: packageName, packages: packages) !=
+          source) {
+        return null;
+      }
+      return sort.importUri(other, to,
+              packageName: packageName,
+              packages: packages,
+              package: uri.startsWith('package:')) ??
+          (fail('$to is outside every lib/, so no import in $other, under '
+              'lib/, reaches it.'));
+    }
+
+    List<String> follow(List<String> lines) => sort.followExtracted(
+          lines,
+          name,
+          target: target,
+          uses: (prefix) =>
+              unnamed ||
+              (prefix != null || !own) &&
+                  library.any((path) => sort.mentions(
+                      _lines(currentPath, path) ?? const [],
+                      name,
+                      {prefix}).isNotEmpty),
+          refuse: (line, kind) => fail('$other:$line reaches $source with a '
+              '$kind directive, and --extract does not write a second one. '
+              'Move $name by hand.'),
+        );
+    // Read leniently first: a Latin-1 comment in a file that does not change
+    // must not stop the run.
+    if (follow(before).join('\n') == before.join('\n')) continue;
+    final (:bytes, :text) = load(other);
+    changes[other] = (
+      bytes: bytes,
+      before: text,
+      after: follow(text.split('\n')).join('\n'),
+    );
+  }
+
+  // Sorted as the run sorts each one, the new file when a run would find it.
+  String tidy(String path, String text, {required bool sorts}) {
+    final sorted = sorts ? sortContent('$currentPath/$path', text) : null;
+    return sorted != null && sorted.result.updated ? sorted.output : text;
+  }
+
+  final sortable = {
+    for (final path in runFiles.keys) _relative(currentPath, path),
+  };
+  final writes = {
+    to: (
+      bytes: null as List<int>?,
+      before: '',
+      after: tidy(to, created,
+          sorts: files.walks(currentPath, to,
+                  includeFiles: includeFiles, members: members) &&
+              !ignoreMatchers.any((m) => m.hasMatch('/$to'))),
+    ),
+    for (final MapEntry(key: path, value: (:bytes, :before, :after))
+        in changes.entries)
+      path: (
+        bytes: bytes,
+        before: before,
+        after: tidy(path, after, sorts: sortable.contains(path)),
+      ),
+  };
+
+  _addedProblems(
+    graph,
+    ImportGraph.build({
+      ...directives,
+      for (final MapEntry(key: path, value: change) in writes.entries)
+        path: sort.directiveUris(const LineSplitter().convert(change.after)),
+    }, packageName, packages: packages),
+    forbiddenImports,
+    old: (path) => path == to ? source : path,
+    what: 'extraction',
+  ).forEach(_warn);
+
+  // Every file to rewrite is opened for writing first, which writes nothing, so
+  // a dry run refuses what the run would.
+  for (final path in changes.keys) {
+    try {
+      File('$currentPath/$path').openSync(mode: FileMode.append).closeSync();
+    } on FileSystemException catch (e) {
+      fail('could not write $path: ${e.osError?.message ?? e.message}, so '
+          'nothing was written.');
+    }
+  }
+  if (dryRun) {
+    if (_blocked(currentPath, to) case final why?) {
+      fail('could not write $to: $why, so nothing was written.');
+    }
+  } else {
+    _writeAll(currentPath, {
+      for (final MapEntry(key: path, value: change) in writes.entries)
+        path: (before: change.bytes, after: change.after),
+    });
+  }
+
+  _json?['extract'] = {
+    'name': name,
+    'kind': declaration.kind,
+    'from': source,
+    'line': declaration.line,
+    'to': to,
+  };
+  stdout.writeln('┏━━ Extracting $name from $source to $to'
+      '${dryRun ? ' (dry run — no files will be written)' : ''}');
+  final success = '✔'.green();
+  final diffs = StringBuffer();
+  for (final (i, MapEntry(key: path, value: change))
+      in writes.entries.indexed) {
+    final mark = files.byteOrderMark(change.bytes ?? const []);
+    final diff = showDiff
+        ? unifiedDiff('$mark${change.before}', '$mark${change.after}', path,
+            isNew: path == to)
+        : null;
+    if (diff != null) diffs.write(diff);
+    _add('changed', {'path': path, if (diff != null) 'diff': diff});
+    final verb = path == to
+        ? (dryRun ? 'Would create' : 'Created')
+        : (dryRun ? 'Would rewrite' : 'Rewrote');
+    stdout.writeln('┃  ${i == writes.length - 1 ? '┗' : '┣'}━━ $success $verb '
+        '$path');
+  }
+  stdout.writeln('┗━━ $success ${dryRun ? 'Would extract' : 'Extracted'} $name '
+      'to $to and ${dryRun ? 'rewrite' : 'rewrote'} '
+      '${_plural(changes.length, 'file')}');
+  stdout.write(diffs);
+  return 0;
+}
+
+/// The folder the `package:` URIs of each package start in, by its name: the
+/// [resolved] ones of the package config, and the project's own [packages].
+Map<String, String> _libraryFolders(
+  String currentPath,
+  String packageName,
+  Map<String, String> packages,
+  Map<String, String>? resolved,
+) =>
+    {
+      ...?resolved,
+      for (final MapEntry(key: dir, value: name) in packages.entries)
+        name: '$currentPath/${dir.isEmpty ? '' : '$dir/'}lib',
+      packageName: '$currentPath/lib',
+    };
+
+/// Which of the [imports] of the file [source] the lines [taken] out of it use,
+/// and whether they use [source] itself, which [needed] names what they may
+/// take from. Null once an error says why nothing answered.
+///
+/// `dart fix` answers, as for `--remove-unused`. It reads files, and nothing of
+/// the project may change yet, so it gets a temporary folder with [taken] under
+/// the same imports, aimed at the project's files, and the project's package
+/// config. An import it cannot resolve stays.
+({List<List<String>> imports, bool source})? _usedImports(
+  String currentPath,
+  String packageRoot,
+  String packageName,
+  Map<String, String> packages, {
+  required String source,
+  required List<List<String>> imports,
+  required List<String> taken,
+  required List<String> needed,
+}) {
+  if (imports.isEmpty && needed.isEmpty) return (imports: [], source: false);
+  // Not a relative path: from the temporary folder it would reach nothing.
+  String absolute(String target) {
+    final uri = sort.importUri(source, target,
+        packageName: packageName, packages: packages, package: true);
+    return uri != null && uri.startsWith('package:')
+        ? uri
+        : sort.quotable('${Uri.file('$currentPath/$target')}');
+  }
+
+  final resolved = _packageConfig(packageRoot).dirs;
+  if (resolved == null &&
+      imports.expand(sort.directiveUris).any((uri) =>
+          uri.startsWith('package:') &&
+          resolveUri(uri,
+                  from: source, packageName: packageName, packages: packages) ==
+              null)) {
+    _warn('there is no .dart_tool/package_config.json to read, so every '
+        'package import of $source was copied, used or not: run `dart pub '
+        'get`, then --remove-unused.');
+  }
+  String read(List<String> directive) =>
+      sort.directiveSources(directive).single.source;
+  final probes = [
+    for (final directive in imports)
+      read(sort.rewriteUris(directive, (uri) {
+        final target = resolveUri(uri,
+            from: source, packageName: packageName, packages: packages);
+        return target == null ? null : absolute(target);
+      })),
+    if (needed.isNotEmpty)
+      read(["import '${absolute(source)}' show ${needed.join(', ')};"]),
+  ];
+
+  final folder = Directory.systemTemp.createTempSync('tidy_imports_extract');
+  final Set<String> left;
+  try {
+    File('${folder.path}/.dart_tool/package_config.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({
+        'configVersion': 2,
+        'packages': [
+          for (final MapEntry(key: name, value: dir)
+              in _libraryFolders(currentPath, packageName, packages, resolved)
+                  .entries)
+            {'name': name, 'rootUri': '${Uri.directory(dir)}'},
+        ],
+      }));
+    // Or the analyzer reads one above the temporary folder.
+    File('${folder.path}/analysis_options.yaml').writeAsStringSync('');
+    final file = File('${folder.path}/extracted.dart')
+      ..writeAsStringSync([...probes, '', ...taken, ''].join('\n'));
+    if (_removeUnusedImports(folder.path, readOnly: false, quiet: true)
+            .exitCode !=
+        0) {
+      return null;
+    }
+    left = {
+      for (final directive in sort.directiveSources(file.readAsLinesSync()))
+        directive.source,
+    };
+  } on FileSystemException catch (e) {
+    _error('could not write to the temporary folder: '
+        '${e.osError?.message ?? e.message}');
+    return null;
+  } finally {
+    folder.deleteSync(recursive: true);
+  }
+  return (
+    imports: [
+      for (final (i, directive) in imports.indexed)
+        if (left.contains(probes[i])) directive,
+    ],
+    source: needed.isNotEmpty && left.contains(probes.last),
+  );
+}
+
+/// Writes the `after` of each of [writes], by its path, all of them or none: a
+/// write that fails puts back the `before` of those done, removes a file that
+/// had none and the folders made for it, and ends the run.
+void _writeAll(
+  String currentPath,
+  Map<String, ({List<int>? before, String after})> writes,
+) {
+  final made = <Directory>[];
+  final done = <String>[];
+  for (final MapEntry(key: path, value: (:before, :after)) in writes.entries) {
+    final file = File('$currentPath/$path');
+    try {
+      if (before != null) {
+        files.rewrite(file, after);
+      } else {
+        made.addAll([
+          for (var dir = file.parent; !dir.existsSync(); dir = dir.parent) dir,
+        ].reversed);
+        file.parent.createSync(recursive: true);
+        // Listed before the write, which may leave half a file.
+        done.add(path);
+        file.writeAsStringSync(after);
+      }
+      if (before != null) done.add(path);
+    } on FileSystemException catch (e) {
+      for (final path in done.reversed) {
+        final file = File('$currentPath/$path');
+        try {
+          final before = writes[path]!.before;
+          if (before != null) {
+            file.writeAsBytesSync(before);
+          } else if (file.existsSync()) {
+            file.deleteSync();
+          }
+        } on FileSystemException {
+          _error('could not put $path back as it was.');
+        }
+      }
+      for (final dir in made.reversed) {
+        if (dir.existsSync() && dir.listSync().isEmpty) dir.deleteSync();
+      }
+      _error('could not write $path: ${e.osError?.message ?? e.message}, so '
+          'nothing was written.');
+      exit(1);
+    }
+  }
 }
 
 /// The `<from> <to>` pairs `--moves` reads from the file at [arg], or from
@@ -6750,6 +7346,41 @@ final _tools = <String, _Tool>{
           ..._strings(a, 'paths'),
         ],
   ),
+  'extract_declaration': (
+    description: 'Move one top-level declaration, such as a class or a '
+        'function, with its doc comment and annotations, to a new Dart file, '
+        'give that file the imports it needs, and fix the file it was in, the '
+        'files that use it and the barrels that export it. Use it to split a '
+        'file instead of cutting and pasting. When several project files '
+        'declare the name it is an error, with "ambiguous": true and the '
+        '"candidates": call again with "<path>:<Name>". It refuses, and '
+        'writes nothing, when the declaration uses a private name of its '
+        'file, the file has parts, or "to" exists. dry_run (the default) '
+        'writes nothing and returns the diff; call it again with dry_run '
+        'false to write.',
+    properties: {
+      'name': {
+        'type': 'string',
+        'description': 'The name, such as CartItem, or the file that declares '
+            'it too: lib/features/cart/cart_page.dart:CartItem. A package: '
+            'URI works in place of the path.',
+      },
+      'to': {
+        'type': 'string',
+        'description': 'The new .dart file, from the project root.',
+      },
+      'dry_run': _dryRunSchema,
+    },
+    required: ['name', 'to'],
+    writes: true,
+    args: (a) => [
+          '--extract',
+          ..._dryRun(a),
+          '--',
+          _string(a, 'name', required: true)!,
+          _string(a, 'to', required: true)!,
+        ],
+  ),
   'move_files': (
     description: 'Move a Dart file or a folder and rewrite every import, '
         'export and part that points at a moved file, then sort the files it '
@@ -6781,20 +7412,12 @@ final _tools = <String, _Tool>{
         'description': 'Several moves, each [from, to] as "from" and "to" '
             'take them. Instead of "from" and "to".',
       },
-      'dry_run': {
-        'type': 'boolean',
-        'description': 'Write nothing and return the diff. Default true.',
-      },
+      'dry_run': _dryRunSchema,
     },
     required: [],
     writes: true,
     args: (a) {
-      // A string "false" ran a dry run without a word.
-      final dryRun = switch (a['dry_run']) {
-        false => const <String>[],
-        null || true => const ['--dry-run', '--diff'],
-        _ => throw const FormatException('"dry_run" must be true or false.'),
-      };
+      final dryRun = _dryRun(a);
       if (!a.containsKey('moves')) {
         return [
           '--move',
@@ -6812,6 +7435,21 @@ final _tools = <String, _Tool>{
     },
   ),
 };
+
+/// The `dry_run` of the tools that write more than a sort.
+const _dryRunSchema = <String, Object>{
+  'type': 'boolean',
+  'description': 'Write nothing and return the diff. Default true.',
+};
+
+/// The flags for the `dry_run` in a tool's [arguments], on when it is missing.
+/// A string "false" ran a dry run without a word.
+List<String> _dryRun(Map<Object?, Object?> arguments) =>
+    switch (arguments['dry_run']) {
+      false => const [],
+      null || true => const ['--dry-run', '--diff'],
+      _ => throw const FormatException('"dry_run" must be true or false.'),
+    };
 
 /// The folder [_movesFile] wrote in, deleted when the tool call ends.
 Directory? _scratch;

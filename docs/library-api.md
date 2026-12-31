@@ -131,7 +131,7 @@ sortImports(source.split('\n'), 'my_app',
 
 | Symbol | What it is |
 |---|---|
-| `unifiedDiff(before, after, path, {renamedTo})` | The diff behind `--diff`, shaped like `git diff`; empty when nothing changed. `renamedTo` adds git's `rename from` / `rename to` header |
+| `unifiedDiff(before, after, path, {renamedTo, isNew})` | The diff behind `--diff`, shaped like `git diff`; empty when nothing changed. `renamedTo` adds git's `rename from` / `rename to` header, and `isNew` the one of a file git creates |
 | `packageName`, `packageVersion` | `tidy_imports` and the version `--version` prints |
 
 [`example/example.dart`](../example/example.dart) runs one demonstration per

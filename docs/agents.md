@@ -65,6 +65,9 @@ Paste it into the instructions file, under its own heading, or let
   `<from> <to>` pair a line in a file and run `--moves <file>`.
   Never use `mv` or `git mv`: they leave every import of the file broken.
   Add `--dry-run --diff` to see what it would change first.
+- To move one class, function or other top-level declaration to a new file, run
+  `dart run tidy_imports --extract <Name> <to>`. Do not cut and paste it: every
+  import of it would need a fix by hand.
 - To see what a Dart file imports and what imports it, run
   `dart run tidy_imports --deps <file>`. Do not grep for it.
 - To see how one file reaches another file or folder, such as the chain behind
@@ -118,7 +121,8 @@ date.
 An agent that speaks the Model Context Protocol can call tidy_imports as
 tools instead of through a shell: `sort_imports`, `check_imports`,
 `import_report`, `file_deps`, `why`, `where`, `find_name`, `uses`,
-`add_missing_imports`, `place_file`, `project_map`, `affected_tests` and `move_files`.
+`add_missing_imports`, `place_file`, `project_map`, `affected_tests`,
+`extract_declaration` and `move_files`.
 The server tells the agent when to call each one, in the `instructions` of
 its `initialize` answer. A client that passes them to the model, as Claude
 Code does, needs no block in `AGENTS.md`; the block is for agents that run
@@ -207,6 +211,7 @@ files a person writes: see [format on save](editors.md#format-on-save).
 | `dart run tidy_imports <files>` | Sorts the imports of those files and writes them | Always. It rewrites only the directives at the top of a file and the notes beside them, and leaves generated files alone |
 | `--exit-if-changed` | Exits 1 and names each file that needs sorting. `--diff` prints the fix | Always: it is the CI check |
 | [`--move <from> <to>`](getting-started.md#moving-a-file) | Moves the file, or a folder and all it holds, and rewrites every import, export and `part` that points at it, and the moved files' own relative ones. `--moves <file>` makes many moves in one all-or-nothing run | It never writes over a file, and refuses before it writes anything. `--move` and [`--moves`](getting-started.md#several-moves-at-once---moves) refuse a move that would add an import cycle, break a `forbidden_imports` rule or cross into another package |
+| [`--extract <name> <to>`](getting-started.md#moving-one-declaration-to-its-own-file---extract) | Moves one top-level declaration to a new file with the imports it uses, and fixes the file it was in, the files that use it and the barrels that export it | It never guesses which declaration you mean: with several files that declare the name it exits 1 and lists them. It refuses, before it writes anything, what would not compile as far as the text shows, such as a private name it shares with its file. It reads no types, so run `dart analyze` after it |
 | [`--deps <file>`](import-graph.md#one-file---deps) | What the file imports, what imports it, the tests that reach it, its cycle. `--depth=all` goes to the end | It reads the resolved graph, so relative imports, workspace members and `part`s count. It cannot see a file loaded by reflection or by code generation |
 | [`--why <from> <to>`](import-graph.md#how-one-file-reaches-another---why) | The shortest chain of imports from a file to another file or to a folder, with the line of each step | It walks the same graph as `--deps`, and exits 0 when there is no chain. Only one chain: cut it, then ask again |
 | [`--affected <path>...`](import-graph.md#the-tests-a-change-reaches---affected) | The tests that reach the changed files, each with the reason. `--since=<git-ref>` reads the changed files from git, `--format=paths` prints one test a line | It walks the same graph as `--deps`. A file that is not Dart, such as `pubspec.yaml`, selects every test of its package. It cannot see a test that reaches a file by reflection or by code generation |
@@ -219,4 +224,4 @@ files a person writes: see [format on save](editors.md#format-on-save).
 | [`--map`](import-graph.md#a-map-of-the-project---map) | A short Markdown map of the project, with the main public names of each feature and the line `feature_notes` in the config gives it. `--write AGENTS.md` keeps it between two marker lines in that file | Always. Its Health line counts cycles, dead files, forbidden imports and files no test reaches; `--report` has the details |
 | [`--format=json`](ci.md#json-for-scripts-and-agents) | One JSON document on stdout instead of the text, with the same exit code | Always. Read it instead of the text, whose wording changes between releases |
 
-All of them but the sort, `--move` and `--map --write` write nothing.
+All of them but the sort, `--move`, `--extract` and `--map --write` write nothing.
