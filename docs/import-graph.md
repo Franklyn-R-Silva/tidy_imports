@@ -864,6 +864,120 @@ the file to import and `declaredIn` the one `line` is in, a part or `path`:
 When several files declare it, `uses` is `null`, `ambiguous` is `true` and
 `candidates` holds a `{"path", "line", "kind"}` for each.
 
+## What to read before editing a file: `--context`
+
+An agent, or a person new to the code, that reads too little before an edit
+writes code that does not fit; one that reads everything
+`--deps --depth=all` lists fills its context. `--context` ranks the files
+worth reading, each with its size in bytes and the reason, and `--budget`
+says how many bytes to spend. It sorts nothing and writes nothing.
+
+```sh
+dart run tidy_imports --context lib/core/session.dart --budget=12000
+```
+
+```
+lib/core/session.dart → 7 files, 11360 of 12000 bytes, 1 cut
+  lib/core/api_client.dart             4210  imports
+  lib/core/session_store.dart          1480  imported by
+  lib/features/auth/login.dart         3120  imported by
+  test/core/session_test.dart          1890  test
+  lib/core/http.dart                   9034  imports, 2 steps away, cut: 1300 bytes left
+  lib/l10n/app_en.arb                   660  changed with it in 5 of 6 commits
+  test/core/goldens/session.png       18211  changed with it in 3 of 6 commits, binary
+  changed with it: skipped 1 commit of more than 50 files
+```
+
+The order is a simple ranking, and each file is listed once, in the first
+tier that has it:
+
+1. **imports**: the project files it imports, exports or parts.
+2. **imported by**: the files that import it, those in its own feature first
+   (`--feature-depth`, as for `--report`), then the others.
+3. **test**: the tests that reach it at any depth, the closest first. For a
+   file most of the app reaches they can be many, and use up a small budget
+   before the tiers below.
+4. The **imports**, then the **importers**, two steps away.
+5. **changed with it**: the files that git history shows changing with it.
+
+Generated files are left out of every tier, and so are `pubspec.lock`,
+`Podfile.lock` and the plugin registrants Flutter writes. For what is further
+away, ask [`--deps --depth=all`](#one-file---deps).
+
+**The budget** is in bytes, not tokens, which depend on the model, and it is
+for the files listed, not for the file itself. A file larger than what is left
+is marked `cut` and not counted, and a smaller one after it can still fit.
+Without `--budget` nothing is cut.
+
+**Changed with it.** Imports do not show everything that is edited with a
+Dart file: the `.arb` files of a screen, a golden image, `pubspec.yaml`, a test
+that reaches the code through a route name. The last tier reads them from one
+`git log` of the file:
+
+- it looks at the last 200 commits that touch the file, merges aside, under
+  the name it has now: a move or a rename starts its history again;
+- a commit that changes more than 50 files (a format run, a rename sweep, a
+  release) says nothing about this one: it is skipped, and the output says how
+  many were;
+- a file is listed when it changed with this one in 2 of the other commits or
+  more, and in 30% of them or more, the most often first;
+- a file that no longer exists, one outside the project's folder and one that
+  is a link, or is reached through one, are left out;
+- a text file counts against the budget as any other. A binary one, with a
+  NUL in its first 8000 bytes as git tells it, is marked `binary` and not
+  counted.
+
+Without history the tier is empty, one line says why, and the run is still
+exit 0: outside a git repository, for a file no commit touches under its
+name, such as a new one or one just moved, and in a **shallow clone**, whose
+history is cut. In CI, `actions/checkout` makes one unless it has
+`fetch-depth: 0`.
+
+[`--affected`](#the-tests-a-change-reaches---affected) does not use this tier:
+it answers which tests to run from the imports alone.
+
+Under `--format=json` the answer is in
+[the JSON document](ci.md#json-for-scripts-and-agents), mode `context`:
+
+```json
+{
+  "path": "lib/core/session.dart",
+  "budget": 12000,
+  "used": 11360,
+  "files": [
+    {
+      "path": "lib/core/api_client.dart",
+      "size": 4210,
+      "reason": "imports",
+      "depth": 1,
+      "together": null,
+      "commits": null,
+      "binary": false,
+      "cut": false
+    },
+    {
+      "path": "lib/l10n/app_en.arb",
+      "size": 660,
+      "reason": "changed with it",
+      "depth": null,
+      "together": 5,
+      "commits": 6,
+      "binary": false,
+      "cut": false
+    }
+  ],
+  "history": {"commits": 6, "skipped": 1, "note": null}
+}
+```
+
+- `reason` is `imports`, `imported by`, `test` or `changed with it`, and
+  `depth` how many steps away the imports are, `null` for the last.
+- `together` of `commits` is how often it changed with the file, `null` for
+  the import tiers.
+- `budget` is `null` without `--budget`.
+- `history` counts the commits read and `skipped`, and its `note` says why
+  the last tier is empty, or is `null`.
+
 ## The tests a change reaches: `--affected`
 
 After a change, `--affected` names the tests to run: those that reach a changed
@@ -882,12 +996,11 @@ dart run tidy_imports --affected --since=origin/main
 ```
 
 - **The changed files.** `--affected <path>...` takes them as paths from the
-  project root, or as `package:` URIs. `--affected --since=<git-ref>` reads them from git instead:
-  what changed since the commit `<git-ref>` and `HEAD` share, committed or
-  not, and the files git does not track yet. It is the only command that runs
-  git. Without a repository, or with a ref git does not know, it is one
-  `Error:` line and exit 1. So is a ref that starts with `-`, which git
-  would read as an option.
+  project root, or as `package:` URIs. `--affected --since=<git-ref>` reads
+  them from git instead: what changed since the commit `<git-ref>` and `HEAD`
+  share, committed or not, and the files git does not track yet. Without a
+  repository, or with a ref git does not know, it is one `Error:` line and
+  exit 1. So is a ref that starts with `-`, which git would read as an option.
 - **The reason.** `changed` for a test that changed itself, `imports` for one
   that imports a changed file, and otherwise the shortest chain of imports
   from the test to a change.
@@ -1088,7 +1201,7 @@ resolved: its `package:` imports are edges, its cycles are
 found and its `lib/src/` files can be reported dead. Inside it, its own name
 means its own `lib/`, even when another package, the root or the package
 around it included, has the same name (a test fixture). An `example/` app is an
-entry point read whole, unless `workspace:` lists it. `--deps`, `--why`, `--where`,
+entry point read whole, unless `workspace:` lists it. `--deps`, `--why`, `--context`, `--where`,
 `--uses` and `--affected` still resolve its own `package:` imports and count its tests, and
 the Packages line of `--map` names it. `--affected --format=paths` leaves its
 tests out, which `dart test` at the root cannot run, and says on stderr where

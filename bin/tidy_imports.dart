@@ -14,6 +14,7 @@ import 'package:yaml/yaml.dart';
 import 'package:tidy_imports/src/args.dart' as local_args;
 import 'package:tidy_imports/src/config.dart';
 import 'package:tidy_imports/src/config_edit.dart';
+import 'package:tidy_imports/src/context.dart';
 import 'package:tidy_imports/src/declarations.dart';
 import 'package:tidy_imports/src/dependencies.dart';
 import 'package:tidy_imports/src/diff.dart';
@@ -27,8 +28,8 @@ import 'package:tidy_imports/src/libraries.dart';
 import 'package:tidy_imports/src/missing.dart';
 import 'package:tidy_imports/src/pubspec_sort.dart' as pubspec_sort;
 import 'package:tidy_imports/src/setup.dart';
-import 'package:tidy_imports/src/suggest_rules.dart';
 import 'package:tidy_imports/src/sort.dart' as sort;
+import 'package:tidy_imports/src/suggest_rules.dart';
 import 'package:tidy_imports/src/version.dart' as version;
 
 Future<void> main(List<String> args) async {
@@ -88,6 +89,8 @@ Future<void> main(List<String> args) async {
     ..addFlag('extract', negatable: false)
     ..addFlag('deps', negatable: false)
     ..addOption('depth', valueHelp: 'n|all')
+    ..addOption('context', valueHelp: 'file')
+    ..addOption('budget', valueHelp: 'bytes')
     ..addOption('where', valueHelp: 'uri-or-path')
     ..addOption('from', valueHelp: 'file')
     ..addFlag('find', negatable: false)
@@ -618,6 +621,25 @@ Future<void> main(List<String> args) async {
       members: members,
       depth: depth,
       featureDepth: featureDepth,
+    ));
+  }
+
+  if (argResults['context'] case final String context) {
+    final budgetArg = argResults['budget'] as String?;
+    final budget = budgetArg == null ? null : int.tryParse(budgetArg);
+    if (budgetArg != null && (budget == null || budget < 1)) {
+      _error('--budget expects a whole number of bytes, 1 or more, got '
+          '"$budgetArg".');
+      exit(1);
+    }
+    exit(_context(
+      currentPath,
+      packageName,
+      context,
+      includeFiles: config.includeFiles,
+      members: members,
+      featureDepth: featureDepth,
+      budget: budget,
     ));
   }
 
@@ -1343,6 +1365,14 @@ const _modes = <_Mode>[
     takes: {..._configOptions, 'depth'},
   ),
   (
+    flag: 'context',
+    does: 'lists what to read before editing one file',
+    json: 'context',
+    files: false,
+    formats: {'text', 'json'},
+    takes: {..._configOptions, 'budget', 'feature-depth'},
+  ),
+  (
     flag: 'where',
     does: 'looks up one URI or path',
     json: 'where',
@@ -1611,6 +1641,7 @@ Map<String, Object?> _newDocument(
       if (name == 'doctor') 'mismatches': [],
       if (name == 'move') 'moved': [],
       if (name == 'deps') 'deps': [],
+      if (name == 'context') 'context': null,
       if (name == 'where') 'where': null,
       if (name == 'find') 'find': [],
       if (name == 'uses' || name == 'extract') ...{
@@ -1921,6 +1952,14 @@ String? _libRelativePath(String packageRoot, String filePath) {
 
 /// The Flutter web plugin registrant, generated and self-contained.
 const _registrant = '/lib/generated_plugin_registrant.dart';
+
+/// The files a tool writes that no header of [sort.isGenerated] tells: the
+/// lockfiles, and what Flutter writes for the plugins of each platform.
+///
+/// shortcut: only these names; add one when someone reports it.
+final _toolWritten = RegExp(r'(^|/)(pubspec\.lock|Podfile\.lock|'
+    r'generated_plugins\.cmake|'
+    r'(generated_plugin_registrant|GeneratedPluginRegistrant)\.\w+)$');
 
 /// Prints what the project's own import graph says about it.
 ///
@@ -3143,40 +3182,8 @@ int _deps(
   }
 
   final importers = graph.importers;
-
-  // Every file up to [steps] edges from [start] along [next], [start] left
-  // out, with its distance and the file one step nearer, the first by path
-  // when several are; null steps walks to the end. The nearest first, then
-  // those in [start]'s feature, then by path. One step alone is by path.
-  Map<String, ({int distance, String via})> walk(
-      String start, Iterable<String>? Function(String) next,
-      [int? steps]) {
-    final feature = steps == 1 ? null : graph.featureOf(start, featureDepth);
-    bool near(String file) =>
-        feature != null && graph.featureOf(file, featureDepth) == feature;
-    final found = <String, ({int distance, String via})>{};
-    var frontier = [start];
-    for (var step = 1;
-        frontier.isNotEmpty && (steps == null || step <= steps);
-        step++) {
-      final via = <String, String>{};
-      for (final file in frontier) {
-        for (final other in next(file) ?? const <String>[]) {
-          if (other == start || found.containsKey(other)) continue;
-          via.putIfAbsent(other, () => file);
-        }
-      }
-      frontier = via.keys.toList()..sort();
-      for (final file in [
-        ...frontier.where(near),
-        ...frontier.where((file) => !near(file)),
-      ]) {
-        found[file] = (distance: step, via: via[file]!);
-      }
-    }
-    return found;
-  }
-
+  // One step alone is by path.
+  final near = depth == 1 ? null : featureDepth;
   final ownPackages = graph.packages.values.toSet();
   final testFolders = _testFolders(graph.packages.keys);
   // Each file of a cycle with its group, built once: a search of the groups
@@ -3189,7 +3196,8 @@ int _deps(
   for (final (index, path) in targets.indexed) {
     // A package is one step past the file that imports it, so at --depth=n
     // only the files fewer than n steps out bring theirs: at 1, the file's own.
-    final reached = walk(
+    final reached = nearestFirst(
+        graph,
         path,
         (file) => [
               ...?graph.edges[file],
@@ -3199,14 +3207,17 @@ int _deps(
                         uri.substring('package:'.length).split('/').first))
                   uri.split('/').first,
             ],
-        depth);
+        steps: depth,
+        featureDepth: near);
     final imports = {...reached}
       ..removeWhere((entry, _) => entry.startsWith('package:'));
     final packages = {...reached}
       ..removeWhere((entry, _) => !entry.startsWith('package:'));
-    final importedBy = walk(path, (file) => importers[file], depth);
+    final importedBy = nearestFirst(graph, path, (file) => importers[file],
+        steps: depth, featureDepth: near);
     // Only what `dart test` runs: a helper under test/ is not a test.
-    final tests = walk(path, (file) => importers[file])
+    final tests = nearestFirst(graph, path, (file) => importers[file],
+        featureDepth: featureDepth)
       ..removeWhere((file, _) =>
           !file.endsWith('_test.dart') || !testFolders.any(file.startsWith));
     final cycle = cycleOf[path];
@@ -3254,6 +3265,220 @@ int _deps(
     section('tests that reach it', tests);
   }
   return 0;
+}
+
+/// `--context`: the files worth reading before editing the one [arg] names,
+/// in order, each with its size and why it is listed (#311). First what
+/// [importContext] finds in the graph `--deps` reads, then what changed with
+/// it in git's history (#401), without the generated files. With [budget],
+/// the bytes to spend, a file larger than what is left is listed as cut and
+/// a smaller one after it can still enter (#404). A binary file is listed and
+/// not counted. Returns the exit code: no history is not an error.
+int _context(
+  String currentPath,
+  String packageName,
+  String arg, {
+  required List<String> includeFiles,
+  required List<String> members,
+  required int featureDepth,
+  required int? budget,
+}) {
+  final Map<String, File> scanned;
+  try {
+    scanned = _importers(currentPath, includeFiles, members);
+  } on FileSystemException catch (e) {
+    _error(_unlistable(currentPath, e));
+    return 1;
+  }
+  final generated = <String>{};
+  final read = _readGraph(currentPath, packageName, scanned, members,
+      apps: true, generated: generated);
+  if (read == null) return 1;
+  final graph = read.graph;
+  final path = _graphPath(currentPath, packageName, graph, arg);
+  if (path == null || !graph.edges.containsKey(path)) {
+    _error('$arg is not a Dart file in the import graph. --context takes a '
+        'path from the project root, such as lib/main.dart, or a package: '
+        'URI.');
+    return 1;
+  }
+
+  final testFolders = _testFolders(graph.packages.keys);
+  final near = importContext(graph, path,
+      isTest: (file) =>
+          file.endsWith('_test.dart') && testFolders.any(file.startsWith),
+      featureDepth: featureDepth);
+  final (:commits, :skipped, files: changed, :why) =
+      _history(currentPath, path);
+  final listed = {for (final file in near) file.path};
+
+  final entries = <Map<String, Object?>>[];
+  final rows = <(String, int, String)>[];
+  var used = 0;
+  var cuts = 0;
+  void add(String file, String reason, {int? depth, int? together}) {
+    if (generated.contains(file) || _toolWritten.hasMatch(file)) return;
+    // Through no link, which could lead out of the project: a folder in the
+    // history may be one now.
+    var at = currentPath;
+    for (final segment in file.split('/')) {
+      at = '$at/$segment';
+      if (FileSystemEntity.isLinkSync(at)) return;
+    }
+    final int size;
+    final bool binary;
+    try {
+      // What is gone or a submodule is no file to read.
+      if (!FileSystemEntity.isFileSync(at)) return;
+      size = File(at).lengthSync();
+      final head = together == null ? const <int>[] : _head(at);
+      // The graph has not read every Dart file the history names.
+      if (file.endsWith('.dart') &&
+          sort.isGenerated(const LineSplitter()
+              .convert(utf8.decode(head, allowMalformed: true)))) {
+        return;
+      }
+      // As git tells.
+      binary = head.contains(0);
+    } on FileSystemException catch (e) {
+      _warn('could not read $file: ${e.osError?.message ?? e.message}');
+      return;
+    }
+    final left = budget == null ? null : budget - used;
+    final cut = !binary && left != null && size > left;
+    if (cut) cuts++;
+    if (!cut && !binary) used += size;
+    entries.add({
+      'path': file,
+      'size': size,
+      'reason': reason,
+      'depth': depth,
+      'together': together,
+      'commits': together == null ? null : commits,
+      'binary': binary,
+      'cut': cut,
+    });
+    rows.add((
+      file,
+      size,
+      [
+        together == null ? reason : '$reason in $together of $commits commits',
+        if (depth != null && depth > 1) '$depth steps away',
+        if (binary) 'binary',
+        if (cut) 'cut: $left bytes left',
+      ].join(', '),
+    ));
+  }
+
+  for (final file in near) {
+    add(file.path, file.reason, depth: file.depth);
+  }
+  final fromImports = entries.length;
+  for (final (path: file, :together) in changed) {
+    if (!listed.contains(file)) {
+      add(file, 'changed with it', together: together);
+    }
+  }
+  final note = why ??
+      (entries.length > fromImports
+          ? null
+          : 'nothing more to list changed with it in $minTogether commits or more '
+              'and in $minTogetherPercent% of the $commits that count under this '
+              'name');
+
+  _json?['context'] = {
+    'path': path,
+    'budget': budget,
+    'used': used,
+    'files': entries,
+    'history': {'commits': commits, 'skipped': skipped, 'note': note},
+  };
+
+  stdout.writeln('$path → ${_plural(rows.length, 'file')}, $used'
+      '${budget == null ? '' : ' of $budget'} bytes'
+      '${cuts == 0 ? '' : ', $cuts cut'}');
+  final width = rows.fold(0, (w, row) => max(w, row.$1.length));
+  final digits = rows.fold(0, (w, row) => max(w, '${row.$2}'.length));
+  for (final (file, size, reason) in rows) {
+    stdout.writeln(
+        '  ${file.padRight(width)}  ${'$size'.padLeft(digits)}  $reason');
+  }
+  if (note != null) stdout.writeln('  changed with it: none, $note');
+  if (skipped > 0) {
+    stdout.writeln('  changed with it: skipped ${_plural(skipped, 'commit')} '
+        'of more than $bulkFiles files');
+  }
+  return 0;
+}
+
+/// The first 8000 bytes of the file at [path], where git looks for the NUL
+/// of a binary file.
+List<int> _head(String path) {
+  final file = File(path).openSync();
+  try {
+    return file.readSync(8000);
+  } finally {
+    file.closeSync();
+  }
+}
+
+/// What changed with [path] in git's history, as [changedWith] reads it, or
+/// [why] there is none: no repository, a shallow clone, whose history is cut
+/// where the clone was, or no commit.
+({
+  int commits,
+  int skipped,
+  List<({String path, int together})> files,
+  String? why,
+}) _history(String currentPath, String path) {
+  final repository = _runGit(
+      currentPath, ['rev-parse', '--is-shallow-repository', '--show-prefix']);
+  String? why;
+  var log = '';
+  var prefix = '';
+  if (repository.out case final out?) {
+    final lines = const LineSplitter().convert(out);
+    if (lines.first == 'true') {
+      why = 'this is a shallow clone, with no history to read (in CI, '
+          'fetch-depth: 0)';
+    } else {
+      prefix = lines.length > 1 ? lines[1] : '';
+      // One rule whatever the user's git config says: a rename is one file,
+      // names start at the top of the repository, and [path] is no pattern.
+      final result = _runGit(currentPath, [
+        '--literal-pathspecs',
+        '-c',
+        'diff.relative=false',
+        '-c',
+        'log.showRoot=true',
+        'log',
+        '--no-merges',
+        '--no-follow',
+        '--no-show-signature',
+        '--find-renames',
+        '--full-diff',
+        '--name-only',
+        '-z',
+        '--format=%x00',
+        '-n',
+        '$historyCommits',
+        '--',
+        path,
+      ]);
+      log = result.out ?? '';
+      if (result.out == null) {
+        why = 'git gave no history: ${result.said}';
+      } else if (log.isEmpty) {
+        why = 'no commit touches the file under this name (a move starts its '
+            'history again)';
+      }
+    }
+  } else {
+    why = 'git gave no history: ${repository.said}';
+  }
+  final (:commits, :skipped, files: changed) =
+      changedWith(log, path, prefix: prefix);
+  return (commits: commits, skipped: skipped, files: changed, why: why);
 }
 
 /// `--where` (#137): the project file [query] names, and its `package:` URI
@@ -5096,26 +5321,39 @@ List<String>? _changedSince(String currentPath, String ref) {
 
 /// What `git` [args] prints, run in [currentPath]: with [_treeAt]'s
 /// `cat-file`, the one place that runs git. Each argument is one, never
-/// through a shell, and a `--since` ref never starts with `-`. Null, once the
-/// error is said with [what] `--since` reads and [hint], when git cannot run
-/// or fails.
+/// through a shell, and a `--since` ref never starts with `-`. When git fails,
+/// [out] is null and [said] the first line of its error; when it cannot run,
+/// [ran] is false and [said] is why.
+({String? out, String said, bool ran}) _runGit(
+    String currentPath, List<String> args) {
+  // A file name in another encoding must not end the run.
+  const encoding = Utf8Codec(allowMalformed: true);
+  try {
+    final result = Process.runSync('git', args,
+        workingDirectory: currentPath,
+        stdoutEncoding: encoding,
+        stderrEncoding: encoding);
+    return (
+      out: result.exitCode == 0 ? '${result.stdout}' : null,
+      said: '${result.stderr}'.trim().split('\n').first,
+      ran: true,
+    );
+  } on ProcessException catch (e) {
+    return (out: null, said: e.message, ran: false);
+  }
+}
+
+/// What `git` [args] prints for `--since`. Null, once the error is said with
+/// [what] `--since` reads and [hint], when git cannot run or fails.
 String? _git(String currentPath, List<String> args, String what,
     {String hint = ''}) {
-  final ProcessResult result;
-  try {
-    result = Process.runSync('git', args,
-        workingDirectory: currentPath,
-        stdoutEncoding: utf8,
-        stderrEncoding: utf8);
-  } on ProcessException catch (e) {
-    _error('--since reads $what from git, which could not run: ${e.message}');
-    return null;
-  }
-  if (result.exitCode == 0) return '${result.stdout}';
-  final said = '${result.stderr}'.trim().split('\n').first;
-  _error('--since reads $what from git, and `git ${args.join(' ')}` '
-      'failed${said.isEmpty ? '' : ': $said'}'
-      '${said.endsWith('.') ? '' : '.'}$hint');
+  final (:out, :said, :ran) = _runGit(currentPath, args);
+  if (out != null) return out;
+  _error(ran
+      ? '--since reads $what from git, and `git ${args.join(' ')}` '
+          'failed${said.isEmpty ? '' : ': $said'}'
+          '${said.endsWith('.') ? '' : '.'}$hint'
+      : '--since reads $what from git, which could not run: $said');
   return null;
 }
 
@@ -7166,6 +7404,44 @@ final _tools = <String, _Tool>{
           '--',
           _string(a, 'from', required: true)!,
           _string(a, 'to', required: true)!,
+        ],
+  ),
+  'context': (
+    description: 'The files worth reading before editing a Dart file, in '
+        'order: what it imports, what imports it (its own feature first), the '
+        'tests that reach it, the imports and importers two steps out, then '
+        'the files git history shows changing with it, which imports do not '
+        'show: .arb files, goldens, pubspec.yaml. Each has its "size" in '
+        'bytes, the "reason" and, for the last ones, in how many of the '
+        '"commits" that touch the file it changed "together". Given "budget", '
+        'a file that does not fit in what is left has "cut" true: read the '
+        'others. A "binary" file is not counted. "history" says when git has '
+        'none. Generated files are left out. Writes nothing.',
+    properties: {
+      'path': {
+        'type': 'string',
+        'description': 'The Dart file to edit, from the project root, or its '
+            'package: URI.',
+      },
+      'budget': {
+        'type': 'integer',
+        'minimum': 1,
+        'description': 'How many bytes of files to read at most. None cuts '
+            'nothing.',
+      },
+      'feature_depth': _featureDepthSchema,
+    },
+    required: ['path'],
+    writes: false,
+    args: (a) => [
+          '--context=${_string(a, 'path', required: true)}',
+          ...switch (a['budget']) {
+            null => const [],
+            final int budget => ['--budget=$budget'],
+            _ => throw const FormatException(
+                '"budget" must be a whole number of bytes.'),
+          },
+          ..._featureDepth(a),
         ],
   ),
   'where': (

@@ -72,6 +72,9 @@ Paste it into the instructions file, under its own heading, or let
   `dart run tidy_imports --deps <file>`. Do not grep for it.
 - To see how one file reaches another file or folder, such as the chain behind
   a forbidden import, run `dart run tidy_imports --why <from> <to>`.
+- Before editing a Dart file you do not know, run
+  `dart run tidy_imports --context <file> --budget=60000` and read the files it
+  lists, in order, but those marked `cut` or `binary`.
 - To run the tests your change reaches, run
   `dart run tidy_imports --affected --since=HEAD --format=paths | xargs -r dart test`
   (`flutter test` in a Flutter app). `--since=HEAD` reads your uncommitted
@@ -120,7 +123,7 @@ date.
 
 An agent that speaks the Model Context Protocol can call tidy_imports as
 tools instead of through a shell: `sort_imports`, `check_imports`,
-`import_report`, `file_deps`, `why`, `where`, `find_name`, `uses`,
+`import_report`, `file_deps`, `why`, `context`, `where`, `find_name`, `uses`,
 `add_missing_imports`, `place_file`, `project_map`, `affected_tests`,
 `extract_declaration` and `move_files`.
 The server tells the agent when to call each one, in the `instructions` of
@@ -214,6 +217,7 @@ files a person writes: see [format on save](editors.md#format-on-save).
 | [`--extract <name> <to>`](getting-started.md#moving-one-declaration-to-its-own-file---extract) | Moves one top-level declaration to a new file with the imports it uses, and fixes the file it was in, the files that use it and the barrels that export it | It never guesses which declaration you mean: with several files that declare the name it exits 1 and lists them. It refuses, before it writes anything, what would not compile as far as the text shows, such as a private name it shares with its file. It reads no types, so run `dart analyze` after it |
 | [`--deps <file>`](import-graph.md#one-file---deps) | What the file imports, what imports it, the tests that reach it, its cycle. `--depth=all` goes to the end | It reads the resolved graph, so relative imports, workspace members and `part`s count. It cannot see a file loaded by reflection or by code generation |
 | [`--why <from> <to>`](import-graph.md#how-one-file-reaches-another---why) | The shortest chain of imports from a file to another file or to a folder, with the line of each step | It walks the same graph as `--deps`, and exits 0 when there is no chain. Only one chain: cut it, then ask again |
+| [`--context <file>`](import-graph.md#what-to-read-before-editing-a-file---context) | The files worth reading before editing the file, in order, each with its size and the reason: its imports, its importers, the tests that reach it, then the files that changed with it in git history. `--budget=<bytes>` marks as `cut` what does not fit | The import tiers read the graph `--deps` reads. The order is a simple ranking, not a proof that a file matters. `changed with it` is a habit of the history, with its count beside it: it needs a clone that is not shallow |
 | [`--affected <path>...`](import-graph.md#the-tests-a-change-reaches---affected) | The tests that reach the changed files, each with the reason. `--since=<git-ref>` reads the changed files from git, `--format=paths` prints one test a line | It walks the same graph as `--deps`. A file that is not Dart, such as `pubspec.yaml`, selects every test of its package. It cannot see a test that reaches a file by reflection or by code generation |
 | [`--where <uri-or-path>`](getting-started.md#finding-a-file-and-the-import-that-reaches-it) | The file a `package:` URI names, or a path's `package:` URI. With `--from <file>`, the import line that file needs, in the form the project writes | Always. It resolves URIs the way `--move` rewrites them, workspace members included |
 | [`--find <name>...`](getting-started.md#finding-where-a-name-is-declared---find) | Where each public top-level name is declared, in the project, `dart:` or a dependency, with its kind and line, the public URI to import, and with `--from <file>` the import line that file needs | It reads the text, not the types: it finds where `User` is declared, never which `User` a line of code means, and all of them when several files declare one. A part's names are its library's. It does not read members of a class. Dependencies need `dart pub get`, and only their public libraries are read, never `src/` |

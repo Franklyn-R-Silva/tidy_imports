@@ -3443,6 +3443,8 @@ ignored_files:
         check,
         report,
         deps,
+        context,
+        badBudget,
         where,
         map,
         affected,
@@ -3474,6 +3476,8 @@ ignored_files:
           'paths': ['lib/z.dart'],
           'depth': 2,
         }),
+        call(18, 'context', {'path': 'lib/z.dart', 'budget': 1}),
+        call(19, 'context', {'path': 'lib/z.dart', 'budget': '1'}),
         call(6, 'where', {'query': 'package:demo/z.dart'}),
         call(11, 'project_map', {}),
         // Plain paths are "paths", as in file_deps; "files" are patterns.
@@ -3522,6 +3526,7 @@ ignored_files:
         'import_report',
         'file_deps',
         'why',
+        'context',
         'where',
         'find_name',
         'uses',
@@ -3571,6 +3576,11 @@ ignored_files:
       expect((deps['result'] as Map)['isError'], false);
       expect((document(deps)['deps'] as List).single['tests'],
           ['test/z_test.dart']);
+      expect(
+          ((document(context)['context'] as Map)['files'] as List)
+              .map((file) => (file['path'], file['cut'])),
+          [('lib/main.dart', true), ('test/z_test.dart', true)]);
+      expect((badBudget['result'] as Map)['isError'], true);
       expect((document(where)['where'] as Map)['path'], 'lib/z.dart');
       expect(document(map)['map'], startsWith('<!-- tidy_imports:map -->'));
       expect(document(map)['map'], contains('Packages: `demo` at `.`'));
@@ -6990,6 +7000,283 @@ Badge? a;
       expect(result.exitCode, 1);
       expect(result.stderr,
           startsWith('Error: --extract takes a name and the new file'));
+    });
+  });
+
+  group('--context (#311, #401)', () {
+    File write(String path, String content) => File('${temp.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    Map<String, Object?> context(List<String> args) {
+      final result = run(['--context', ...args, '--format=json']);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      return (jsonDecode(result.stdout as String) as Map)['context']
+          as Map<String, Object?>;
+    }
+
+    /// Each file listed, with its reason.
+    Map<Object?, Object?> reasons(Map<String, Object?> context) => {
+          for (final file in context['files'] as List)
+            file['path']: file['reason'],
+        };
+
+    test('lists the import tiers in order, and cuts what does not fit', () {
+      write('lib/cart/cart.dart', "import '../core/money.dart';\n");
+      write('lib/core/money.dart',
+          "import 'big.dart';\nimport 'money.g.dart';\n");
+      write('lib/core/money.g.dart',
+          '// GENERATED CODE - DO NOT MODIFY BY HAND\n');
+      write('lib/core/big.dart', '// ${'x' * 200}\n');
+      write('lib/core/zero.dart', "import 'money.dart';\n");
+      write('lib/app.dart', "import 'cart/cart.dart';\n");
+      write('test/money_test.dart', "import 'package:demo/core/money.dart';\n");
+
+      final result = run(['--context', 'lib/core/money.dart', '--budget=80']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, startsWith('''
+lib/core/money.dart → 5 files, 75 of 80 bytes, 2 cut
+  lib/core/big.dart     204  imports, cut: 80 bytes left
+  lib/core/zero.dart     21  imported by
+  lib/cart/cart.dart     29  imported by
+  test/money_test.dart   39  test, cut: 30 bytes left
+  lib/app.dart           25  imported by, 2 steps away
+'''));
+
+      final all = context(['package:demo/core/money.dart']);
+      expect(all['budget'], isNull);
+      expect((all['files'] as List).map((file) => file['cut']),
+          everyElement(false));
+      expect((all['files'] as List).last, {
+        'path': 'lib/app.dart',
+        'size': 25,
+        'reason': 'imported by',
+        'depth': 2,
+        'together': null,
+        'commits': null,
+        'binary': false,
+        'cut': false,
+      });
+    });
+
+    test('refuses a file it does not know and a bad budget', () {
+      libFile('a.dart').writeAsStringSync('');
+      final unknown = run(['--context', 'lib/b.dart']);
+      expect(unknown.exitCode, 1);
+      expect(unknown.stderr,
+          startsWith('Error: lib/b.dart is not a Dart file in the import'));
+      for (final budget in ['0', 'x']) {
+        final result = run(['--context', 'lib/a.dart', '--budget=$budget']);
+        expect(result.exitCode, 1);
+        expect(result.stderr, startsWith('Error: --budget expects a whole'));
+      }
+    });
+
+    group('changed with it', () {
+      final hasGit = () {
+        try {
+          return Process.runSync('git', ['--version']).exitCode == 0;
+        } on ProcessException {
+          return false;
+        }
+      }();
+      final skip = hasGit ? false : 'git is not on PATH';
+
+      void git(List<String> args, {String? at}) {
+        final result = Process.runSync(
+          'git',
+          [
+            '-c',
+            'user.name=test',
+            '-c',
+            'user.email=test@example.com',
+            '-c',
+            'commit.gpgsign=false',
+            ...args,
+          ],
+          workingDirectory: at ?? temp.path,
+        );
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+      }
+
+      void commit() {
+        git(['add', '-A']);
+        git(['commit', '-q', '--no-verify', '-m', 'change']);
+      }
+
+      test('no repository: an empty tier, the line that says why, exit 0', () {
+        libFile('a.dart').writeAsStringSync('');
+
+        final result = run(['--context', 'lib/a.dart']);
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(result.stderr, isEmpty);
+        final lines = (result.stdout as String).trim().split('\n');
+        expect(lines, hasLength(2));
+        expect(lines.last,
+            startsWith('  changed with it: none, git gave no history: '));
+      }, skip: skip);
+
+      test('lists what the history shows, once, and what it skipped', () {
+        git(['init', '-q']);
+        // 4 commits count: the .arb is in 3, the file it imports in 3, the
+        // golden, the deleted file and what tools write in 2, the README in 1.
+        // apps/x is a package the graph does not read.
+        write('apps/x/pubspec.yaml', 'name: x\n');
+        write('lib/a.dart', "import 'b.dart';\n// 1\n");
+        write('lib/b.dart', '// 1\n');
+        write('lib/l10n/app_en.arb', '{}');
+        write('README.md', 'demo\n');
+        commit();
+        write('lib/a.dart', "import 'b.dart';\n// 2\n");
+        write('lib/b.dart', '// 2\n');
+        write('lib/l10n/app_en.arb', '{"a": "a"}');
+        File('${temp.path}/test/a.png')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([137, 0, 1]);
+        write('lib/gone.txt', '1');
+        write('pubspec.lock', '# 1\n');
+        write('windows/flutter/generated_plugins.cmake', '# 1\n');
+        write('apps/x/lib/m.dart', '// 1\n');
+        write('apps/x/lib/m.g.dart',
+            '// GENERATED CODE - DO NOT MODIFY BY HAND\n// 1\n');
+        commit();
+        write('lib/a.dart', "import 'b.dart';\n// 3\n");
+        write('lib/b.dart', '// 3\n');
+        write('lib/l10n/app_en.arb', '{"a": "b"}');
+        File('${temp.path}/test/a.png').writeAsBytesSync([137, 0, 2]);
+        write('lib/gone.txt', '2');
+        write('pubspec.lock', '# 2\n');
+        write('windows/flutter/generated_plugins.cmake', '# 2\n');
+        write('apps/x/lib/m.dart', '// 2\n');
+        write('apps/x/lib/m.g.dart',
+            '// GENERATED CODE - DO NOT MODIFY BY HAND\n// 2\n');
+        commit();
+        write('lib/a.dart', "import 'b.dart';\n// 4\n");
+        File('${temp.path}/lib/gone.txt').deleteSync();
+        git(['rm', '-q', '--cached', 'lib/gone.txt']);
+        commit();
+        // A format run of 60 files.
+        write('lib/a.dart', "import 'b.dart';\n// 5\n");
+        write('README.md', 'demo 2\n');
+        for (var i = 0; i < 58; i++) {
+          write('docs/$i.md', '$i\n');
+        }
+        commit();
+
+        final found = context(['lib/a.dart', '--budget=6']);
+
+        expect(reasons(found), {
+          'lib/b.dart': 'imports',
+          'lib/l10n/app_en.arb': 'changed with it',
+          'apps/x/lib/m.dart': 'changed with it',
+          'test/a.png': 'changed with it',
+        });
+        final [_, arb, _, png] = found['files'] as List;
+        expect((arb['together'], arb['commits'], arb['cut']), (3, 4, true));
+        expect((png['together'], png['binary'], png['cut']), (2, true, false));
+        expect(found['used'], 5, reason: 'the binary file is not counted');
+        expect(found['history'], {'commits': 4, 'skipped': 1, 'note': null});
+
+        final text = run(['--context', 'lib/a.dart']).stdout;
+        expect(text, contains('changed with it in 3 of 4 commits\n'));
+        expect(text, contains('changed with it in 2 of 4 commits, binary\n'));
+        expect(text, contains('skipped 1 commit of more than 50 files\n'));
+
+        // The same history, cut where a CI checkout cuts it.
+        final clone = Directory.systemTemp.createTempSync('tidy_imports_cli_');
+        addTearDown(() => clone.deleteSync(recursive: true));
+        git([
+          'clone',
+          '-q',
+          '--depth=1',
+          Uri.directory(temp.path).toString(),
+          clone.path,
+        ]);
+        final shallow = Process.runSync(Platform.resolvedExecutable,
+            ['run', cli, '--context', 'lib/a.dart'],
+            workingDirectory: clone.path, stdoutEncoding: utf8);
+        expect(shallow.exitCode, 0, reason: '${shallow.stderr}');
+        expect(shallow.stdout, contains('imports'));
+        expect(shallow.stdout,
+            contains('changed with it: none, this is a shallow clone'));
+        expect(shallow.stdout, isNot(contains('.arb')));
+      }, skip: skip);
+
+      test('a file in a folder that is a link now is not read', () {
+        final outside =
+            Directory.systemTemp.createTempSync('tidy_imports_cli_');
+        addTearDown(() => outside.deleteSync(recursive: true));
+        File('${outside.path}/x.txt').writeAsStringSync('outside');
+        git(['init', '-q']);
+        for (var i = 0; i < 2; i++) {
+          write('lib/a.dart', '// $i\n');
+          write('assets/x.txt', '$i');
+          write('.github/ci.yml', '# $i\n');
+          commit();
+        }
+        Directory('${temp.path}/assets').deleteSync(recursive: true);
+        try {
+          Link('${temp.path}/assets').createSync(outside.path);
+        } on FileSystemException {
+          markTestSkipped('this platform does not allow creating a link here');
+          return;
+        }
+
+        expect(reasons(context(['lib/a.dart'])),
+            {'.github/ci.yml': 'changed with it'});
+      }, skip: skip);
+
+      test('a move starts the history again, and the line says so', () {
+        git(['init', '-q']);
+        for (var i = 0; i < 2; i++) {
+          write('lib/a.dart', '// $i\n');
+          write('lib/a.arb', '$i');
+          commit();
+        }
+        git(['mv', 'lib/a.dart', 'lib/b.dart']);
+        expect(
+            run(['--context', 'lib/b.dart']).stdout,
+            contains(
+                'none, no commit touches the file under this name (a move'));
+        commit();
+        expect(run(['--context', 'lib/b.dart']).stdout,
+            contains('30% of the 1 that count under this name\n'));
+      }, skip: skip);
+
+      test('a project below the top of the repository, whatever git is set to',
+          () {
+        final app = Directory('${temp.path}/app')..createSync();
+        git(['init', '-q']);
+        git(['config', 'diff.relative', 'true']);
+        git(['config', 'log.follow', 'true']);
+        git(['config', 'log.showRoot', 'false']);
+        write('app/pubspec.yaml', 'name: app\n');
+        for (var i = 0; i < 2; i++) {
+          write('app/lib/a.dart', '// $i\n');
+          write('app/assets/ação.json', '$i');
+          write('CHANGELOG.md', '$i');
+          commit();
+        }
+
+        final result = Process.runSync(Platform.resolvedExecutable,
+            ['run', cli, '--context', 'lib/a.dart', '--format=json'],
+            workingDirectory: app.path, stdoutEncoding: utf8);
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        final found = (jsonDecode(result.stdout as String) as Map)['context'];
+        expect(reasons((found as Map).cast()),
+            {'assets/ação.json': 'changed with it'});
+
+        write('app/lib/new.dart', '');
+        final fresh = Process.runSync(Platform.resolvedExecutable,
+            ['run', cli, '--context', 'lib/new.dart'],
+            workingDirectory: app.path, stdoutEncoding: utf8);
+        expect(fresh.exitCode, 0, reason: '${fresh.stderr}');
+        expect(
+            fresh.stdout, contains('none, no commit touches the file under'));
+      }, skip: skip);
     });
   });
 
