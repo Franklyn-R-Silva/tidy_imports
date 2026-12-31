@@ -139,7 +139,10 @@
 * [How right the graph is](https://github.com/Franklyn-R-Silva/tidy_imports/blob/main/docs/architecture.md#accuracy),
   measured on four public projects with the new `tool/accuracy_bench.dart`
   (#400): every import of a file that exists is linked to it, and `--affected`
-  lists 81% to 100% of the tests that past commits changed with the code
+  lists 81% to 100% of the tests that past commits changed with the code. Five
+  tasks of an agent, with and without the MCP server and its `AGENTS.md` block,
+  were all answered right: with them, finding tests and importers cost less, and
+  finding a declaration, moving a file and checking if one can go cost more
 
 ## 3.1.0 (2026-12-10)
 

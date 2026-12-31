@@ -56,16 +56,24 @@ const _projects = [
 /// **Part 3, an agent with and without the server**, is run by hand before a
 /// release, since it calls a model and costs usage:
 ///
-/// 1. Check riverpod out at its commit above, in a fresh clone for each run,
-///    and run `dart pub get` there, with Flutter's master channel, as its CI
-///    does: the stable one may not resolve. Pick the files and the name of the
-///    tasks:
-///    1. Which tests should run after changing `<file>`?
-///    2. Which files import `<file>`, directly or not?
-///    3. Where is `<Name>` declared, and which import line does
-///       `<other file>` need for it?
-///    4. Move `<file>` to `<folder>` and fix every import.
-///    5. Can `<file>` be deleted without breaking the build?
+/// 1. Check riverpod out at its commit above and run `flutter pub get` there,
+///    with Flutter's master channel, as its CI does. Give each run its own copy.
+///    The tasks, where `<core>` is `packages/riverpod_devtool_core/lib/src`:
+///    1. Which tests should run after changing
+///       `<core>/search/fuzzy_match.dart`?
+///    2. Which files import `packages/riverpod_lint/lib/src/imports.dart`,
+///       directly or not?
+///    3. Where is `InspectorSettings` declared, and which import line does
+///       `packages/riverpod_devtool/lib/src/tree_list.dart` need for it?
+///    4. Move `<core>/frames.dart` to `<core>/inspection/` and fix every
+///       import.
+///    5. Can `examples/marvel/lib/src/result.dart` be deleted, with its
+///       generated part, without breaking the build?
+///
+///    In tasks 1 and 2, ask for every file that reaches it through imports or
+///    exports (and parts, in task 2), directly or not: that is what is checked.
+///    Except in task 4, ask for the answer after a line `ANSWER:`, to compare
+///    it.
 /// 2. Write two MCP configs, with the server and without it. With it, also run
 ///    the binary with `--setup-agent --apply`, for the `AGENTS.md` block, and
 ///    replace each `dart run tidy_imports` of the block with `<binary>`:
@@ -78,19 +86,30 @@ const _projects = [
 ///    ```
 /// 3. Run each task three times with each config, always the same model.
 ///    `--setting-sources project` leaves your own settings and hooks out, and
-///    `--allowedTools` allows what the task needs.
+///    `SHELL=/bin/bash` the aliases of your shell. Allow the same tools on both
+///    sides, all of Bash in a sandbox: a list of commands denies the scripts the
+///    side without the server writes, and each denial costs it a turn. In
+///    `<sandbox>`, `sandbox.enabled` is true and `allowUnsandboxedCommands`
+///    false; `filesystem` has in `allowWrite` `/tmp` and the folders `dart`
+///    writes to (`~/.dartServer`, `~/.dart-tool`, `~/.config/dart` and
+///    `~/.pub-cache`), and in `denyRead` the right answers and earlier runs.
 ///
 ///    ```sh
-///    claude -p "<task>" --model <model> --setting-sources project \
-///      --strict-mcp-config --mcp-config <config> --allowedTools <tools> \
+///    SHELL=/bin/bash claude -p "<task>" --model <model> \
+///      --setting-sources project --settings <sandbox> \
+///      --strict-mcp-config --mcp-config <config> \
+///      --allowedTools Read,Grep,Glob,Edit,Write,Bash,mcp__tidy_imports \
 ///      --output-format stream-json --verbose > run.jsonl
 ///    ```
 /// 4. From `run.jsonl`, count the `tool_use` blocks of the `assistant`
-///    messages, and take `usage` and `duration_ms` from the last line,
-///    `result`. Input tokens are `input_tokens` and both `cache_*` counts.
-/// 5. Check the answer: tasks 1, 2 and 5 against `--deps --depth=all`, whose
-///    edges Part 1 checks; task 3 against the declaration and `dart analyze`;
-///    task 4 by `dart analyze` with no error that was not there before.
+///    messages, and take `modelUsage`, `total_cost_usd` and `duration_ms` from
+///    the last line, `result`. Input tokens are the ones read, and both cache
+///    counts.
+/// 5. Check the answer: tasks 1 and 2 against a second walk of the imports,
+///    one that does not use tidy_imports; task 3 against the declaration and the
+///    library that exports it; task 4 by the file at its new path and
+///    `dart analyze` with no error that was not there before; task 5 is "yes"
+///    when nothing imports the file and `dart analyze` passes without it.
 /// 6. Report the median of the three runs, the right answers out of three, the
 ///    model, `claude --version` and the date in `docs/architecture.md`.
 Future<void> main(List<String> args) async {
