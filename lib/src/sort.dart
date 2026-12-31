@@ -433,7 +433,8 @@ ImportSortData sortImports(
   final seen = <String, _Directive>{};
   // What each kept directive already carries above its pragmas: its own pieces
   // and those merged in. Re-cut, two carried notes would read as one (#88).
-  final carried = <_Directive, Set<String>>{};
+  // With how many of its own last lines the merged ones go above.
+  final carried = <_Directive, (Set<String>, int)>{};
   var duplicatesRemoved = 0;
 
   // A directive on the line a `/* */` closes on is one all the same: it gets
@@ -641,12 +642,18 @@ ImportSortData sortImports(
           if (!identical(kept, directive)) {
             duplicatesRemoved++;
             // Its annotations and notes go onto the kept copy, above that
-            // one's pragmas: each one once, however many copies carry it.
-            var at = kept.pragmaStart;
-            final have = carried[kept] ??= {
-              for (final unit in _headUnits(kept.leading.sublist(0, at)))
-                unit.join('\n'),
-            };
+            // one's pragmas, and with attach_comments off above its one-line
+            // `/* */` notes too: each one once, however many copies carry it.
+            final (have, tail) = carried[kept] ??= (
+              {
+                for (final unit
+                    in _headUnits(kept.leading.sublist(0, kept.pragmaStart)))
+                  unit.join('\n'),
+              },
+              kept.leading.length -
+                  (attachComments ? kept.pragmaStart : kept.blockNoteStart),
+            );
+            var at = kept.leading.length - tail;
             for (final unit in _headUnits(
                 directive.leading.sublist(0, directive.pragmaStart))) {
               if (!have.add(unit.join('\n'))) continue;
@@ -1636,6 +1643,12 @@ final _opensLibrary = RegExp(r'^library\b');
 bool _isAttachedComment(String line) =>
     line.trim().isNotEmpty && !_isFileComment(line);
 
+/// Whether [line] is a `/* */` note and nothing else.
+bool _isBlockNote(String line) =>
+    line.trimLeft().startsWith('/*') &&
+    _isAttachedComment(line) &&
+    _leadingCode(line).isEmpty;
+
 /// Whether [line] opens a comment that belongs to the file or to a
 /// declaration, never to a directive: a doc comment, which documents the
 /// declaration below it, and `// ignore_for_file:`, which applies to the whole
@@ -2439,6 +2452,19 @@ class _Directive {
   int get pragmaStart {
     var cut = leading.length;
     while (cut > 0 && _isIgnorePragma(leading[cut - 1])) {
+      cut--;
+    }
+    return cut;
+  }
+
+  /// Where the one-line `/* */` notes right above the directive start in
+  /// [leading], with the `// ignore:` lines among them. With attach_comments
+  /// off, such a note is the directive's only when nothing else parts the two,
+  /// so what a dropped copy carries goes above them (#428).
+  int get blockNoteStart {
+    var cut = leading.length;
+    while (cut > 0 &&
+        (_isIgnorePragma(leading[cut - 1]) || _isBlockNote(leading[cut - 1]))) {
       cut--;
     }
     return cut;

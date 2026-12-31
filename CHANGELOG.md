@@ -118,6 +118,10 @@
 
 ### Fixes
 
+* Without `--attach-comments`, `--remove-duplicates` settles in one run when
+  the kept copy has a one-line `/* */` in front of it and the dropped one an
+  annotation: the annotation is written above the comment, not between it and
+  the import (#428)
 * A cut list says how many it left out and where the rest is, so an agent
   does not take the first items for the whole answer (#404): `--report`'s
   strongest coupling past 5 pairs (`--format=json` lists them all), `--map`'s
