@@ -3727,6 +3727,80 @@ export 'a.dart';
       expect(twice(const LineSplitter().convert(file)).updated, isFalse);
     });
 
+    // A dropped copy's annotation went between the kept one's `/* c */` and
+    // its import, and the next run moved the comment below the block (#428).
+    for (final ignore in [false, true]) {
+      for (final (flat, attachComments) in [
+        (false, false),
+        (true, false),
+        (false, true),
+      ]) {
+        test(
+            'an annotation is merged above a one-line /* */ '
+            '(ignore: $ignore, flat: $flat, attach: $attachComments)', () {
+          final pragma = [if (ignore) '// ignore: unused_import'];
+          final result = twice(
+            [
+              "import 'package:a/a.dart';",
+              ...pragma,
+              "/* c */ import 'package:http/http.dart';",
+              "@Deprecated('x')",
+              ...pragma,
+              "import 'package:http/http.dart';",
+              '',
+              'void main() {}',
+            ],
+            flat: flat,
+            attachComments: attachComments,
+            removeDuplicates: true,
+          );
+
+          // With attach_comments the note is the directive's from further up
+          // too, and keeps its place.
+          expect(
+            result.sortedFile,
+            [
+              if (!flat) '// Package imports:',
+              "import 'package:a/a.dart';",
+              if (attachComments) '/* c */',
+              "@Deprecated('x')",
+              if (!attachComments) '/* c */',
+              ...pragma,
+              "import 'package:http/http.dart';",
+              '',
+              'void main() {}',
+              '',
+            ].join('\n'),
+          );
+        });
+      }
+    }
+
+    test('three copies merge what they carry in source order (#428)', () {
+      final result = twice([
+        "import 'package:a/a.dart';",
+        "/* a */ import 'package:http/http.dart';",
+        '@A()',
+        "/* b */ import 'package:http/http.dart';",
+        '@B()',
+        "/* c */ import 'package:http/http.dart';",
+      ], flat: true, removeDuplicates: true);
+
+      expect(
+        result.sortedFile,
+        [
+          "import 'package:a/a.dart';",
+          '@A()',
+          '/* b */',
+          '@B()',
+          '/* c */',
+          '/* a */',
+          "import 'package:http/http.dart';",
+          '',
+        ].join('\n'),
+      );
+    });
+
     // #41, #49 and #66 were all found by an ad-hoc fuzzer outside the
     // repository; this keeps one in it, with a fixed seed (#73).
     test('a second sort changes nothing, over generated inputs', () {
@@ -3751,7 +3825,8 @@ export 'a.dart';
           '../e.dart',
         ]);
         // Indented, or behind a comment, it is a directive all the same (#148).
-        final indent = chance(10) ? pick(const ['  ', '\t', '/* c */ ']) : '';
+        final indent =
+            chance(20) ? pick(const ['  ', '\t', '/* c */ ', '/* c */ ']) : '';
         final open = "$indent${export ? 'export' : 'import'} '$uri'";
         // `as` is for imports only.
         return switch (random.nextInt(export ? 5 : 6)) {
@@ -3768,7 +3843,12 @@ export 'a.dart';
         final written = <List<String>>[];
         List<String> newOrCopy() {
           // Now and then an exact copy of a directive written above.
-          if (written.isNotEmpty && chance(15)) return pick(written);
+          if (written.isNotEmpty && chance(25)) {
+            final copy = pick(written);
+            // With or without the `/* c */` in front, still a copy (#428).
+            if (!chance(30)) return copy;
+            return [copy.first.replaceFirst('/* c */ ', ''), ...copy.skip(1)];
+          }
           written.add(directive());
           return written.last;
         }
