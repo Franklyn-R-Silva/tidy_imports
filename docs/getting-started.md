@@ -431,10 +431,16 @@ dart run tidy_imports --find Client --from lib/features/home/home_page.dart
   the file to import, with the line in the part. A part that no library
   parts yet gets no import line: importing a part does not compile.
 - Each project file that `export`s the declaring file is listed as
-  `exported by`, when its `show` and `hide` let the name through. The import
-  line names the declaring file, which always compiles and never adds a
-  cycle; to import through the barrel instead, ask
-  `--where <barrel> --from <file>`.
+  `exported by`, when its `show` and `hide` let the name through. Inside
+  one package, its `test/` and `bin/` included, the import line names the
+  declaring file, which always compiles and never adds a cycle; to import
+  through the barrel instead, ask `--where <barrel> --from <file>`.
+- A file under the `lib/src/` of another package of the project is private to
+  that package, so the line names a public library that exports the name,
+  through any chain of exports: the one named like the package
+  (`package:core/core.dart`), else the one with the shortest path. When no
+  public library exports it, there is no import line, and it says so. A name
+  declared outside `src/` is imported from its own file.
 - The import line is the one `--where --from` gives, in the same form:
   `--relative-imports`, `--package-imports`, the config of the package the
   `--from` file is in, or else what the project writes. A part cannot hold
@@ -510,11 +516,13 @@ dart run tidy_imports --add-missing lib/features/home/home_page.dart
 - The import is the one `--find --from` gives, in the same form:
   `--relative-imports`, `--package-imports`, the config, or else what the
   project writes. It names the declaring file, a part's library for a name in
-  a `part`.
+  a `part`, or, for a file under the `lib/src/` of another package of the
+  project, the public library that exports the name.
 - Not added either: a name the file declares itself, or whose file it imports
   already behind a `show`, a `hide` or a prefix; a name written with a prefix
   (`p.Name`); a name in a `part`, which cannot hold imports; a name in a
-  generated file; a name declared only in a part that no library parts.
+  generated file; a name declared only in a part that no library parts; a name
+  under the `lib/src/` of another package that no public library of it exports.
 - `--dry-run` and `--diff` show the change and write nothing, and
   `--exit-if-changed` fails when an import is missing. With `--format=json`,
   [the JSON document](ci.md#json-for-scripts-and-agents) of the sort has

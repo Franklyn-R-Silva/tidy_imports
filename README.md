@@ -340,7 +340,7 @@ a warning naming the key — never silence — and `--strict-config` makes it fa
 | `--attach-comments` | A note above an import moves with it |
 | `--remove-duplicates` | Drop an import written twice |
 | `--remove-unused` | Run `dart fix --code=unused_import` first |
-| `--add-missing` | Import the project file that declares each name `dart analyze` reports as undefined, when exactly one does |
+| `--add-missing` | Import the project file that declares each name `dart analyze` reports as undefined, when exactly one does, or the public library that exports it from another package's `lib/src/` |
 | `--sort-pubspec` | Sort the dependency sections of `pubspec.yaml`, and of each package whose files the run covers |
 | `-e`, `--emojis` · `--no-comments` · `--no-blank-lines` | Shape the labels and spacing |
 | `--no-separate-relative-imports` | Drop the blank line `dart format` 3.13+ writes (on by default) |

@@ -5309,7 +5309,7 @@ User  typedef  lib/legacy/user.dart:1
           'package': 'shop_core',
           'member': 'packages/core',
           'exportedBy': [],
-          'directive': "import 'package:shop_core/src/cart.dart';",
+          'directive': null,
           'source': 'project',
         },
         {
@@ -5326,6 +5326,73 @@ User  typedef  lib/legacy/user.dart:1
           'source': 'project',
         },
       ]);
+    });
+
+    group('from another package (#432)', () {
+      String? importOf(String name, String from) {
+        final result = run(['--find', name, '--from', from, '--format=json']);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        final json = jsonDecode(result.stdout as String) as Map;
+        return ((json['find'] as List).single as Map)['directive'] as String?;
+      }
+
+      test('names a public library, down a chain of exports', () {
+        write('packages/core/lib/src/all.dart', "export 'cart.dart';\n");
+        write('packages/core/lib/a.dart', "export 'src/cart.dart';\n");
+        write('packages/core/lib/ui/src/z.dart',
+            "export '../../src/cart.dart';\n");
+        expect(importOf('Cart', 'lib/core/user.dart'),
+            "import 'package:shop_core/a.dart';");
+
+        write('packages/core/lib/shop_core.dart', "export 'src/all.dart';\n");
+        expect(importOf('Cart', 'lib/core/user.dart'),
+            "import 'package:shop_core/shop_core.dart';");
+      });
+
+      test('names the declaring file inside the package, or outside src/', () {
+        write('packages/core/lib/shop_core.dart',
+            "export 'src/cart.dart';\nexport 'open.dart';\n");
+        write('packages/core/lib/open.dart', 'class Open {}\n');
+
+        expect(importOf('Cart', 'packages/core/lib/src/b.dart'),
+            "import 'cart.dart';");
+        expect(importOf('Cart', 'packages/core/test/cart_test.dart'),
+            "import 'package:shop_core/src/cart.dart';");
+        expect(importOf('Open', 'lib/core/user.dart'),
+            "import 'package:shop_core/open.dart';");
+      });
+
+      test('gives no import when no public library lets the name through', () {
+        write('packages/core/lib/shop_core.dart',
+            "export 'src/cart.dart' hide Cart;\n");
+        write('packages/core/lib/other.dart',
+            "export 'src/cart.dart' show Other;\n");
+
+        final result = run(['--find', 'Cart', '--from', 'lib/core/user.dart']);
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(result.stdout, '''
+Cart  class  packages/core/lib/src/cart.dart:2
+  package:shop_core/src/cart.dart
+  no import reaches it: no public library of shop_core exports Cart
+''');
+      });
+
+      test('a library that declares the name itself does not pass it on', () {
+        write('packages/core/lib/shop_core.dart',
+            "export 'src/cart.dart';\n\nclass Cart {}\n");
+
+        final json = jsonDecode(run([
+          '--find',
+          'Cart',
+          '--from',
+          'lib/core/user.dart',
+          '--format=json',
+        ]).stdout as String) as Map;
+
+        expect((json['find'] as List).map((e) => (e as Map)['directive']),
+            ["import 'package:shop_core/shop_core.dart';", null]);
+      });
     });
 
     test('a name declared nowhere is one line, and exit 1', () {
@@ -8988,6 +9055,65 @@ void run() => print([Foo(), stdin]);
       expect(document['added'], isEmpty);
       expect((document['notAdded'] as List).single['reason'],
           'no import reaches lib/a.dart: it is a part that no library parts');
+    });
+
+    group('from another package (#432)', () {
+      void core(String path, String content) =>
+          File('${temp.path}/packages/core/$path')
+            ..createSync(recursive: true)
+            ..writeAsStringSync(content);
+      setUp(() {
+        core('pubspec.yaml', 'name: core\n');
+        core('lib/src/a.dart', 'class Foo {}\n');
+      });
+
+      test('imports the public library that exports the name', () {
+        core('lib/src/all.dart', "export 'a.dart';\n");
+        core('lib/core.dart', "export 'src/all.dart';\n");
+        final file = libFile('b.dart')..writeAsStringSync(uses);
+        analyzerSays(['Foo']);
+
+        final result = addMissing(['--format=json']);
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(file.readAsStringSync(),
+            contains("import 'package:core/core.dart';\n"));
+        final document = jsonDecode(result.stdout as String) as Map;
+        expect((document['added'] as List).single['target'],
+            'packages/core/lib/core.dart');
+      });
+
+      for (final (what, barrel, source, reason) in [
+        (
+          'no public library exports the name',
+          "export 'src/a.dart' hide Foo;\n",
+          uses,
+          'no public library of core exports Foo: '
+              'packages/core/lib/src/a.dart is private to that package',
+        ),
+        (
+          'the file imports that library already',
+          "export 'src/a.dart';\n",
+          "import 'package:core/core.dart' as c;\n\nfinal foo = Foo();\n",
+          'it imports packages/core/lib/core.dart already: a show, a hide or '
+              'a prefix keeps Foo out',
+        ),
+      ]) {
+        test('adds nothing when $what', () {
+          core('lib/core.dart', barrel);
+          libFile('b.dart').writeAsStringSync(source);
+          analyzerSays(['Foo']);
+
+          final result = addMissing(['--format=json']);
+
+          expect(result.exitCode, 0, reason: '${result.stderr}');
+          final document = jsonDecode(result.stdout as String) as Map;
+          expect(document['added'], isEmpty);
+          final notAdded = (document['notAdded'] as List).single as Map;
+          expect(notAdded['reason'], reason);
+          expect(notAdded['candidates'], ['packages/core/lib/src/a.dart']);
+        });
+      }
     });
 
     test('lists a name several files or none declare, and adds nothing', () {
