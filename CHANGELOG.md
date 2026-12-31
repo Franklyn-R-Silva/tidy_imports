@@ -172,6 +172,9 @@
   the new `--report --format=json --short`; without `--short` that document
   does not change. The server's `instructions` now ask for a file by its path
   before deleting it
+* `--add-missing` works on Dart 3.0 to 3.3, where `dart analyze` prints a line
+  before its JSON, or no JSON when there is nothing to report; it failed there
+  with "gave no report" (#451)
 
 ### Docs
 

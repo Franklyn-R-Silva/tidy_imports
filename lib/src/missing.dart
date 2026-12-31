@@ -38,12 +38,17 @@ const undefinedNameCodes = {
 /// left out: the prefix is imported already. So is one in a file [lines]
 /// cannot read, or past its end.
 ///
-/// Throws a [FormatException] when [output] is not that document.
+/// `No issues found!`, which Dart 3.0 to 3.3 print in place of the document,
+/// is no names (#451). Throws a [FormatException] when [output] is neither.
 List<UndefinedName> undefinedNames(
   String output,
   List<String>? Function(String file) lines,
 ) {
-  final document = jsonDecode(output);
+  if (output.trimRight().endsWith('\nNo issues found!')) return [];
+  // Dart 3.0 to 3.3 print `Analyzing <names>...` on a line before the JSON, and
+  // a name can have a `{`: the JSON starts at the first one that opens a line.
+  final start = output.startsWith('{') ? 0 : output.indexOf('\n{') + 1;
+  final document = jsonDecode(output.substring(start));
   final diagnostics = document is Map ? document['diagnostics'] : null;
   if (diagnostics is! List) {
     throw const FormatException('no "diagnostics" list');
