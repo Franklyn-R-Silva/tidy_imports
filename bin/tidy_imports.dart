@@ -7853,6 +7853,17 @@ final _tools = <String, _Tool>{
   ),
 };
 
+/// The `root` every tool takes (#434): `tools/list` adds it to each schema,
+/// and [_callTool] reads it.
+const _rootSchema = <String, Object>{
+  'type': 'string',
+  'description': 'The project folder to work on, the one with its '
+      'pubspec.yaml, absolute or from the folder the server started in, which '
+      'is the default. It may be inside that folder (a package of a monorepo '
+      'with no pubspec.yaml at its root) or in a git worktree of its '
+      'repository. Every other path is from it.',
+};
+
 /// The `dry_run` of the tools that write more than a sort.
 const _dryRunSchema = <String, Object>{
   'type': 'boolean',
@@ -8037,7 +8048,7 @@ Future<void> _mcp() async {
                   'description': tool.description,
                   'inputSchema': {
                     'type': 'object',
-                    'properties': tool.properties,
+                    'properties': {...tool.properties, 'root': _rootSchema},
                     'required': tool.required,
                     'additionalProperties': false,
                   },
@@ -8116,7 +8127,7 @@ Future<Map<String, Object>> _readResource(Map<Object?, Object?> params) async {
     throw _ResourceError(-32002, 'Unknown resource: $uri.');
   }
   final result = await _callTool({'name': 'project_map'});
-  final text = (result['content'] as List<Map<String, String>>).single['text']!;
+  final text = (result['content'] as List<Map<String, String>>).first['text']!;
   Object? document;
   try {
     document = jsonDecode(text);
@@ -8139,12 +8150,13 @@ Future<Map<String, Object>> _readResource(Map<Object?, Object?> params) async {
       });
 }
 
-/// The document `--format=json --find [names]` prints, with `--from=[from]`
-/// when given, made in this process (#313): the same preparation as [main]'s
-/// ([_readPubspec], [_readConfig], [_fromConfig]) and the same [_find]. What
-/// would end a run is in the document's `errors`, and the run's own state, the
-/// document it was writing, is put back as it was.
+/// The document `--format=json --find [names]` prints in [currentPath], with
+/// `--from=[from]` when given, made in this process (#313): the same
+/// preparation as [main]'s ([_readPubspec], [_readConfig], [_fromConfig]) and
+/// the same [_find]. What would end a run is in the document's `errors`, and
+/// the run's own state, the document it was writing, is put back as it was.
 Future<Map<String, Object?>> _findInProcess(
+  String currentPath,
   List<String> names,
   String? from,
 ) async {
@@ -8152,7 +8164,6 @@ Future<Map<String, Object?>> _findInProcess(
   final document = _json = _newDocument('find');
   try {
     if (names.isEmpty) throw _Refusal(_findNeedsNames);
-    final currentPath = Directory.current.path;
     final (yaml: pubspec, :name) = _readPubspec(currentPath);
     final config = _readConfig(currentPath, pubspec);
     // What main checks before a mode that reads the project's graph.
@@ -8187,10 +8198,65 @@ Future<Map<String, Object?>> _findInProcess(
   return document;
 }
 
+/// The folder a tool call works on (#434): the one the server started in, or
+/// the real path of [root], links and `..` resolved. The tools that write go
+/// where it says, so it names only that folder, a worktree of its repository,
+/// or a folder inside one of them; any other is a [FormatException].
+String _callRoot(String? root) {
+  final start = Directory.current.path;
+  if (root == null) return start;
+  if (!Directory(root).existsSync()) {
+    throw FormatException('"root" is "$root", which is not a folder.');
+  }
+  final path = Directory(root).resolveSymbolicLinksSync();
+  bool isIn(String folder) {
+    try {
+      final real = Directory(folder).resolveSymbolicLinksSync();
+      final separator = Platform.pathSeparator;
+      return path == real ||
+          path.startsWith(real.endsWith(separator) ? real : '$real$separator');
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  // The real path of the repository [folder] is of, null when it is of none.
+  String? repositoryOf(String folder) {
+    final out = _runGit(folder, ['rev-parse', '--git-common-dir']).out?.trim();
+    if (out == null) return null;
+    // `.git` in the main checkout, absolute in a worktree.
+    return Directory(Directory(out).isAbsolute ? out : '$folder/$out')
+        .resolveSymbolicLinksSync();
+  }
+
+  if (isIn(start)) return path;
+  // One block a worktree, `worktree <path>` its first line. A bare repository
+  // is no worktree.
+  final (:out, :said, :ran) =
+      _runGit(start, ['worktree', 'list', '--porcelain']);
+  final worktrees = [
+    for (final block in (out ?? '').split('\n\n'))
+      if (block.startsWith('worktree ') && !block.split('\n').contains('bare'))
+        block.split('\n').first.substring('worktree '.length),
+  ];
+  // Git goes on listing a worktree whose folder was deleted and used for
+  // something else, so the folder has to be of this repository too.
+  final repository = repositoryOf(start);
+  bool isOurs(String worktree) => repositoryOf(worktree) == repository;
+  if (worktrees.any((w) => isIn(w) && isOurs(w))) return path;
+  final allowed = {start, ...worktrees.where(isOurs)}.join(', ');
+  throw FormatException('"root" is $path, which is outside the folders it may '
+      'name: $allowed, or a folder inside one of them. Nothing was read or '
+      'written there.'
+      '${out != null ? '' : ' The worktrees of its repository could not be '
+          'listed: ${ran ? '`git worktree list` failed' : 'git could not run'}'
+          ': $said'}');
+}
+
 /// Runs the tool [params] names with its arguments: this program again, in
-/// the folder the server started in, with `--format=json`, except
-/// `find_name`, which [_findInProcess] runs. The result is the document it
-/// printed, and `isError` says its `errors` are not empty.
+/// the folder [_callRoot] gives, with `--format=json`, except `find_name`,
+/// which [_findInProcess] runs. The result is the document it printed, then
+/// the folder it is about, and `isError` says its `errors` are not empty.
 Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
   final name = params['name'];
   final tool = _tools[name];
@@ -8205,21 +8271,42 @@ Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
   if (arguments is! Map) {
     throw const FormatException('"arguments" must be an object.');
   }
+  // None until "root" is read, and when it is refused.
+  String? folder;
   Map<String, Object> answer(String text, {required bool isError}) => {
         'content': [
           {'type': 'text', 'text': text},
+          if (folder != null)
+            {
+              'type': 'text',
+              'text': [
+                'Folder: $folder',
+                if (!File('$folder/pubspec.yaml').existsSync())
+                  'It has no pubspec.yaml. Pass "root", the folder with the '
+                      'pubspec.yaml of the project to work on.',
+              ].join('\n'),
+            },
         ],
         'isError': isError,
       };
+  final String root;
+  try {
+    folder = root = _callRoot(_string(arguments, 'root'));
+  } on FormatException catch (e) {
+    return answer(e.message, isError: true);
+  } on FileSystemException catch (e) {
+    // Such as a worktree removed under a server that started in it.
+    return answer('could not open the folder to work on: ${e.message}',
+        isError: true);
+  }
   // A bad argument is the model's to fix, so it gets the sentence (MCP
   // 2025-11-25, tool execution errors). One it misspelled was dropped in
   // silence, and the tool ran without it.
   for (final key in arguments.keys) {
-    if (!tool.properties.containsKey(key)) {
-      final takes = tool.properties.keys.map((k) => '"$k"').join(', ');
-      return answer(
-          '$name takes no argument "$key"'
-          '${takes.isEmpty ? '' : '; it takes $takes'}.',
+    if (key != 'root' && !tool.properties.containsKey(key)) {
+      final takes =
+          [...tool.properties.keys, 'root'].map((k) => '"$k"').join(', ');
+      return answer('$name takes no argument "$key"; it takes $takes.',
           isError: true);
     }
   }
@@ -8239,7 +8326,7 @@ Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
   if (name == 'find_name') {
     try {
       final document = await _findInProcess(
-          _strings(arguments, 'names'), _string(arguments, 'from'));
+          root, _strings(arguments, 'names'), _string(arguments, 'from'));
       final errors = document['errors'];
       return answer(const JsonEncoder.withIndent('  ').convert(document).trim(),
           isError: errors is List && errors.isNotEmpty);
@@ -8265,6 +8352,7 @@ Future<Map<String, Object>> _callTool(Map<Object?, Object?> params) async {
         '--format=json',
         ...args,
       ],
+      workingDirectory: root,
       stdoutEncoding: utf8,
       stderrEncoding: utf8,
     );

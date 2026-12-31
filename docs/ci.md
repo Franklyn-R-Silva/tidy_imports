@@ -372,7 +372,8 @@ no format yet, so its error is on stderr alone.
 
 AI coding agents (Claude Code, Cursor, VS Code, Windsurf, Zed and others) call
 outside tools through the Model Context Protocol. `--mcp` starts an MCP server
-on stdin and stdout, for the project in the folder it starts in:
+on stdin and stdout, for the project in the folder it starts in, or in the
+one a call names in [`root`](#another-folder-root):
 
 ```sh
 claude mcp add tidy_imports -- dart run tidy_imports --mcp
@@ -422,6 +423,33 @@ and keeps what it read of the packages and of the SDK until a file changes:
 `files` and `patterns` hold regular expressions on the path from the project
 root, as the command line's positional arguments do (a path is one too).
 `paths` holds plain paths or `package:` URIs, never read as a pattern.
+
+#### Another folder: `root`
+
+Every tool takes an optional `root`: the folder that holds the `pubspec.yaml`
+to work on, absolute or from the folder the server started in. Every other
+path of the call is from it. Pass it in two cases:
+
+- **A git worktree**: `{"root": "../wt", "files": ["lib/main.dart"]}` sorts the
+  worktree's file. Without `root`, the call sorts the one of the checkout the
+  server started in.
+- **A monorepo**, when the server started at a root with no `pubspec.yaml`:
+  `{"root": "apps/shop", "paths": ["lib/main.dart"]}`. In a pub workspace,
+  leave `root` out, or name the workspace's root: a call inside one member sees
+  only that member, not what the others import from it.
+
+`root` may name the folder the server started in, a worktree of the same
+repository (as `git worktree list` gives them), or a folder inside one of
+those. Any other is refused, and so is one that a link or a `..` leads to:
+the tools that write go no further than that. With no git, only the server's
+own folder and what is inside it are allowed, and the refusal says why git
+could not list the worktrees.
+
+After its document, each answer has a second text, `Folder: <path>`: the
+folder it is about. When that folder has no `pubspec.yaml`, the text also tells
+the agent to pass `root`. An answer that refuses `root` has only the reason.
+The `tidy-imports://map` resource takes no `root`: for another folder, call
+`project_map`.
 
 A tool that writes is marked `destructiveHint`, and one that only reads
 `readOnlyHint`, so the client can ask before a write. Each input schema has
