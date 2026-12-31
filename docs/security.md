@@ -36,7 +36,9 @@ vulnerability; please report it.
    `tidy_imports.yaml` and `analysis_options.yaml` are read as text and YAML
    data, never evaluated.
 5. **It does not use the network** and handles no credentials: no telemetry,
-   no update checks, no downloads.
+   no update checks, no downloads. The `dart fix` and `dart analyze` it starts
+   run with `--suppress-analytics`, so the SDK sends no telemetry for them; your
+   SDK's telemetry setting is not changed.
 6. **Releases are signed.** Every version published after 2.11.0 has a signed
    provenance attestation you can check (see
    [Verifying a release](../SECURITY.md#verifying-a-release)).

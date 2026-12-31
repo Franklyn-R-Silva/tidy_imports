@@ -7367,8 +7367,14 @@ Badge? a;
       final badge = at('lib/badge.dart').readAsStringSync();
       expect(badge, contains("import 'badges.dart';\n"));
       expect(badge, isNot(contains("ui.dart';")));
-      final analyzed = Process.runSync(Platform.resolvedExecutable,
-          ['analyze', 'lib/badge.dart', 'lib/badges.dart'],
+      final analyzed = Process.runSync(
+          Platform.resolvedExecutable,
+          [
+            'analyze',
+            '--suppress-analytics',
+            'lib/badge.dart',
+            'lib/badges.dart'
+          ],
           workingDirectory: temp.path);
       // What only the declaration used stays behind, a warning.
       expect(analyzed.stdout,
@@ -9283,6 +9289,37 @@ $deps''');
     expect(result.stderr, contains('Unused imports found'));
     expect(file.readAsStringSync(), unused);
   });
+
+  // A send that fails kills the analysis server. The program is compiled, so
+  // that it takes `dart` from PATH, where a script writes down how it was
+  // started. The order counts: Dart 3.0 refuses the option before the command.
+  test('the SDK commands it starts send no telemetry (#447)', () {
+    final exe = '${build.path}/tidy_imports_exe';
+    final compiled = Process.runSync(Platform.resolvedExecutable,
+        ['compile', 'exe', 'bin/tidy_imports.dart', '-o', exe]);
+    expect(compiled.exitCode, 0, reason: '${compiled.stderr}');
+    final log = File('${temp.path}/dart.log');
+    final fake = File('${temp.path}/dart')
+      ..writeAsStringSync('#!/bin/sh\n'
+          'echo "\$*" >> "${log.path}"\n'
+          'echo \'{"version":1,"diagnostics":[]}\'\n');
+    expect(Process.runSync('chmod', ['+x', fake.path]).exitCode, 0);
+    libFile('a.dart').writeAsStringSync('class Foo {}\n');
+
+    for (final mode in ['--remove-unused', '--add-missing']) {
+      final result = Process.runSync(exe, [mode, '--dry-run'],
+          workingDirectory: temp.path,
+          environment: {
+            'PATH': '${temp.path}:${Platform.environment['PATH']}'
+          });
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+    }
+
+    expect(log.readAsLinesSync(), [
+      'fix --suppress-analytics --dry-run --code=unused_import',
+      'analyze --suppress-analytics --format=json',
+    ]);
+  }, testOn: '!windows');
 
   group('--add-missing (#297)', () {
     // What `dart analyze --format=json` reports, recorded: the run reads it

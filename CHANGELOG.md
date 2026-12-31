@@ -172,6 +172,10 @@
   the new `--report --format=json --short`; without `--short` that document
   does not change. The server's `instructions` now ask for a file by its path
   before deleting it
+* `--extract`, `--remove-unused` and `--add-missing` no longer fail when the
+  Dart SDK cannot send its telemetry, on a network with no IPv6 route: the
+  `dart fix` and `dart analyze` they start run with `--suppress-analytics`,
+  which leaves your SDK's telemetry setting as it is (#447)
 
 ### Docs
 
