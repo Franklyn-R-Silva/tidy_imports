@@ -67,6 +67,7 @@ Future<void> main(List<String> args) async {
     ..addFlag('diff', negatable: false)
     ..addOption('stdin', valueHelp: 'path')
     ..addFlag('report', negatable: false)
+    ..addFlag('short', negatable: false)
     ..addOption(
       'format',
       allowed: const [
@@ -220,6 +221,12 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
   final report = argResults['report'] == true;
+  final short = argResults['short'] == true;
+  if (short && format != 'json') {
+    _error('--short shortens the JSON of --report, so it only works with '
+        '--format=json.');
+    exit(1);
+  }
   final stdinPath = argResults['stdin'] as String?;
   // A move's two paths are the positional arguments, or --moves reads the
   // pairs from a file.
@@ -573,6 +580,7 @@ Future<void> main(List<String> args) async {
       ignoredDependencies: config.ignoredDependencies,
       failOnFindings: exitOnChange,
       format: format,
+      short: short,
       featureDepth: featureDepth,
       sharedFolder: config.sharedFolder,
       since: since,
@@ -1330,7 +1338,13 @@ const _modes = <_Mode>[
     json: 'report',
     files: true,
     formats: {'text', 'mermaid', 'dot', 'json', 'sarif'},
-    takes: {..._configOptions, 'exit-if-changed', 'feature-depth', 'since'},
+    takes: {
+      ..._configOptions,
+      'exit-if-changed',
+      'feature-depth',
+      'since',
+      'short',
+    },
   ),
   (
     flag: 'move',
@@ -1976,6 +1990,8 @@ final _toolWritten = RegExp(r'(^|/)(pubspec\.lock|Podfile\.lock|'
 ///
 /// With [since], a git ref, it prints only what changed since the commit
 /// [since] and HEAD share, and fails only on the findings added (#298).
+///
+/// With [short], its JSON document is the [shortReport] of it (#435).
 Future<int> _report(
   String currentPath,
   String packageName,
@@ -1989,6 +2005,7 @@ Future<int> _report(
   required List<String> ignoredDependencies,
   required bool failOnFindings,
   required String format,
+  required bool short,
   required int featureDepth,
   required String? sharedFolder,
   required String? since,
@@ -2032,7 +2049,7 @@ Future<int> _report(
         },
       );
       if (format == 'json') {
-        _putReport(document);
+        _putReport(short ? shortReport(document) : document);
       } else {
         stdout.write(switch (format) {
           'dot' => toDot(empty, nodes: const [], cycles: const []),
@@ -2219,7 +2236,7 @@ Future<int> _report(
   final drawn = scope.where(graph.isLibraryFile);
   switch (format) {
     case 'json':
-      _putReport(reportJson(
+      final document = reportJson(
         graph,
         packageName: packageName,
         files: scope,
@@ -2231,26 +2248,25 @@ Future<int> _report(
         misplaced: [for (final file in misplaced) _misplacedJson(file)],
         untested: untested,
         cuts: [for (final group in groups) cutOf(group)],
-      ));
+      );
       // A key of its own, so every other key keeps its meaning.
       if (change != null) {
-        _putReport({
-          'since': {
-            'ref': since,
-            'commit': change.commit,
-            'new': _findingsJson(change.added, cutOf: cutOf),
-            'fixed': _findingsJson(change.fixed),
-            'features': [
-              for (final (:name, :before, :after) in change.features)
-                {
-                  'name': name,
-                  'before': _couplingJson(before),
-                  'after': _couplingJson(after),
-                },
-            ],
-          },
-        });
+        document['since'] = {
+          'ref': since,
+          'commit': change.commit,
+          'new': _findingsJson(change.added, cutOf: cutOf),
+          'fixed': _findingsJson(change.fixed),
+          'features': [
+            for (final (:name, :before, :after) in change.features)
+              {
+                'name': name,
+                'before': _couplingJson(before),
+                'after': _couplingJson(after),
+              },
+          ],
+        };
       }
+      _putReport(short ? shortReport(document) : document);
     case 'sarif':
       // Under --since, only what the change added, for code scanning to mark.
       final shown = change?.added ?? report;
@@ -7456,9 +7472,18 @@ final _tools = <String, _Tool>{
         'dependencies nothing imports or only tests import, the most imported '
         'files, how the features couple, and under "untested" the files in '
         'lib/ no test reaches. Writes nothing. Returns the JSON '
-        'document of --report. Given "since", its "since" key holds what a '
-        'change did: the findings "new" since that git ref, and "fixed", and '
-        'the "features" whose imports in or out it altered, before and after.',
+        'document of --report --short: "files", what each file imports, is '
+        'left out, and a list past $shortReportLimit entries is cut. A cut '
+        'list has its key plus "LeftOut" after it, with how many are "shown" '
+        'of the "total": it is not the whole answer, so do not read a file '
+        'missing from it as clean. Give "patterns" to ask about some files, '
+        'or "full" for everything. "patterns" keeps the whole group of '
+        '"cycles" a matching file is in, so that file may be past the cut of '
+        'the group: only "full" lists every file of it. Given "since", it '
+        'answers with "summary", whose counts include the findings the '
+        'project already had, and "since", what a change did: the findings '
+        '"new" since that git ref, and "fixed", and the "features" whose '
+        'imports in or out it altered, before and after.',
     properties: {
       'patterns': _pathsSchema('Regular expressions on the path from the '
           'project root that narrow what is reported. None reports the whole '
@@ -7468,12 +7493,24 @@ final _tools = <String, _Tool>{
         'description': 'A git ref: compare with the project at the commit it '
             'and HEAD share, uncommitted and untracked files included.',
       },
+      'full': {
+        'type': 'boolean',
+        'description': 'The whole document of --report: "files" too, no list '
+            'cut, and with "since" the findings the project already had. It '
+            'grows with the project, to megabytes past a few thousand files. '
+            'Default false.',
+      },
       'feature_depth': _featureDepthSchema,
     },
     required: [],
     writes: false,
     args: (a) => [
           '--report',
+          ...switch (a['full']) {
+            null || false => const ['--short'],
+            true => const <String>[],
+            _ => throw const FormatException('"full" must be true or false.'),
+          },
           if (_string(a, 'since') case final since?) '--since=$since',
           ..._featureDepth(a),
           '--',

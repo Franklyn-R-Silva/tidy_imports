@@ -350,7 +350,7 @@ dart run tidy_imports --exit-if-changed --format=json
 | `place` | `--place`: `{"name", "suffix", "files", "folder", "path", "folders"}`. `suffix` is the last `_word` of `name`, `files` how many project files end in it (those under `test/` and `integration_test/` only for `_test`), and `folders` their folders with how many each holds, the most first, each feature's own folder written `*` (`lib/features/*/data/`) when they are in two or more features. `folder` is the first of them when it holds 3 or more and two in every three, else `null`, with the reason in `errors`. `path` is the full path: `folder` and `name` when `folder` has no `*`, the `--feature` folder in place of the `*` with `--feature`, else `null`. `null` itself when the name was refused. `changed` is empty |
 | `rules` | `--suggest-rules`: one entry per rule, `{"from", "to", "kind", "fromFiles", "toFiles"}`. `kind` is `layer` or `feature`, and `fromFiles` and `toFiles` count the files under `lib/` each pattern matches. Empty when there is nothing to suggest. `changed` has the config file under `--apply` |
 | `moved` | `--move` and `--moves`: each file that moved, as `{"from", "to"}`, with the rename's `"diff"` under `--diff`. A folder lists every file in it. Empty when the move was refused |
-| `package`, `files`, `cycles`, … | `--report`: the report's own keys, [described in the import graph](import-graph.md#json). `changed` is empty |
+| `package`, `files`, `cycles`, … | `--report`: the report's own keys, [described in the import graph](import-graph.md#json), and which of them [`--short`](import-graph.md#the-short-form---short) leaves out or cuts. `changed` is empty |
 | `mismatches` | `--doctor`: one entry per key the configuration should change, `{"key", "found", "want", "fixable", "kind", "message"}`. `found` is the value the configuration reads as now, and `kind` is `fight` or `suggestion`, both fixable with `--apply`. A `conflict` between two lints has no key of ours to set: `key`, `found` and `want` are `null`, and `fixable` is `false` |
 | `deps` | `--deps`: one entry per path, `{"path", "imports", "packages", "importers", "tests", "distance", "cycleFiles"}`, described in [the import graph](import-graph.md#one-file---deps). `changed` is empty |
 | `why` | `--why`: `{"from", "to", "chain"}`, `chain` one `{"from", "line", "directive", "to"}` per step, described in [the import graph](import-graph.md#how-one-file-reaches-another---why). `chain` is empty when there is none, and `why` is `null` when a path was refused. `changed` is empty |
@@ -406,7 +406,7 @@ and keeps what it read of the packages and of the SDK until a file changes:
 |---|---|---|
 | `sort_imports` | a sort of `files`, or of the project | yes |
 | `check_imports` | `--exit-if-changed --diff` on `files`, or on the project | no |
-| `import_report` | `--report`, narrowed by `patterns`, `--since` the git ref `since`, and `--feature-depth` from `feature_depth` | no |
+| `import_report` | `--report --short`, or without `--short` when `full` is true, narrowed by `patterns`, `--since` the git ref `since`, and `--feature-depth` from `feature_depth` | no |
 | `file_deps` | `--deps` on `paths`, with `depth`: a whole number or `"all"` | no |
 | `why` | `--why` from the file `from` to the file or folder `to` | no |
 | `context` | `--context` on `path`, with `--budget` from `budget` and `--feature-depth` from `feature_depth` | no |
@@ -423,6 +423,15 @@ and keeps what it read of the packages and of the SDK until a file changes:
 `files` and `patterns` hold regular expressions on the path from the project
 root, as the command line's positional arguments do (a path is one too).
 `paths` holds plain paths or `package:` URIs, never read as a pattern.
+
+`import_report` answers with [the short form](import-graph.md#the-short-form---short)
+of the report, since the whole document of a project of thousands of files is
+megabytes, more than an agent can read. It leaves out `files`, what each file
+imports, and cuts every other list to 20 entries. A cut list has its key plus
+`LeftOut` after it, with how many are `shown` of the `total`. Given `since`, it
+answers with `summary` and `since` alone, without the findings the project
+already had. Two arguments give the rest: `patterns` asks about some files, and
+`"full": true` gives the whole document, `files` included.
 
 #### Another folder: `root`
 

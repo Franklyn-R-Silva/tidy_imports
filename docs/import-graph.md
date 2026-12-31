@@ -518,6 +518,40 @@ field is not a new version. `tool`, `version`, `mode`, `ok`, `changed`,
 A refused run, or one that cannot read the graph, still prints the document,
 with `ok: false`, the sentence in `errors` and none of the report's keys.
 
+#### The short form: `--short`
+
+The document grows with the project: 630 KB at 2,000 files, more than half of
+it `files`. `--short` prints one an AI agent can read, and is what the MCP tool
+[`import_report`](ci.md#an-mcp-server---mcp) answers with:
+
+```sh
+dart run tidy_imports --report --format=json --short
+```
+
+- `files`, one entry for each file, is left out.
+- Every other list of the report is cut to 20 entries, inside another list or
+  under `metrics` and `since` too. A cut list has its key plus `LeftOut` right
+  after it: how many entries are `shown`, the `total`, and what gives the
+  `rest`.
+- A group of `cycles` is cut to 20 files too, the first by path. `sizes` in
+  `cyclesLeftOut` is then how many files each group shown has. A pattern keeps
+  the whole group a matching file is in, so that file may not be among the 20.
+- With [`--since`](#what-a-change-adds---since), only `summary`, whose
+  counts include the findings the project already had, and `since` are left.
+
+```jsonc
+"unreachable": ["lib/a.dart", "lib/b.dart"],  // … 20 of them
+"unreachableLeftOut": {
+  "shown": 20,
+  "total": 75,
+  "rest": "\"full\": true in import_report, or --report --format=json without --short, lists them all"
+}
+```
+
+A file that is not in a cut list may still be in the rest. Ask about it by its
+path, `--report --format=json --short "lib/a.dart"`, or leave `--short` out.
+For a cycle of more than 20 files, only the second lists every file in it.
+
 ### SARIF
 
 ```sh
@@ -647,7 +681,8 @@ dependencies between features at `--feature-depth`. The working tree is the
   for each of its own `cycles`, at the same index. `features` lists each
   feature whose imports in or out changed: `name`, and `before` and `after`,
   each with `afferent`, `efferent` and `instability`, or `null` when the
-  feature is not there. `--format=sarif` carries
+  feature is not there. [`--short`](#the-short-form---short) keeps only
+  `summary` and `since`. `--format=sarif` carries
   only the new ones, so code scanning marks what the pull request added. A
   drawing cannot show a difference: `--format=mermaid` and `dot` are refused.
 - Nothing in the repository is written. git lists the tree and prints its

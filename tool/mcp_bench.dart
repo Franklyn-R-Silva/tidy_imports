@@ -68,7 +68,7 @@ Future<void> _bench(String binary, Directory root, int count) async {
   const deep = 'lib/features/f1/domain/entity_0.dart';
   const core = 'packages/bench_core/lib/src/s_0.dart';
   final cases = <(String, Map<String, Object>, List<String>)>[
-    ('import_report', {}, ['--report', '--']),
+    ('import_report', {}, ['--report', '--short', '--']),
     (
       'file_deps',
       {
