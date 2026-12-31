@@ -144,6 +144,8 @@ String toDot(
 /// is cut to [files], the count of each feature is of the whole feature.
 /// `summary` counts the lists beside it, for a chart to read one object (#314);
 /// its `devOnly` is there when [dependencies] is.
+/// [cuts] holds the cheapest cut of each of [cycles], by its index; without
+/// it the document has no `cuts`, since a null there says a cycle has none.
 Map<String, Object?> reportJson(
   ImportGraph graph, {
   required String packageName,
@@ -156,6 +158,7 @@ Map<String, Object?> reportJson(
   Iterable<(String, String)> forbidden = const [],
   List<Map<String, Object?>> misplaced = const [],
   Iterable<String> untested = const [],
+  List<ImportCut?>? cuts,
 }) {
   final untestedIn = countByFeature(graph, untested, featureDepth);
   final scope = files.toSet();
@@ -200,6 +203,9 @@ Map<String, Object?> reportJson(
         },
     ],
     'cycles': cycles,
+    // Beside `cycles`, not in it: its groups are lists of paths, and another
+    // shape would be another schemaVersion.
+    if (cuts != null) 'cuts': [for (final cut in cuts) cutJson(cut)],
     'unreachable': deadInScope,
     'forbidden': [
       for (final (from, to) in forbidden) {'from': from, 'to': to},
@@ -230,6 +236,27 @@ Map<String, Object?> reportJson(
     },
     if (dependencies != null) 'dependencies': dependencies,
   };
+}
+
+/// [cut] as an entry of `cuts` in the JSON of `--report`.
+Map<String, Object?>? cutJson(ImportCut? cut) => cut == null
+    ? null
+    : {
+        'from': cut.from,
+        'to': cut.to,
+        'directives': [
+          for (final (:path, :line) in cut.directives)
+            {'path': path, 'line': line},
+        ],
+      };
+
+/// [cut] in the words `--report` and its SARIF print.
+String describeCut(ImportCut cut) {
+  final count = cut.directives.length;
+  return 'cheapest cut: ${cut.from} → ${cut.to} '
+      '($count ${count == 1 ? 'import' : 'imports'}'
+      '${cut.back == 0 ? '' : ', against ${cut.back} the other way'}'
+      '${cut.partial ? '; a cycle can remain, run the report again' : ''})';
 }
 
 /// How many of [files] each feature at [depth] holds, those with none left
@@ -266,6 +293,8 @@ Map<String, int> countByFeature(
 /// are warnings, so they are left out here as they are left out of the exit
 /// code. A file in another feature's folder is a warning too, but one with a
 /// place in the code: [misplaced], path -> who uses it, is one `note` each.
+/// [cuts] holds the cheapest cut of each of [cycles], by its index, which the
+/// message of its result names.
 Map<String, Object?> reportSarif(
   ImportGraph graph, {
   required String root,
@@ -274,6 +303,7 @@ Map<String, Object?> reportSarif(
   Iterable<(String, String)> forbidden = const [],
   Map<String, List<String>> devOnly = const {},
   Map<String, String> misplaced = const {},
+  List<ImportCut?> cuts = const [],
 }) {
   Map<String, Object?> result(String rule, String file, String message) => {
         'ruleId': rule,
@@ -289,14 +319,16 @@ Map<String, Object?> reportSarif(
         ],
       };
 
-  Map<String, Object?> cycle(List<String> group) {
+  Map<String, Object?> cycle(List<String> group, ImportCut? cut) {
     final walk = graph.cycleWalk(group);
     final rest = group.length - walk.length;
     return result(
       'import-cycle',
       walk.first,
       'These files import each other: ${walk.join(' → ')} → ${walk.first}'
-          '${rest > 0 ? ' (+$rest more in this group)' : ''}.',
+          '${rest > 0 ? ' (+$rest more in this group)' : ''}.'
+          '${cut == null ? '' : ' The ${describeCut(cut)}: '
+              '${cut.directives.map((d) => '${d.path}:${d.line}').join(', ')}.'}',
     );
   }
 
@@ -315,7 +347,8 @@ Map<String, Object?> reportSarif(
           },
         },
         'results': [
-          for (final group in cycles) cycle(group),
+          for (final (index, group) in cycles.indexed)
+            cycle(group, cuts.elementAtOrNull(index)),
           for (final file in unreachable)
             result(
               'unreachable-file',
@@ -368,7 +401,8 @@ const _sarifRules = [
     },
     'help': {
       'text': 'Follow the walk in the message and cut one of its imports, '
-          'usually by moving what both files need into a third.',
+          'usually by moving what both files need into a third. When the '
+          'cycle crosses features, the message names the cheapest cut.',
     },
     'helpUri': _findings,
     'defaultConfiguration': {'level': 'error'},

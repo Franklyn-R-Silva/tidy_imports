@@ -517,6 +517,98 @@ void main() {
     ]);
   });
 
+  group('cheapestCut', () {
+    ImportCut? cut(Map<String, List<String>> sources,
+        {int depth = 1, Set<String> generated = const {}}) {
+      final graph = ImportGraph.build({
+        for (final MapEntry(:key, :value) in sources.entries)
+          key: directiveUris(value),
+      }, 'app');
+      return cheapestCut(graph, graph.cycles().single,
+          featureDepth: depth,
+          generated: generated,
+          directivesOf: (path) => directiveSources(sources[path]!));
+    }
+
+    test('names the direction with the fewest directives, and their lines', () {
+      final found = cut({
+        'lib/cart/a.dart': [
+          "import '../home/home.dart';",
+          "export '../home/home.dart';",
+        ],
+        'lib/cart/b.dart': ["import '../home/home.dart';"],
+        // In no cycle: nothing in home/ leads to it.
+        'lib/cart/c.dart': ["import '../home/home.dart';"],
+        'lib/home/home.dart': [
+          '// Home.',
+          "import 'dart:io';",
+          '',
+          "import 'package:app/cart/a.dart'",
+          "    if (dart.library.io) 'package:app/cart/b.dart';",
+        ],
+      })!;
+
+      expect((found.from, found.to, found.back), ('lib/home', 'lib/cart', 3));
+      expect(found.directives, [(path: 'lib/home/home.dart', line: 4)]);
+      expect(
+          describeCut(found),
+          'cheapest cut: lib/home → lib/cart '
+          '(1 import, against 3 the other way)');
+    });
+
+    test('a ring of three features has no other way', () {
+      final found = cut({
+        'lib/a/a.dart': ["import '../b/b.dart';", "export '../b/b.dart';"],
+        'lib/b/b.dart': ["import '../c/c.dart';"],
+        'lib/c/c.dart': ["import '../a/a.dart';"],
+      })!;
+
+      expect(
+          describeCut(found),
+          'cheapest cut: lib/b → lib/c '
+          '(1 import; a cycle can remain, run the report again)');
+    });
+
+    test('in a tie, is the import back up and not the public export', () {
+      final found = cut({
+        'lib/app.dart': ["export 'src/a.dart';"],
+        'lib/src/a.dart': ["import 'package:app/app.dart';"],
+      })!;
+
+      expect((found.from, found.to, found.back), ('lib/src', 'lib', 1));
+      expect(found.directives, [(path: 'lib/src/a.dart', line: 1)]);
+    });
+
+    test('is never a direction a generated file imports in', () {
+      final sources = {
+        'lib/di/di.config.dart': ["import '../cart/cart.dart';"],
+        'lib/di/di.dart': ["import 'di.config.dart';"],
+        'lib/cart/cart.dart': [
+          "import '../di/di.dart';",
+          "export '../di/di.dart';",
+        ],
+      };
+
+      expect(cut(sources)?.from, 'lib/di');
+      expect(
+          cut(sources, generated: {'lib/di/di.config.dart'})?.from, 'lib/cart');
+      expect(
+          cut(sources,
+              generated: {'lib/di/di.config.dart', 'lib/cart/cart.dart'}),
+          isNull);
+    });
+
+    test('is null inside one feature, at the depth asked', () {
+      final sources = {
+        'lib/features/a/a.dart': ["import '../b/b.dart';"],
+        'lib/features/b/b.dart': ["import '../a/a.dart';"],
+      };
+
+      expect(cut(sources), isNull);
+      expect(cut(sources, depth: 2)?.from, 'lib/features/a');
+    });
+  });
+
   group('directiveUris', () {
     test('reads import, export and part', () {
       final uris = directiveUris([
@@ -1256,6 +1348,8 @@ void main() {
       expect(report['cycles'], [
         ['lib/a/x.dart', 'lib/b/y.dart'],
       ]);
+      // Not [null], which would say the cycle has no cut.
+      expect(report.containsKey('cuts'), isFalse);
       expect(report['unreachable'], ['lib/dead.dart']);
       expect(report.containsKey('dependencies'), isFalse);
 

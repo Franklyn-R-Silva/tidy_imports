@@ -2089,6 +2089,21 @@ tidy_imports:
       final json = jsonDecode(out(['--report', '--format=json']))
           as Map<String, Object?>;
       expect(json['cycles'], hasLength(1));
+      // One import each way: the first by name is the cut (#307).
+      expect(json['cuts'], [
+        {
+          'from': 'lib/features/cart',
+          'to': 'lib/features/home',
+          'directives': [
+            {'path': 'lib/features/cart/cart_page.dart', 'line': 1},
+          ],
+        },
+      ]);
+      expect(
+          out(['--report']),
+          contains('\n┃     cheapest cut: lib/features/cart → '
+              'lib/features/home (1 import, against 1 the other way)\n'
+              '┃       lib/features/cart/cart_page.dart:1\n'));
       expect([
         for (final file in json['misplaced'] as List) file['path'],
       ], [
@@ -5929,6 +5944,7 @@ lib/features/wish/data/wish_repository.dart
     }
   ],
   "cycles": [],
+  "cuts": [],
   "unreachable": [],
   "forbidden": [],
   "misplaced": [],
@@ -7791,6 +7807,16 @@ lib/core/money.dart → 5 files, 75 of 80 bytes, 2 cut
         'cycles': [
           ['lib/cart/cart.dart', 'lib/home/home.dart'],
         ],
+        // At the index of the new cycle, not of the whole project's.
+        'cuts': [
+          {
+            'from': 'lib/cart',
+            'to': 'lib/home',
+            'directives': [
+              {'path': 'lib/cart/cart.dart', 'line': 1},
+            ],
+          },
+        ],
         'forbidden': [
           {'from': 'lib/home/home.dart', 'to': 'lib/cart/cart.dart'},
         ],
@@ -7831,6 +7857,7 @@ lib/core/money.dart → 5 files, 75 of 80 bytes, 2 cut
       ]);
       expect((since['fixed'] as Map)['unreachable'], ['lib/old_dead.dart']);
       expect((since['fixed'] as Map)['cycles'], isEmpty);
+      expect(since['fixed'], isNot(contains('cuts')));
 
       final text = run(['--report', '--since=base', '--exit-if-changed']);
 
@@ -7840,6 +7867,9 @@ lib/core/money.dart → 5 files, 75 of 80 bytes, 2 cut
           '┏━━ What this change does to the import graph (since base)\n'
           '┃  ✖ 1 new import cycle:\n'
           '┃     lib/cart/cart.dart → lib/home/home.dart → lib/cart/cart.dart\n'
+          '┃     cheapest cut: lib/cart → lib/home '
+          '(1 import, against 1 the other way)\n'
+          '┃       lib/cart/cart.dart:1\n'
           '┃  ✖ 1 new import that breaks a forbidden_imports rule:\n'
           '┃     lib/home/home.dart → lib/cart/cart.dart\n'
           '┃  ! 1 new file no entry point reaches:\n'
@@ -7867,6 +7897,8 @@ lib/core/money.dart → 5 files, 75 of 80 bytes, 2 cut
               as Map)['results'] as List;
       expect([for (final result in results) (result as Map)['ruleId']],
           ['import-cycle', 'unreachable-file', 'forbidden-import']);
+      expect((((results.first as Map)['message']) as Map)['text'],
+          endsWith('the other way): lib/cart/cart.dart:1.'));
     }, skip: skip);
 
     test('says how the coupling of a feature moved, and passes (#314)', () {
@@ -7975,7 +8007,7 @@ lib/core/money.dart → 5 files, 75 of 80 bytes, 2 cut
         'coupling': <Object>[],
       };
       // None of them was read as a file at the ref.
-      expect(since['new'], none);
+      expect(since['new'], {...none, 'cuts': <Object>[]});
       expect(since['fixed'], none);
       expect(escape.existsSync(), isFalse);
       expect(scratch(), scratchBefore);
