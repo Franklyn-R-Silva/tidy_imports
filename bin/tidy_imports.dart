@@ -3714,8 +3714,10 @@ String? _importLine(
 /// file to import. Each with its kind, line and `package:` URI, the project
 /// files that export it (its barrels), and with [fromArg] the import line
 /// that file needs, as `--where --from` gives it, in the form [package] asks
-/// for. Every match when there are several. Returns the exit code: 1 when a
-/// name is declared nowhere.
+/// for. A name under the `lib/src/` of another package is imported from a
+/// public library of it, or has no line when none exports it (#432). Every
+/// match when there are several. Returns the exit code: 1 when a name is
+/// declared nowhere.
 ///
 /// After the project's, the answers are the SDK's `dart:` libraries and then
 /// the packages the package config lists, the pubspec's first, each by the
@@ -3756,22 +3758,6 @@ int _find(
         'are for $from, its library.');
   }
 
-  // The barrels of [file] that pass [name] on. Only the files that point at
-  // it are read again, not the project.
-  // shortcut: direct exporters only; follow export chains if a barrel of
-  // barrels is asked for.
-  List<String> exporters(String file, String name) => [
-        for (final other in [...?importers[file]]..sort())
-          if (_lines(currentPath, other) case final lines?
-              when sort.exportUris(lines, name).any((uri) =>
-                  resolveUri(uri,
-                      from: other,
-                      packageName: packageName,
-                      packages: graph.packages) ==
-                  file))
-            other,
-      ];
-
   // The SDK and the packages are read for the first name that asks, and
   // once, so a run that names only private names reads none.
   final _Outside? outside = names.any((name) => !name.startsWith('_'))
@@ -3803,12 +3789,20 @@ int _find(
     for (final (file, declaration) in found) {
       final path = library(file);
       final at = _packageOf(path, graph);
-      final exportedBy = exporters(path, name);
+      // shortcut: direct exporters only; follow export chains if a barrel of
+      // barrels is asked for.
+      final exportedBy =
+          _exporters(currentPath, packageName, graph, importers, path, name);
       // A part that no library parts is no library: no import reaches it.
       final orphan = declared[path]?.isPart ?? false;
-      final directive = from == null || from == path || orphan
+      final target = from == null || from == path || orphan
           ? null
-          : _importLine(from, path,
+          : _importTarget(currentPath, packageName, from, path, name,
+                  graph: graph, importers: importers, declared: declared)
+              .target;
+      final directive = target == null
+          ? null
+          : _importLine(from!, target,
               directives: directives,
               graph: graph,
               packageName: packageName,
@@ -3840,6 +3834,8 @@ int _find(
         _ when from == path => '  $from declares it: no import needed',
         _ when orphan => '  no import reaches it: $path is a part that no '
             'library parts',
+        _ when target == null => '  no import reaches it: no public library '
+            'of ${at.name} exports $name',
         _ => '  no import in $from, under lib/, reaches it: Dart stops a '
             'relative path at lib/',
       });
@@ -3876,6 +3872,72 @@ int _find(
     }
   }
   return code;
+}
+
+/// The project files that `export` [file] and let [name] through, sorted. Only
+/// the files that point at it in [importers] are read again, not the project.
+List<String> _exporters(
+  String currentPath,
+  String packageName,
+  ImportGraph graph,
+  Map<String, Set<String>> importers,
+  String file,
+  String name,
+) =>
+    [
+      for (final other in [...?importers[file]]..sort())
+        if (_lines(currentPath, other) case final lines?
+            when sort.exportUris(lines, name).any((uri) =>
+                resolveUri(uri,
+                    from: other,
+                    packageName: packageName,
+                    packages: graph.packages) ==
+                file))
+          other,
+    ];
+
+/// The file an import in [from] should name to get [name], which the library
+/// [path] declares: [path] itself, unless it is under the `lib/src/` of
+/// another package, private to it (#432). Then it is the public library of
+/// that package [pickLibrary] picks from [through], the ones that reach the
+/// name down any chain of exports, or null when there is none.
+({String? target, List<String> through}) _importTarget(
+  String currentPath,
+  String packageName,
+  String from,
+  String path,
+  String name, {
+  required ImportGraph graph,
+  required Map<String, Set<String>> importers,
+  required Map<String, ({List<Declaration> declarations, bool isPart})>
+      declared,
+}) {
+  final home = _packageOf(path, graph);
+  final private = home.uri?.startsWith('package:${home.name}/src/') ?? false;
+  if (!private || _packageOf(from, graph).dir == home.dir) {
+    return (target: path, through: const []);
+  }
+  // A library that declares the name passes on its own, not this one.
+  final seen = {path, ..._declaringLibraries(name, declared, importers)};
+  final queue = [path];
+  final public = <String, String>{};
+  for (var i = 0; i < queue.length; i++) {
+    for (final file in _exporters(
+        currentPath, packageName, graph, importers, queue[i], name)) {
+      if (!seen.add(file)) continue;
+      queue.add(file);
+      final (:dir, name: _, :uri) = _packageOf(file, graph);
+      if (dir == home.dir && uri != null && !uri.contains('/src/')) {
+        public[uri] = file;
+      }
+    }
+  }
+  return (
+    target: public.isEmpty
+        ? null
+        : public[pickLibrary(home.name, [...public.keys])],
+    through: [...public.values],
+  );
 }
 
 /// The name in [query], which `--uses` and `--extract` take as `<Name>` or
@@ -4020,11 +4082,7 @@ int _uses(
   }
   // A library that declares the name means its own, whatever it imports, and
   // passes on no other.
-  final declaring = {
-    for (final MapEntry(key: other, value: (:declarations, isPart: _))
-        in declared.entries)
-      if (declarations.any((d) => d.name == name)) library(other),
-  };
+  final declaring = _declaringLibraries(name, declared, importers);
   bool gives(String from, List<String> uris, String target) => uris.any((uri) =>
       resolveUri(uri,
           from: from, packageName: packageName, packages: graph.packages) ==
@@ -4132,6 +4190,19 @@ String _libraryOf(
   return file;
 }
 
+/// The libraries that declare [name] at their top level, in a part too.
+Set<String> _declaringLibraries(
+  String name,
+  Map<String, ({List<Declaration> declarations, bool isPart})> declared,
+  Map<String, Set<String>> importers,
+) =>
+    {
+      for (final MapEntry(key: file, value: (:declarations, isPart: _))
+          in declared.entries)
+        if (declarations.any((d) => d.name == name))
+          _libraryOf(file, declared, importers),
+    };
+
 /// `--add-missing` (#297): the import lines to add to each of the run's
 /// [runFiles], by its key. One for each name `dart analyze` reports as
 /// undefined there that exactly one project file declares, its library
@@ -4234,12 +4305,7 @@ Map<String, List<String>>? _missingImports(
     final source = _lines(currentPath, path) ?? const [];
     final isPart = declared[path]?.isPart ?? false;
     final generated = sort.isGenerated(source);
-    final declaring = {
-      for (final MapEntry(key: other, value: (:declarations, isPart: _))
-          in declared.entries)
-        if (declarations.any((d) => d.name == name))
-          _libraryOf(other, declared, importers),
-    }.toList()
+    final declaring = _declaringLibraries(name, declared, importers).toList()
       ..sort();
     // The first layer with a declarer decides: the project's files, then the
     // `dart:` libraries, then the packages the pubspec of the file's own
@@ -4274,6 +4340,14 @@ Map<String, List<String>>? _missingImports(
     }
     final decided = sdk.isNotEmpty ? sdk : direct;
 
+    // The file to import for each declarer, a public library of another
+    // package (#432).
+    final routes = {
+      for (final d in declaring)
+        d: _importTarget(currentPath, packageName, path, d, name,
+            graph: graph, importers: importers, declared: declared),
+    };
+
     // An export puts no name in scope: only an import counts (#388).
     final uris = sort.importUris(source);
     final imported = decided.isNotEmpty
@@ -4282,17 +4356,24 @@ Map<String, List<String>>? _missingImports(
               for (final uri in [hit.uri, ...hit.exportedBy])
                 if (uris.contains(uri)) uri,
           ]
-        : declaring.where((d) => uris.any((uri) =>
-            resolveUri(uri,
-                from: path,
-                packageName: packageName,
-                packages: graph.packages) ==
-            d));
+        : [
+            for (final MapEntry(key: d, value: (target: _, :through))
+                in routes.entries)
+              for (final way in [d, ...through])
+                if (uris.any((uri) =>
+                    resolveUri(uri,
+                        from: path,
+                        packageName: packageName,
+                        packages: graph.packages) ==
+                    way))
+                  way,
+          ];
     // What the layer that decides names: a file, a `dart:` library or a package
     // library, written as the pubspec reaches it.
     final candidates =
         decided.isNotEmpty ? [for (final hit in decided) hit.uri] : declaring;
-    final target = candidates.length == 1 ? candidates.single : null;
+    final only = candidates.length == 1 ? candidates.single : null;
+    final target = decided.isNotEmpty ? only : routes[only]?.target;
     final directive = target == null || target == path
         ? null
         : decided.isNotEmpty
@@ -4326,8 +4407,11 @@ Map<String, List<String>>? _missingImports(
       0 => 'no project file, dart: library or dependency declares $name at '
           'its top level: it may be an extension member or a typo',
       1 when decided.isNotEmpty => null,
-      1 when declared[target]?.isPart ?? false =>
-        'no import reaches $target: it is a part that no library parts',
+      1 when declared[only]?.isPart ?? false =>
+        'no import reaches $only: it is a part that no library parts',
+      1 when target == null =>
+        'no public library of ${_packageOf(only!, graph).name} exports $name: '
+            '$only is private to that package',
       1 when directive == null =>
         'no import under lib/ reaches $target: Dart stops a relative path at '
             'lib/',
@@ -7534,7 +7618,10 @@ final _tools = <String, _Tool>{
         'in the pubspec). Given "from", the import line "from" needs to use '
         'it, relative or package: as the project writes them. Use it '
         'instead of grep before you import a name. A part\'s names are its '
-        'library\'s. A name declared nowhere is an error. Writes nothing.',
+        'library\'s. A name under the lib/src/ of another package of the '
+        'project is imported from a public library of that package, and the '
+        'line is null when none exports it. A name declared nowhere is an '
+        'error. Writes nothing.',
     properties: {
       'names': {
         'type': 'array',
@@ -7588,8 +7675,10 @@ final _tools = <String, _Tool>{
     description: 'Add the imports the analyzer reports as missing in the '
         'given Dart files, or in the whole project when none is given, then '
         'sort them. A name gets the import of the one project file that '
-        'declares it at its top level. A name declared nowhere, or in several '
-        'files, is listed under "notAdded" with the reason and the '
+        'declares it at its top level, or of the public library that exports '
+        'it when that file is under the lib/src/ of another package. A name '
+        'declared nowhere, in several files, or in such a file that no public '
+        'library exports, is listed under "notAdded" with the reason and the '
         'candidates, and nothing is written for it. Runs dart analyze, so the '
         'project must resolve (dart pub get). Returns the JSON document of '
         '--add-missing: "added", "notAdded" and the files changed. "files" '

@@ -143,6 +143,14 @@
 * An import `--find`, `--where --from`, `--add-missing` or `--move` writes for a
   file with a `'` or a `$` in its path compiles: they are written `%27` and
   `%24`, which Dart decodes
+* `--find --from` and `--add-missing` import a name declared under the
+  `lib/src/` of another package of the project through a public library of that
+  package, where they named the `src/` file, which `implementation_imports`
+  reports (#432). A chain of exports is followed, `show` and `hide` respected.
+  When no public library exports the name, `--find` gives no import line and
+  says so, and `--add-missing` lists the name as not added with that reason.
+  Inside one package nothing changes. The MCP tools `find_name` and
+  `add_missing_imports` follow
 
 ### Docs
 
