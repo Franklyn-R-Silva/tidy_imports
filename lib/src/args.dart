@@ -169,9 +169,12 @@ Run modes
                                  files, and import the file that declares
                                  each undefined name, when exactly one does:
                                  a project file, else a dart: library, else
-                                 a package of your pubspec. List the other
-                                 names with the reason. Needs a project that
-                                 resolves (dart pub get).
+                                 a package of your pubspec. For a file under
+                                 the lib/src/ of another package of the
+                                 project, import the public library that
+                                 exports the name. List the other names with
+                                 the reason. Needs a project that resolves
+                                 (dart pub get).
       --place <file-name>        The folder for a new file, from where the
                                  project keeps the files with its suffix, the
                                  last _word of the name: each feature's own
