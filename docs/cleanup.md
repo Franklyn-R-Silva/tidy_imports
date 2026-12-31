@@ -30,7 +30,8 @@ differently is left alone, because folding it could change what the file means:
 | Copies under different `// ignore:` lines | Each suppresses a lint on the line below it only |
 
 An annotation or a note above the copy it drops is not lost: it moves onto the
-copy it keeps, so the file settles in one run.
+copy it keeps, so the file settles in one run. Without `--attach-comments`,
+different one-line `/* */` notes are written on one line, `/* a */ /* b */`.
 
 After [`--relative-imports` or `--package-imports`](lint-agreement.md) a
 `package:` import and its relative twin are written the same way, so they fold
